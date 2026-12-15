@@ -98,7 +98,7 @@ SHUTDOWN_DRAIN_SECONDS = float(os.getenv("SHUTDOWN_TIMEOUT_SECONDS", "30"))
 CONCURRENCY_WAIT_SECONDS = float(os.getenv("CONCURRENCY_WAIT_SECONDS", "10"))
 
 # Request lifecycle bookkeeping.
-_inflight = 0                     # 瑙傛祴涓棿浠剁淮鎶わ紝shutdown drain 鐢?
+_inflight = 0
 _redis_available = False
 _alert_task: Optional[asyncio.Task] = None
 _memory_backfill_task: Optional[asyncio.Task] = None
@@ -865,158 +865,72 @@ class RegisterRequest(BaseModel):
     tenant_id: str = Field(default="default", min_length=1, max_length=128)
 
 
-class AgvOperationPrepareRequest(BaseModel):
-    tool_name: str = Field(min_length=1, max_length=80)
-    arguments: dict[str, Any] = Field(default_factory=dict)
-    ttl_seconds: int = Field(default=120, ge=15, le=600)
+# ============================================================
+# AGV / AMR 端点 —— 已下线
+# 当前版本不做 AGV 业务内容，所有 /api/agv/* 请求统一返回 503。
+# 恢复 AGV 业务时，用 git 历史中的原始实现替换本段。
+# ============================================================
 
-
-class AgvOperationConfirmRequest(BaseModel):
-    confirmation_id: str = Field(min_length=16, max_length=160)
-
-
-def _agv_identity(request: Request) -> tuple[str, str, str]:
-    """Resolve identity only from server-side auth middleware state."""
-    return (_tenant_for_request(request), _user_id_for_request(request),
-            getattr(request.state, "request_id", "") or uuid4().hex)
-
-
-def _require_agv_write_auth(request: Request) -> None:
-    if getattr(request.state, "auth_scheme", "") not in {"jwt", "api_key"}:
-        raise HTTPException(status_code=401,
-                            detail="AGV write operations require authentication")
-
-
-def _agv_result(tool_name: str, arguments: dict[str, Any], *, request: Request,
-                confirmed: bool = False, idempotency_key: str = "") -> dict[str, Any]:
-    from agent.agv.provider import AGVProviderError, get_agv_provider_info
-    from agent.agv.tools import execute_agv_tool
-    tenant_id, user_id, request_id = _agv_identity(request)
-    try:
-        result = execute_agv_tool(tool_name, arguments, tenant_id=tenant_id,
-                                  user_id=user_id, request_id=request_id,
-                                  confirmed=confirmed,
-                                  idempotency_key=idempotency_key)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"Unknown AGV tool: {exc.args[0]}") from exc
-    except PermissionError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except TypeError as exc:
-        raise HTTPException(status_code=422, detail=f"Invalid AGV arguments: {exc}") from exc
-    except AGVProviderError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    provider = get_agv_provider_info()
-    return {"provider": provider.name, "production_ready": provider.production_ready,
-            "tool_name": tool_name, "result": result}
-
-
-def _agv_read(request: Request, tool_name: str, **arguments: Any) -> dict[str, Any]:
-    return _agv_result(tool_name, arguments, request=request)
-
-
-@app.get("/api/agv/status/{agv_id}")
-async def agv_status(request: Request, agv_id: str):
-    return await asyncio.to_thread(_agv_read, request, "get_agv_status", agv_id=agv_id)
-
-
-@app.get("/api/agv/battery/{agv_id}")
-async def agv_battery(request: Request, agv_id: str):
-    return await asyncio.to_thread(_agv_read, request, "get_agv_battery", agv_id=agv_id)
-
-
-@app.get("/api/agv/position/{agv_id}")
-async def agv_position(request: Request, agv_id: str):
-    return await asyncio.to_thread(_agv_read, request, "get_agv_position", agv_id=agv_id)
-
-
-@app.get("/api/agv/faults/{agv_id}")
-async def agv_faults(request: Request, agv_id: str, fault_code: str | None = None):
-    return await asyncio.to_thread(_agv_read, request, "get_agv_faults", agv_id=agv_id,
-                                   fault_code=fault_code)
-
-
-@app.get("/api/agv/tasks")
-async def agv_tasks(request: Request, agv_id: str | None = None,
-                    task_id: str | None = None):
-    return await asyncio.to_thread(_agv_read, request, "get_agv_task",
-                                   agv_id=agv_id, task_id=task_id)
-
-
-@app.get("/api/agv/queue")
-async def agv_queue(request: Request):
-    return await asyncio.to_thread(_agv_read, request, "get_agv_queue")
-
-
-@app.get("/api/agv/stations")
-async def agv_stations(request: Request, station_id: str | None = None):
-    return await asyncio.to_thread(_agv_read, request, "get_station_config",
-                                   station_id=station_id)
-
-
-@app.get("/api/agv/tickets")
-async def agv_tickets(request: Request, ticket_id: str | None = None,
-                      agv_id: str | None = None):
-    return await asyncio.to_thread(_agv_read, request, "get_maintenance_ticket",
-                                   ticket_id=ticket_id, agv_id=agv_id)
+@app.api_route("/api/agv/{path:path}", methods=["GET", "POST"])
+async def agv_disabled(request: Request, path: str):
+    raise HTTPException(
+        status_code=503,
+        detail="AGV 服务在当前版本未启用（当前为手机客服系统）",
+    )
 
 
 @app.get("/api/recommendations")
-async def recommendations(request: Request, intent: str = "", limit: int = 4) -> dict[str, Any]:
+async def recommendations(
+    request: Request,
+    intent: str = "",
+    intent_detail: str = "",
+    emotion: str = "",
+    emotion_intensity: int = 1,
+    rag_results: str = "",  # JSON-encoded list of RAG results
+    user_message: str = "",  # 用户当前问题
+    assistant_reply: str = "",  # 助手回答
+    limit: int = 4,
+) -> dict[str, Any]:
+    from agent.recommendations_llm import recommend_questions_intelligent
     from agent.recommendations import recommended_questions
-    return {"items": recommended_questions(last_intent=intent, limit=limit),
-            "source": "curated", "user_id": _user_id_for_request(request)}
 
+    # 解析 RAG 结果
+    parsed_rag = None
+    if rag_results.strip():
+        try:
+            parsed_rag = json.loads(rag_results)
+        except json.JSONDecodeError:
+            parsed_rag = None
 
-@app.post("/api/agv/operations/prepare")
-async def agv_operation_prepare(request: Request, data: AgvOperationPrepareRequest):
-    _require_agv_write_auth(request)
-    from agent.agv.tools import get_agv_tool_registry
-    from agent.agv.policy import create_confirmation
+    # 优先尝试 LLM 推荐（异步），失败回退到 3 层融合规则推荐
     try:
-        tool = get_agv_tool_registry().get(data.tool_name)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"Unknown AGV tool: {data.tool_name}") from exc
-    if tool.risk_level.value == "TOOL_READ":
-        raise HTTPException(status_code=400, detail="Read-only tools do not need confirmation")
-    from agent.agv.tools import validate_agv_tool_arguments
-    try:
-        arguments = validate_agv_tool_arguments(data.tool_name, data.arguments)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=f"Invalid AGV arguments: {exc}") from exc
-    tenant_id, user_id, request_id = _agv_identity(request)
-    confirmation = await asyncio.to_thread(
-        create_confirmation, tenant_id=tenant_id, user_id=user_id,
-        tool_name=data.tool_name, arguments=arguments,
-        ttl_seconds=data.ttl_seconds)
-    from agent.agv.provider import get_agv_provider_info
-    provider = get_agv_provider_info()
-    if not provider.writes_enabled:
-        raise HTTPException(status_code=503, detail=provider.detail)
-    return {"ok": True, "provider": provider.name, "production_ready": provider.production_ready,
-            "request_id": request_id, "confirmation": {
-                "confirmation_id": confirmation.confirmation_id,
-                "tool_name": confirmation.tool_name,
-                "arguments": confirmation.arguments,
-                "expires_at": confirmation.expires_at,
-            }, "message": "请确认以上操作；确认令牌只能使用一次。"}
+        items = await recommend_questions_intelligent(
+            user_message=user_message,
+            assistant_reply=assistant_reply,
+            rag_results=parsed_rag,
+            intent=intent,
+            intent_detail=intent_detail,
+            emotion=emotion,
+            emotion_intensity=emotion_intensity,
+            use_llm=True,
+            limit=limit,
+        )
+        source = "llm_multi_agent"
+    except Exception as e:
+        logger.warning(f"LLM 推荐失败，回退 3 层融合规则推荐: {e}")
+        items = recommended_questions(
+            intent=intent,
+            last_intent=intent,
+            intent_detail=intent_detail,
+            emotion=emotion,
+            emotion_intensity=emotion_intensity,
+            rag_results=parsed_rag,
+            user_history=None,
+            limit=limit,
+        )
+        source = "rule_3layer_fusion"
 
-
-@app.post("/api/agv/operations/confirm")
-async def agv_operation_confirm(request: Request, data: AgvOperationConfirmRequest):
-    _require_agv_write_auth(request)
-    from agent.agv.policy import consume_confirmation
-    tenant_id, user_id, request_id = _agv_identity(request)
-    confirmation = await asyncio.to_thread(
-        consume_confirmation, data.confirmation_id, tenant_id=tenant_id,
-        user_id=user_id)
-    if confirmation is None:
-        raise HTTPException(status_code=409,
-                            detail="Confirmation is expired, already used, or not owned by this user")
-    return await asyncio.to_thread(
-        _agv_result, confirmation.tool_name, confirmation.arguments,
-        request=request, confirmed=True,
-        idempotency_key=request.headers.get("Idempotency-Key", ""),
-    )
+    return {"items": items, "source": source, "user_id": _user_id_for_request(request)}
 
 
 # Client IP helpers.
@@ -1733,9 +1647,6 @@ async def analytics() -> dict:
                 "tickets": {"total": 0, "by_priority": {}},
                 "intents": {}, "emotions": {}, "error": str(exc)}
 
-
-# Long-term memory endpoints.
-# Long-term memory endpoints.
 # Long-term memory endpoints.
 
 @app.get("/api/memory")
@@ -1822,9 +1733,7 @@ async def export_session(request: Request, session_id: str) -> dict:
     data["exported_at"] = datetime.now().isoformat()
     return data
 
-
 # Authentication session endpoint.
-# Authentication token endpoint.
 # Authentication token endpoint.
 
 @app.get("/api/auth/session")
@@ -2085,9 +1994,6 @@ async def admin_prompts_rollback(request: Request, data: PromptActionRequest):
         admin_prompt_action, prompt_registry, "rollback", {"name": data.name})
     return JSONResponse(status_code=status, content=body)
 
-
-# Local development entrypoint.
-# 鍏ュ彛
 # Local development entrypoint.
 
 if __name__ == "__main__":

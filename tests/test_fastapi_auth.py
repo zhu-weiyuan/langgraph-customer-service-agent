@@ -77,3 +77,30 @@ def test_anonymous_client_id_does_not_share_session_owner(monkeypatch):
     })()
     assert app_fastapi._owns_session(first, "anon-session")
     assert not app_fastapi._owns_session(second, "anon-session")
+
+
+def test_client_ip_ignores_forwarded_header_by_default(monkeypatch):
+    monkeypatch.delenv("TRUST_PROXY", raising=False)
+    import app_fastapi
+
+    request = type("Request", (), {})()
+    request.headers = {"X-Forwarded-For": "203.0.113.10"}
+    request.client = type("Client", (), {"host": "127.0.0.1"})()
+    assert app_fastapi._client_ip(request) == "127.0.0.1"
+
+
+def test_client_ip_uses_forwarded_header_only_when_proxy_is_trusted(monkeypatch):
+    monkeypatch.setenv("TRUST_PROXY", "1")
+    import app_fastapi
+
+    request = type("Request", (), {})()
+    request.headers = {"X-Forwarded-For": "203.0.113.10, 10.0.0.5"}
+    request.client = type("Client", (), {"host": "127.0.0.1"})()
+    assert app_fastapi._client_ip(request) == "203.0.113.10"
+
+
+def test_production_password_policy_is_fail_safe(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("AUTH_REQUIRE_PASSWORD", "0")
+    import app_fastapi
+    assert app_fastapi._password_required() is True
