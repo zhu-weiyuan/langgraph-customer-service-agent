@@ -2,12 +2,16 @@
 
 这里专门放“怎么评测”和“评测什么”，评测执行脚本主要在 scripts/。
 
+## 当前领域
+
+当前主评测集已切换为小米 / Redmi 手机客服场景；旧智能音箱、SmartLink、X-100 数据集已归档到 `eval/archive/legacy_smart_home_20260829/`，历史报告仅用于对比，不代表当前语料。主集共 130 条，覆盖产品目录、参数、购买、支付、物流、退换货、保修、初始化、数据迁移、网络、故障、账号安全、投诉、闲聊、结束语和无关拒答。
+
 ## 先看这几个文件
 
 | 文件 | 作用 |
 |---|---|
 | intent_emotion_rag_dataset.jsonl | 意图、情绪和 RAG 综合评测数据集 |
-| golden_set.jsonl | 基础黄金集 |
+| golden_set_v2.jsonl | 基础黄金集 |
 | rag_eval_hard.jsonl | 困难 RAG 样本 |
 | harness.py | 通用评测运行器 |
 | metrics.py | 纯函数指标实现 |
@@ -22,7 +26,7 @@
 
 ## 已有一批基线结果
 
-- 数据集：45 条。
+- 数据集：当前 130 条（以文件实际内容为准）。
 - 意图准确率 / Macro-F1：100% / 100%。
 - 情绪准确率 / Macro-F1：100% / 100%。
 - RAG 正样本 Hit@1：96.88%。
@@ -41,10 +45,10 @@
 
 ---
 
-## 真实链路评测 run_real_eval.py（v2，当前 90 条）
+## 真实链路评测 run_real_eval.py（v2，当前 130 条）
 
 `run_real_eval.py` 是当前主评测：真实 pgvector 检索 + 远程 rerank + 本地 LLM 生成 +
-同模型 LLM-as-Judge，数据集 `golden_set_v2.jsonl`（当前 90 条：13 条拒答、14 条多轮；以脚本运行时统计为准）。
+同模型 LLM-as-Judge，数据集 `golden_set_v2.jsonl`（当前 130 条；以脚本运行时统计为准）。
 
 ### 运行
 
@@ -103,3 +107,4 @@
   E011）——SecHit 与 ChunkHit 结合看，ChunkHit 更接近真实命中。
 - 误拒答率为规则启发式，可能有误报。
 - `--all` 会运行所选数据集的全部条目；旧 `golden_set.jsonl` 需通过 `--dataset` 显式指定。
+

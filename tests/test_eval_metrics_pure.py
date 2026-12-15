@@ -29,6 +29,31 @@ def close(a, b, eps=1e-6):
     return abs(a - b) < eps
 
 
+def load_mobile_harness_cases():
+    """把当前手机评测集映射成 harness 的四层最小夹具。
+
+    golden_set_v2 是产品专项数据，字段重点是 intent/emotion/RAG；
+    harness 的四层单测还需要轨迹/schema 字段，因此在测试内派生，不维护第二份旧领域数据。
+    """
+    rows = [json.loads(line) for line in (ROOT / "eval" / "golden_set_v2.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    layers = ("retrieval", "generation", "agent", "engineering")
+    cases = []
+    for i, row in enumerate(rows[:80]):
+        keywords = row.get("expected_doc_keywords") or [row.get("query", "手机")]
+        layer = layers[i % len(layers)]
+        cases.append(EvalCase(
+            id=row["id"], query=row.get("query", ""), layer=layer, category=row.get("category", "general"),
+            golden_answer="。".join(keywords), key_points=keywords,
+            golden_context_ids=[f"mobile-doc-{i}"],
+            trajectory=[{"tool": "retrieve", "args": {}}] if layer == "agent" else [],
+            expected_tools=["retrieve"] if layer == "agent" else [],
+            schema_required=["answer"] if layer == "engineering" else [],
+            enum_field="intent" if layer == "engineering" else "",
+            enum_valid=["consult"] if layer == "engineering" else [],
+        ))
+    return cases
+
+
 # ══════════════════════════ 1) 检索层 ══════════════════════════
 class TestRetrievalMetrics(unittest.TestCase):
     def test_recall_at_k(self):
@@ -255,8 +280,7 @@ class TestHelpersAndRegistry(unittest.TestCase):
 # ═══════════════ EvalRunner 端到端（四层，mock agent）═══════════════
 class TestEvalRunnerEndToEnd(unittest.TestCase):
     def test_four_layer_report_with_mock_agent(self):
-        golden = str(ROOT / "eval" / "golden_set.jsonl")
-        cases = load_golden_set(golden)
+        cases = load_mobile_harness_cases()
         self.assertGreaterEqual(len(cases), 60)
 
         runner = EvalRunner(build_mock_agent_fn(degrade=False), top_k=3)
@@ -275,14 +299,14 @@ class TestEvalRunnerEndToEnd(unittest.TestCase):
         self.assertEqual(report["engineering"]["metrics"]["schema_pass_rate"], 1.0)
 
     def test_degraded_mock_produces_failures(self):
-        cases = load_golden_set(str(ROOT / "eval" / "golden_set.jsonl"))
+        cases = load_mobile_harness_cases()
         runner = EvalRunner(build_mock_agent_fn(degrade=True), top_k=3)
         rep = runner.run_layer(cases, "agent")
         # 退化 mock 会引入多余调用 → unnecessary_call_rate 上升
         self.assertGreater(rep["metrics"]["unnecessary_call_rate"], 0.0)
 
     def test_judge_injection_end_to_end(self):
-        cases = load_golden_set(str(ROOT / "eval" / "golden_set.jsonl"))
+        cases = load_mobile_harness_cases()
 
         def mock_judge(system, user):
             return "YES" if ("核查" in system or "支撑" in user) else "4"
@@ -293,7 +317,7 @@ class TestEvalRunnerEndToEnd(unittest.TestCase):
         self.assertTrue(close(rep["metrics"]["answer_relevance"], 0.8), rep["metrics"])
 
     def test_persistence_and_baseline_delta(self):
-        cases = load_golden_set(str(ROOT / "eval" / "golden_set.jsonl"))
+        cases = load_mobile_harness_cases()
         with tempfile.TemporaryDirectory() as d:
             db = os.path.join(d, "eval_results.db")
             store = ResultStore(db)
@@ -321,7 +345,7 @@ class TestEvalRunnerEndToEnd(unittest.TestCase):
             self.assertTrue(row[3])  # input_hash 非空
 
     def test_dataset_hash_stable(self):
-        cases = load_golden_set(str(ROOT / "eval" / "golden_set.jsonl"))
+        cases = load_mobile_harness_cases()
         self.assertEqual(dataset_hash(cases), dataset_hash(cases))
         self.assertEqual(len(dataset_hash(cases)), 16)
 

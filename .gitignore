@@ -123,3 +123,6 @@ eval/vector_agentic_details.json
 # Re-apply cache ignores after unignoring the archived source tree.
 /archive/legacy_tests/**/__pycache__/
 /archive/legacy_tests/**/*.py[cod]
+# Local package cache and one-off evaluation scratch
+.pnpm-store/
+.tmp_generic.txt

@@ -312,7 +312,7 @@ def _fmt_row(name: str, plain: float, agentic: float) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="普通 RAG vs Agentic RAG 对比评测")
-    ap.add_argument("--dataset", default="eval/golden_set.jsonl",
+    ap.add_argument("--dataset", default="eval/golden_set_v2.jsonl",
                     help="评测集 jsonl(默认 golden_set;也可用 retrieval_eval.jsonl)")
     ap.add_argument("--k", type=int, default=5, help="Top-K(默认 5)")
     ap.add_argument("--rounds", type=int, default=2, help="Agentic 最大轮数")

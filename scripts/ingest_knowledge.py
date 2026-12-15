@@ -25,6 +25,7 @@ except ImportError:
     pass
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -92,6 +93,9 @@ def run_ingest(kb_dir: Path, child_size: int, parent_size: int,
                index_version: int, prune_stale: bool = False) -> int:
     from agent.embedding_client import EmbeddingClient
     from agent.pgvector_hybrid import PgHybridStore
+    from agent.hybrid_rag import chunk_document
+    from agent.knowledge_graph import sync_document_graph
+    from agent.runtime_db import init_runtime_schema
 
     kb_dir = Path(kb_dir)
     md_files = knowledge_files(kb_dir)
@@ -105,8 +109,9 @@ def run_ingest(kb_dir: Path, child_size: int, parent_size: int,
         embed_many_fn=client.embed,
     )
 
-    print(f"[ingest] ensuring schema (equivalent to migrations/001_hybrid_rag.sql)")
+    print(f"[ingest] ensuring RAG + runtime graph schemas")
     store.ensure_schema()
+    init_runtime_schema()
 
     # 语料清单 + 指纹（防删除危险：manifest 外旧文档会被清理）
     import hashlib
@@ -118,7 +123,7 @@ def run_ingest(kb_dir: Path, child_size: int, parent_size: int,
     corpus_hash = h.hexdigest()[:12]
     print(f"[ingest] manifest={len(manifest)} files, corpus_hash={corpus_hash}")
 
-    total = {"parents": 0, "children": 0}
+    total = {"parents": 0, "children": 0, "graph_entities": 0, "graph_relations": 0, "graph_evidence": 0}
     for i, md in enumerate(md_files, 1):
         text = md.read_text(encoding="utf-8")
         print(f"[ingest] ({i}/{len(md_files)}) {md.name} "
@@ -127,9 +132,22 @@ def run_ingest(kb_dir: Path, child_size: int, parent_size: int,
             doc_id=md.stem, text=text, title=md.stem, source=md.stem,
             tenant_id=None, tags=[], index_version=index_version,
             child_size=child_size, parent_size=parent_size)
-        print(f"          parents={counts['parents']} children={counts['children']}")
+        # ``upsert_document`` deterministically creates these same child IDs.
+        # We write graph evidence only after the RAG chunks exist, preserving the
+        # database foreign-key guarantee that every graph relation is grounded.
+        chunked = chunk_document(text, child_size=child_size,
+                                 parent_size=parent_size, doc_id=md.stem)
+        with store._connect().cursor() as cur:
+            graph_counts = sync_document_graph(
+                cur, doc_id=md.stem, children=chunked["children"], tenant_id="public")
+        print(f"          parents={counts['parents']} children={counts['children']} "
+              f"graph_entities={graph_counts['entities']} "
+              f"graph_relations={graph_counts['relations']}")
         total["parents"] += counts["parents"]
         total["children"] += counts["children"]
+        total["graph_entities"] += graph_counts["entities"]
+        total["graph_relations"] += graph_counts["relations"]
+        total["graph_evidence"] += graph_counts["evidence"]
 
     # 陈旧文档检测：库中 doc_id 不在当前 manifest → 删除（级联删 chunk）
     with store._connect().cursor() as cur:
@@ -151,10 +169,66 @@ def run_ingest(kb_dir: Path, child_size: int, parent_size: int,
             (corpus_hash, list(manifest)))
 
     print(f"[ingest] DONE files={len(md_files)} parents={total['parents']} "
-          f"children={total['children']} index_version={index_version} "
-          f"corpus_hash={corpus_hash}")
+          f"children={total['children']} graph_entities={total['graph_entities']} "
+          f"graph_relations={total['graph_relations']} graph_evidence={total['graph_evidence']} "
+          f"index_version={index_version} corpus_hash={corpus_hash}")
     print("[ingest] 验证：python scripts/eval_retrieval.py --backend pgvector")
     return 0
+
+
+def run_versioned_ingest(kb_dir: Path, child_size: int, parent_size: int,
+                         index_version: str, activate: bool = False,
+                         embedding_model: str = "") -> int:
+    """Build an isolated v2 index and optionally activate it after completion."""
+    import hashlib
+    from agent.embedding_client import EmbeddingClient
+    from agent.pgvector_hybrid import PgHybridStore
+    from agent.runtime_db import init_runtime_schema
+
+    kb_dir = Path(kb_dir)
+    md_files = knowledge_files(kb_dir)
+    if not md_files:
+        print(f"[ingest] no *.md found under {kb_dir} — nothing to do")
+        return 1
+    if not index_version or not re.match(r"^[A-Za-z0-9._-]+$", index_version):
+        raise ValueError("--index-version must contain only letters, digits, '.', '_' or '-'")
+
+    h = hashlib.sha256()
+    for md in md_files:
+        h.update(md.name.encode("utf-8")); h.update(md.read_bytes())
+    corpus_hash = h.hexdigest()
+    client = EmbeddingClient.from_env(strict=True)
+    store = PgHybridStore.from_env(embed_fn=client.embed_one, embed_many_fn=client.embed)
+    store.ensure_schema(); init_runtime_schema()
+    store.create_index_version(
+        index_version, corpus_hash=corpus_hash,
+        embedding_model=embedding_model or os.getenv("EMBEDDING_MODEL", ""),
+        status="building", chunking_config={"child_size": child_size, "parent_size": parent_size},
+        notes="built by scripts/ingest_knowledge.py",
+    )
+    total = {"parents": 0, "children": 0}
+    try:
+        for i, md in enumerate(md_files, 1):
+            text = md.read_text(encoding="utf-8")
+            counts = store.upsert_versioned_document(
+                index_version, md.stem, text, title=md.stem, source=md.stem,
+                child_size=child_size, parent_size=parent_size)
+            total["parents"] += counts["parents"]; total["children"] += counts["children"]
+            print(f"[ingest:v2] ({i}/{len(md_files)}) {md.name}: "
+                  f"parents={counts['parents']} children={counts['children']}")
+        store.set_index_status(index_version, "shadow")
+        if activate:
+            store.activate_index_version(index_version)
+        print(f"[ingest:v2] DONE version={index_version} files={len(md_files)} "
+              f"parents={total['parents']} children={total['children']} "
+              f"status={'active' if activate else 'shadow'} corpus_hash={corpus_hash[:12]}")
+        return 0
+    except Exception:
+        try:
+            store.set_index_status(index_version, "failed")
+        except Exception:
+            pass
+        raise
 
 
 # ── CLI ──────────────────────────────────────────────────────
@@ -169,9 +243,23 @@ def main(argv: List[str] = None) -> int:
                     help="只统计分块（不连 PG、不嵌入）")
     ap.add_argument("--prune-stale", action="store_true",
                     help="显式删除 knowledge 目录中已不存在、但数据库仍保留的旧文档索引")
+    ap.add_argument("--versioned", action="store_true",
+                    help="写入可回滚的 rag_*_v2 版本化索引，不覆盖旧索引")
+    ap.add_argument("--index-version", default=None,
+                    help="版本化索引名，例如 mobile-20260831")
+    ap.add_argument("--activate", action="store_true",
+                    help="版本化导入成功后切换为 active；默认只保留 shadow")
+    ap.add_argument("--embedding-model", default="", help="记录本次索引使用的 embedding 模型")
     args = ap.parse_args(argv)
 
     kb_dir = Path(args.kb_dir)
+
+    if args.versioned and args.dry_run:
+        ap.error("--versioned cannot be combined with --dry-run")
+    if args.versioned:
+        version = args.index_version or os.environ.get("RAG_INDEX_VERSION", "mobile-v2")
+        return run_versioned_ingest(kb_dir, args.child_size, args.parent_size, version,
+                                    activate=args.activate, embedding_model=args.embedding_model)
 
     if args.dry_run:
         stats = collect_chunk_stats(kb_dir, args.child_size, args.parent_size)
@@ -193,3 +281,4 @@ def main(argv: List[str] = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

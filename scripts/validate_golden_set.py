@@ -47,15 +47,15 @@ REQUIRED_FIELDS_RAG_HARD = {
 VALID_LAYERS = {"retrieval", "generation", "agent", "engineering"}
 VALID_TIERS = {"normal", "edge", "adversarial", "high"}
 VALID_DIFFICULTIES = {"easy", "medium", "hard"}
-VALID_ANSWER_TYPES = {"流程说明", "事实问答", "多跳推理", "精确匹配", "对比", "摘要", "拒答"}
+VALID_ANSWER_TYPES = {"流程说明", "事实问答", "多跳推理", "精确匹配", "对比", "摘要", "拒答", "事实/流程说明", "闲聊/结束语"}
 VALID_EMOTIONS = {"neutral", "angry", "sad", "anxious", "happy", "frustrated", "urgent", "anger"}
-VALID_INTENTS = {"流程说明", "事实问答", "多跳推理", "精确匹配", "对比", "摘要", "拒答", "咨询", "投诉", "闲聊", "结束"}
+VALID_INTENTS = {"流程说明", "事实问答", "多跳推理", "精确匹配", "对比", "摘要", "拒答", "咨询", "投诉", "闲聊", "结束", "consult", "complaint", "chat", "ending"}
 
 # ─── 知识库文件映射（用于 chunk 存在性校验） ───────────────────────
 KB_FILES = [
-    "account-security.md", "api-developer.md", "billing-invoices.md",
-    "error-codes.md", "faq.md", "installation-guide.md",
-    "product-manual.md", "promotions-membership.md",
+    "account-security.md", "billing-invoices.md",
+    "error-codes.md", "faq.md", "installation-guide.md", "product-info.md",
+    "promotions-membership.md",
     "returns-refunds.md", "shipping-logistics.md",
     "troubleshooting.md", "warranty-service.md"
 ]

@@ -142,10 +142,130 @@ class TestBackendFallback(unittest.TestCase):
             self.assertIsNone(store._query_embedding("q"))
 
 
+class TestMobileCatalogFiltering(unittest.TestCase):
+
+    def test_out_of_domain_gate_rejects_non_mobile_topics_but_keeps_phone_context(self):
+        self.assertTrue(rag_backend.is_out_of_domain_query("帮我做股票投资建议"))
+        self.assertTrue(rag_backend.is_out_of_domain_query("推荐一台华为平板电脑"))
+        self.assertTrue(rag_backend.is_out_of_domain_query("帮我订一张机票"))
+        self.assertTrue(rag_backend.is_out_of_domain_query("帮我写一个股票交易程序"))
+        self.assertFalse(rag_backend.is_out_of_domain_query("小米手机能不能开股票 App"))
+        self.assertFalse(rag_backend.is_out_of_domain_query("华为手机换 Redmi 怎么迁移数据"))
+
+    def test_out_of_domain_gate_does_not_call_retriever(self):
+        calls = []
+        result = rag_backend.retrieve_with_backend(
+            "帮我做股票投资建议", 5, "pgvector",
+            pg_search_fn=lambda q, k: calls.append((q, k)) or [{"source": "bad"}],
+            fallback_fn=lambda q, k: calls.append((q, k)) or [{"source": "fallback"}],
+        )
+        self.assertEqual(result, [])
+        self.assertEqual(calls, [])
+
+    def test_fault_variants_use_kb_wording_for_open_and_lag(self):
+        open_variants = rag_backend._mobile_query_variants("小米手机开不了机怎么办")
+        lag_variants = rag_backend._mobile_query_variants("Redmi手机最近特别卡怎么办")
+        self.assertTrue(any("无法开机" in value and "强制重启" in value for value in open_variants))
+        self.assertTrue(any("运行缓慢" in value and "清理存储空间" in value for value in lag_variants))
+        self.assertEqual(len(open_variants), len(set(open_variants)))
+        self.assertEqual(len(lag_variants), len(set(lag_variants)))
+
+    def test_low_relevance_candidates_are_not_padded_to_min_results(self):
+        class FakeStore:
+            def hybrid_search(self, query, top_k):
+                return [{"id": "weak", "source": "faq", "title": "弱相关",
+                         "content": "完全无关内容", "score": 0.01}]
+
+            def load_parent_map(self):
+                return {}
+
+        fake_reranker = mock.Mock()
+        fake_reranker.rerank.return_value = [{
+            "id": "weak", "source": "faq", "title": "弱相关",
+            "content": "完全无关内容", "score": 0.01,
+            "rerank_score": 0.01, "lexical_overlap": 1.0,
+        }]
+        with mock.patch.dict(os.environ, {"RAG_RERANKER": "rule", "RAG_MIN_RERANK_SCORE": "0.5", "RAG_MIN_RESULTS": "3"}), \
+             mock.patch("agent.embedding_client.EmbeddingClient.from_env", return_value=None), \
+             mock.patch("agent.pgvector_hybrid.PgHybridStore.from_env", return_value=FakeStore()), \
+             mock.patch("agent.hybrid_rag.RuleReranker", return_value=fake_reranker):
+            rag_backend.reset_cache()
+            search = rag_backend._get_pg_search_fn()
+            self.assertEqual(search("小米手机充电", 5), [])
+
+    def test_generic_product_question_prefers_product_info(self):
+        query = "你卖啥东西"
+        variants = rag_backend._mobile_query_variants(query)
+        hits = [
+            {"source": "warranty-service", "title": "保修政策", "score": 9},
+            {"source": "product-info", "title": "小米手机产品线总览", "score": 4},
+            {"source": "returns-refunds", "title": "退货政策", "score": 3},
+        ]
+        filtered = rag_backend._prefer_catalog_hits(query, variants, hits)
+        self.assertEqual([item["source"] for item in filtered], ["product-info"])
+
+    def test_support_questions_keep_service_documents(self):
+        query = "小米手机怎么退货"
+        variants = rag_backend._mobile_query_variants(query)
+        hits = [
+            {"source": "returns-refunds", "title": "退货流程", "score": 4},
+            {"source": "product-info", "title": "产品总览", "score": 3},
+        ]
+        self.assertEqual(rag_backend._prefer_catalog_hits(query, variants, hits), hits)
+
+    def test_catalog_without_product_hit_keeps_candidates_for_diagnosis(self):
+        query = "你卖什么手机"
+        variants = rag_backend._mobile_query_variants(query)
+        hits = [{"source": "faq", "title": "购买渠道", "score": 1}]
+        self.assertEqual(rag_backend._prefer_catalog_hits(query, variants, hits), hits)
+
+
 class TestPgvectorRuntimeCache(unittest.TestCase):
 
     def tearDown(self):
         rag_backend.reset_cache()
+
+    def test_active_version_is_used_when_flag_is_omitted(self):
+        class FakeStore:
+            def __init__(self):
+                self.versioned_calls = []
+                self.legacy_calls = []
+
+            def get_active_index_version(self):
+                return "mobile-20260831-r1"
+
+            def versioned_hybrid_search(self, query, top_k, index_version):
+                self.versioned_calls.append((query, top_k, index_version))
+                return [{"id": "v2", "parent_id": None, "title": "product-info",
+                         "section": "小米 15 Pro 详细参数", "content": "电池：6100mAh",
+                         "text": "电池：6100mAh", "source": "product-info", "score": 1.0}]
+
+            def hybrid_search(self, query, top_k):
+                self.legacy_calls.append((query, top_k))
+                raise AssertionError("legacy rag_chunks path must not be used")
+
+            def load_parent_map_versioned(self, index_version):
+                return {}
+
+        fake_store = FakeStore()
+        fake_reranker = mock.Mock()
+        fake_reranker.rerank.side_effect = lambda query, hits, top_n: [
+            dict(hits[0], rerank_score=1.0, lexical_overlap=1.0)
+        ]
+        with mock.patch.dict(os.environ, {
+                "RAG_BACKEND": "pgvector",
+                "RAG_SEARCH_CACHE_TTL": "0",
+                "RAG_RERANKER": "rule",
+        }, clear=False):
+            os.environ.pop("RAG_VERSIONED_INDEX_ENABLED", None)
+            with mock.patch("agent.embedding_client.EmbeddingClient.from_env", return_value=None),                  mock.patch("agent.pgvector_hybrid.PgHybridStore.from_env", return_value=fake_store),                  mock.patch("agent.hybrid_rag.RuleReranker", return_value=fake_reranker):
+                rag_backend.reset_cache()
+                search = rag_backend._get_pg_search_fn()
+                result = search("小米15 Pro电池容量", 3)
+
+        self.assertEqual(result[0]["text"], "电池：6100mAh")
+        self.assertEqual(fake_store.versioned_calls[0][2], "mobile-20260831-r1")
+        self.assertEqual(fake_store.legacy_calls, [])
 
     def test_rule_reranker_is_constructed_once(self):
         class FakeStore:
@@ -248,6 +368,25 @@ class TestEmbeddingClient(unittest.TestCase):
                 client.embed(["a"])
         self.assertEqual(len(transport.calls), 3)  # 1 + 2 重试
 
+    def test_retry_uses_exponential_backoff(self):
+        transport = _MockTransport(fail_times=2)
+        client = EmbeddingClient(api_key="k", transport=transport,
+                                 max_retries=2, retry_base_seconds=1,
+                                 retry_max_seconds=8)
+        with mock.patch("agent.embedding_client.time.sleep") as sleep:
+            client.embed(["a"])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+
+    def test_permanent_http_error_does_not_retry(self):
+        transport = _MockTransport(status_after_fail=400)
+        client = EmbeddingClient(api_key="k", transport=transport,
+                                 max_retries=4)
+        with mock.patch("agent.embedding_client.time.sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 400"):
+                client.embed(["a"])
+        self.assertEqual(len(transport.calls), 1)
+        sleep.assert_not_called()
+
     def test_http_error_status_raises_with_hint(self):
         transport = _MockTransport(status_after_fail=401)
         client = EmbeddingClient(api_key="bad", transport=transport,
@@ -289,10 +428,14 @@ class TestEmbeddingClient(unittest.TestCase):
                 "OPENAI_API_KEY": "sk-x",
                 "EMBEDDING_TIMEOUT_SECONDS": "2.5",
                 "EMBEDDING_MAX_RETRIES": "3",
+                "EMBEDDING_RETRY_BASE_SECONDS": "1.5",
+                "EMBEDDING_RETRY_MAX_SECONDS": "9",
         }, clear=False):
             client = EmbeddingClient.from_env()
         self.assertEqual(client.timeout, 2.5)
         self.assertEqual(client.max_retries, 3)
+        self.assertEqual(client.retry_base_seconds, 1.5)
+        self.assertEqual(client.retry_max_seconds, 9)
 
 
     def test_oversized_embedding_requires_explicit_truncation(self):

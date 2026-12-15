@@ -21,3 +21,30 @@ def test_contextual_complaint_uses_model_not_keyword_only():
     with patch("agent.sentiment._call_llm_json", return_value={"emotion": "angry", "intensity": 4}):
         outcome = analyze("不是哥们，你失忆了吗啊，你给我整这出")
     assert outcome == {"emotion": "angry", "intensity": 4}
+
+
+def test_operational_question_without_distress_is_not_forced_anxious():
+    clear_cache()
+    with patch("agent.sentiment._call_llm_json", return_value={"emotion": "neutral", "intensity": 1}):
+        outcome = analyze("发票抬头写错了怎么办", cache_key="test:invoice")
+    assert outcome["emotion"] == "neutral"
+
+
+def test_mobile_failure_phrases_are_anxious():
+    for text in (
+        "手机丢了，怎么办",
+        "手机发热严重正常吗",
+        "手机进水了还能开机吗",
+        "快递显示签收但我没收到",
+        "系统更新后变卡了",
+        "手机声音突然没了",
+    ):
+        clear_cache()
+        outcome = analyze(text, cache_key=f"test:{text}")
+        assert outcome["emotion"] == "anxious", text
+
+
+def test_resolved_message_is_happy():
+    clear_cache()
+    outcome = analyze("好的没问题了", cache_key="test:resolved")
+    assert outcome["emotion"] == "happy"

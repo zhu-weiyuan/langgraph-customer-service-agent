@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 from agent.hybrid_rag import chunk_document  # noqa: E402
 from agent.knowledge_sections import derive_golden_sections, load_all_sections  # noqa: E402
 from agent.pgvector_hybrid import _section_for_chunk  # noqa: E402
+from scripts.ingest_knowledge import knowledge_files  # noqa: E402
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -40,7 +41,7 @@ def build_index(kb_dir: Path) -> tuple[dict[str, list[dict]], dict[str, set[str]
     sections = load_all_sections(kb_dir)
     chunk_ids: dict[str, set[str]] = {}
     section_chunks: dict[str, dict[str, list[str]]] = {}
-    for md in sorted(kb_dir.glob("*.md")):
+    for md in knowledge_files(kb_dir):
         source = md.stem
         text = md.read_text(encoding="utf-8")
         chunked = chunk_document(text, doc_id=source)
@@ -126,7 +127,7 @@ def validate(rows: list[dict[str, Any]], kb_dir: Path) -> tuple[list[str], list[
             errors.append(f"{ident}: invalid layer {row.get('layer')!r}")
         if not row.get("query"):
             errors.append(f"{ident}: missing query")
-        sources = source_ids(row)
+        sources = [source for source in source_ids(row) if source]
         unknown_sources = [source for source in sources if source not in sections]
         if unknown_sources:
             errors.append(f"{ident}: unknown knowledge source(s): {unknown_sources}")
@@ -149,8 +150,10 @@ def validate(rows: list[dict[str, Any]], kb_dir: Path) -> tuple[list[str], list[
             if row.get("golden_sections") or row.get("golden_chunk_ids"):
                 errors.append(f"{ident}: refusal case must not have retrieval goldens")
         else:
-            if not sources:
-                errors.append(f"{ident}: normal case has no golden source")
+            # Chat/ending cases may intentionally bypass RAG.  They still need
+            # a golden answer, but do not need a knowledge source or chunk goldens.
+            if row.get("rag_expected", True) and not sources:
+                errors.append(f"{ident}: RAG-positive case has no golden source")
             if not row.get("golden_answer"):
                 errors.append(f"{ident}: normal case has no golden_answer")
     return errors, warnings
@@ -173,7 +176,7 @@ def main() -> int:
         rows, notes = repair_rows(rows, kb_dir)
         dataset.write_text("\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n", encoding="utf-8")
     errors, warnings = validate(rows, kb_dir)
-    print(f"dataset={dataset} items={len(rows)} knowledge_files={len(list(kb_dir.glob('*.md')))}")
+    print(f"dataset={dataset} items={len(rows)} knowledge_files={len(knowledge_files(kb_dir))}")
     print(f"repair_changes={len(notes)} errors={len(errors)} warnings={len(warnings)}")
     for note in notes:
         print(f"REPAIRED {note}")

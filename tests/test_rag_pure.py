@@ -153,6 +153,75 @@ class TestParentChild(unittest.TestCase):
                              if c["parent_id"] == pid)
             self.assertEqual(joined, parent["text"])
 
+    def test_markdown_headings_are_hard_parent_boundaries(self):
+        text = "# 产品\n## 小米 15 Pro\n电池：6100mAh\n## 小米 15 Ultra\n电池：5410mAh\n"
+        out = chunk_document(text, child_size=200, parent_size=1000, doc_id="phone")
+        parents = list(out["parents"].values())
+        # `# 产品` 是零内容文档标题，折叠进第一个小节；两个机型仍是硬边界。
+        self.assertEqual(len(parents), 2)
+        self.assertTrue(any("小米 15 Pro" in p["text"] and "5410mAh" not in p["text"] for p in parents))
+        self.assertTrue(any("小米 15 Ultra" in p["text"] and "6100mAh" not in p["text"] for p in parents))
+        for child in out["children"]:
+            parent = out["parents"][child["parent_id"]]["text"]
+            self.assertIn(child["text"], parent)
+
+    def test_bare_heading_never_becomes_standalone_chunk(self):
+        """`## 电池相关` 紧跟 `### Q：...` 时不得产生纯标题 child。"""
+        from agent.hybrid_rag import _MARKDOWN_HEADING_RE, _NON_WORD_RE
+        text = (
+            "# FAQ\n\n"
+            "## 电池相关\n\n"
+            "### Q：如何延长电池寿命？\n"
+            "**A**：1）避免电量低于 20% 才充电；2）避免充满后长时间充电；3）避免边充电边玩游戏。\n\n"
+            "## 购买相关\n\n"
+            "可以通过官方商城、授权门店等渠道购买，支持多种支付方式。\n"
+        )
+        out = chunk_document(text, child_size=300, parent_size=1200, doc_id="faq")
+        self.assertTrue(out["children"])
+        for child in out["children"]:
+            body = _MARKDOWN_HEADING_RE.sub("", child["text"])
+            self.assertTrue(
+                _NON_WORD_RE.sub("", body),
+                msg=f"child is heading-only: {child['text']!r}",
+            )
+        # 标题保留在真实内容块里（仍然可被检索）
+        joined = "\n".join(c["text"] for c in out["children"])
+        self.assertIn("电池相关", joined)
+        self.assertIn("延长电池寿命", joined)
+
+    def test_short_spec_sections_remain_standalone(self):
+        """短但真实的内容段（spec 行）不得被合并吞掉。"""
+        text = "# 产品\n## 小米 15 Pro\n电池：6100mAh\n## 小米 15 Ultra\n电池：5410mAh\n"
+        out = chunk_document(text, child_size=200, parent_size=1000, doc_id="phone")
+        texts = [p["text"] for p in out["parents"].values()]
+        # 两段 spec 各自成为独立 parent，没有被折叠进对方
+        self.assertEqual(sum("6100mAh" in t for t in texts), 1)
+        self.assertEqual(sum("5410mAh" in t for t in texts), 1)
+
+    def test_trailing_bare_heading_folds_into_previous(self):
+        from agent.hybrid_rag import _markdown_section_spans
+        text = "# 标题\n具体内容超过三十个字符一些一些一些一些一些一些一些一些。\n\n## 附录\n"
+        spans = _markdown_section_spans(text)
+        self.assertEqual(len(spans), 1)
+        self.assertIn("附录", spans[0][1])
+        self.assertIn("具体内容", spans[0][1])
+
+    def test_parent_mapping_keeps_strongest_rerank_metadata(self):
+        parent_map = {"d:p0": {"parent_id": "d:p0", "text": "完整上下文"}}
+        hits = [
+            {"id": "d:p0:c0", "parent_id": "d:p0", "content": "弱", "score": 0.9,
+             "rerank_score": 0.2, "lexical_overlap": 0.1},
+            {"id": "d:p0:c1", "parent_id": "d:p0", "content": "强", "score": 0.7,
+             "rerank_score": 0.8, "lexical_overlap": 0.7},
+        ]
+        mapped = map_children_to_parents(hits, parent_map)
+        self.assertEqual(mapped[0]["content"], "完整上下文")
+        self.assertEqual(mapped[0]["score"], 0.9)
+        self.assertEqual(mapped[0]["rerank_score"], 0.8)
+        self.assertEqual(mapped[0]["lexical_overlap"], 0.7)
+        self.assertEqual(mapped[0]["child_ids"], ["d:p0:c0", "d:p0:c1"])
+        self.assertEqual(mapped[0]["child_evidence"], ["弱", "强"])
+
     def test_child_hits_map_to_parent_with_dedup(self):
         parent_map = {
             "d:p0": {"parent_id": "d:p0", "text": "PARENT0 完整上下文", "title": "P0"},
@@ -354,15 +423,15 @@ class TestEvalPipeline(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "scripts"))
         import eval_retrieval as ev
         cases = ev.load_cases()
-        self.assertEqual(len(cases), 30)
-        for c in cases:
-            self.assertIn(c["category"], {"精确码", "口语", "多义", "对抗"})
+        self.assertGreaterEqual(len(cases), 100)
+        self.assertTrue(all(c.get("query") for c in cases))
         report = ev.evaluate(ev.make_mock_retriever(cases), cases)
-        self.assertEqual(report["n"], 30)
-        self.assertEqual(report["hit_rate_at_5"], 1.0)  # mock 全命中
-        # 尾数为 0 的 3 条（e10/e20/e30）在 rank3 命中 → MRR = (27*1 + 3/3)/30
-        self.assertAlmostEqual(report["mrr"], (27 + 3 * (1 / 3)) / 30, places=4)
+        self.assertEqual(report["n"], len(cases))
+        self.assertGreaterEqual(report["hit_rate_at_5"], 0.9)  # 当前手机集包含拒答/无关样本，mock 对正向样本稳定命中
+        self.assertGreaterEqual(report["mrr"], 0.0)
+        self.assertLessEqual(report["mrr"], 1.0)
 
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

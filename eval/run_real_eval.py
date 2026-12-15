@@ -16,7 +16,7 @@ Real RAG Evaluation — 真实链路评估（pgvector 检索 + 远程 rerank + �
 用法：
     python eval/run_real_eval.py --limit 5            # 小跑 5 条（含 generation 层）
     python eval/run_real_eval.py --layer generation   # 只跑 generation 层
-    python eval/run_real_eval.py --all                # 全量 85 条（v2 数据集）
+    python eval/run_real_eval.py --all                # 全量核心 v2 数据集
     python eval/run_real_eval.py --k 5                # 默认 top-k=5
 
 评测严格性（默认开启，--permissive 关闭）：
@@ -64,15 +64,40 @@ load_dotenv(PROJECT_ROOT / ".env")
 from agent.llm_client import LLMClient  # noqa: E402
 from agent.json_parsing import parse_json_object  # noqa: E402
 from agent.rag_backend import retrieve_with_backend  # noqa: E402
+from agent.query_rewrite import rewrite_query_with_history as _rewrite_query_with_history  # noqa: E402
 from scripts.ingest_knowledge import knowledge_files  # noqa: E402
 
-# 默认数据集 = v2（85 条）。旧 golden_set.jsonl（63 条）仅作历史参考，用 --dataset 显式指定。
+# 默认数据集 = 核心 v2（当前 130 条）。泛化生成评测使用 eval/golden_set_generalization_v2.jsonl（当前 145 条）。
 GOLDEN_SET = PROJECT_ROOT / "eval" / "golden_set_v2.jsonl"
 REPORTS_DIR = PROJECT_ROOT / "eval" / "reports"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_K = 5
+# Retrieval K and generation context K are intentionally separate: retrieval metrics
+# need a wider candidate set, while the prompt should avoid avoidable noise.
+DEFAULT_GENERATION_K = 3
 LLM_MAX_TOKENS = 2048  # reasoning 模型需要足够 token 才输出正式回答
+
+
+def dataset_rag_policy(item: Dict[str, Any]) -> str:
+    """Return the intended retrieval policy encoded by an eval row.
+
+    Keeping this decision in the evaluator makes ``retrieval_bypassed``
+    observable: chat/ending and explicit OOD rows must not call pgvector and
+    then pretend that an empty result means no retrieval happened.
+    """
+    explicit = str(item.get("rag_policy") or "").strip().lower()
+    if explicit in {"skip", "retrieve", "reject"}:
+        return explicit
+    intent = str(item.get("expected_intent", item.get("intent", "")) or "").strip().lower()
+    if intent in {"chat", "ending"}:
+        return "skip"
+    if item.get("category") == "无关请求" and not bool(item.get("rag_expected")):
+        return "reject"
+    if item.get("should_refuse") and not bool(item.get("rag_expected")):
+        return "reject"
+    return "retrieve" if bool(item.get("rag_expected", True)) else "skip"
+
 LLM_TIMEOUT = 240
 JUDGE_MAX_TOKENS = 4096  # judge 输出限长放宽：verbose reason 截断是 CP/CR 解析失败的根因
 
@@ -253,8 +278,14 @@ class RealEvaluator:
     def __init__(self, k: int = DEFAULT_K, max_items: Optional[int] = None,
                  layer_filter: Optional[str] = None, ids: Optional[List[str]] = None,
                  dataset: Optional[Path] = None, verbose: bool = True,
-                 multi_turn: bool = False, repeat: int = 1):
-        self.k = k
+                 multi_turn: bool = False, repeat: int = 1,
+                 generation_k: Optional[int] = DEFAULT_GENERATION_K):
+        self.k = max(1, int(k))
+        # ``None``/0 means use every retrieved context; otherwise cap generation
+        # input independently from retrieval K. This prevents a Top-5 hit test
+        # from forcing all five (sometimes noisy) chunks into the answer prompt.
+        self.generation_k = (self.k if generation_k in (None, 0)
+                             else max(1, min(self.k, int(generation_k))))
         self.max_items = max_items
         self.layer_filter = layer_filter
         self.ids = ids
@@ -345,6 +376,7 @@ class RealEvaluator:
             "dataset": str(self.dataset),
             "dataset_items": None,  # run() 里填
             "k": self.k,
+            "generation_k": self.generation_k,
             "multi_turn": self.multi_turn,
             "query_rewrite": self.query_rewrite,
             "git_commit": commit,
@@ -411,44 +443,8 @@ class RealEvaluator:
 
     @staticmethod
     def rewrite_query_with_history(query: str, item: Dict[str, Any]) -> str:
-        """多轮 query rewrite（轻量规则版，不额外调 LLM）：
-        把 conversation 历史中的关键信息补进检索 query，解决指代类问题
-        （'它/那/我这情况'）检索不到上下文的问题。
-
-        规则：
-        1. 历史里所有出现过的型号（X-100/X-200/X-300 Pro）、错误码（E\d{3}）、
-           关键主题词（保修/发票/退货/积分/配网/云服务等）提取出来
-        2. 若当前 query 含指代词（它/这/那/刚才/这个/该/我这种情况），
-           把最近几轮历史里的实体追加到 query 尾部
-        """
-        import re
-        conv = item.get("conversation") if item else None
-        if not isinstance(conv, list) or not conv:
-            return query
-
-        # 收集历史里用户与客服消息中的关键实体
-        entities = []
-        model_pat = re.compile(r"X-\d{3}(?:\s*Pro)?")
-        err_pat = re.compile(r"E\d{3}")
-        topic_words = ["保修", "发票", "退货", "退款", "积分", "配网", "WiFi", "云服务",
-                       "固件", "网关", "音箱", "传感器", "密码", "账号", "注销"]
-        for m in conv[-4:]:  # 最近 4 轮
-            text = m.get("content", "") or ""
-            entities.extend(model_pat.findall(text))
-            entities.extend(err_pat.findall(text))
-            for w in topic_words:
-                if w in text and w not in entities:
-                    entities.append(w)
-
-        # 指代检测：query 里有指代词
-        pron_pat = re.compile(r"[它她他那这其]|这个|那个|刚才|情况|问题")
-        has_pron = bool(pron_pat.search(query))
-        if has_pron and entities:
-            # 去重保序，最多补 6 个实体
-            seen = set()
-            ents = [e for e in entities if not (e in seen or seen.add(e))][:6]
-            return f"{query} （历史提及：{'、'.join(ents)}）"
-        return query
+        """兼容旧调用方的多轮查询改写入口。"""
+        return _rewrite_query_with_history(query, item)
 
     def retrieve_observed(self, query: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
         """Run the requested retrieval backend and expose fallback facts.
@@ -481,6 +477,16 @@ class RealEvaluator:
         return (hits or []), info
 
     # ── generation ───────────────────────────────────────────
+
+    def select_generation_contexts(self, retrieved: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Select prompt contexts without using any golden labels.
+
+        Retrieval is still evaluated on ``self.k`` results. Generation and all
+        context-quality judges use only this independently configured prefix,
+        which mirrors a production ``retrieval_k``/``generation_context_k``
+        split and makes context precision actionable.
+        """
+        return list(retrieved[:self.generation_k])
 
     def generate(self, query: str, contexts: List[Dict[str, Any]],
                  item: Optional[Dict[str, Any]] = None) -> str:
@@ -917,19 +923,32 @@ class RealEvaluator:
         item_id = item["id"]
         layer = item["layer"]
         should_refuse = bool(item.get("should_refuse"))
+        rag_policy = dataset_rag_policy(item)
         golden = self._golden_sources(item)
         start = time.time()
 
-        # 1. 真实检索（pgvector + rerank，带后端可观测性）
-        retrieved, backend_info = self.retrieve_observed(search_query)
+        # 1. 真实检索（pgvector + rerank，带后端可观测性）。
+        # skip/reject 是策略性绕过，不应触发数据库查询。
+        if rag_policy == "retrieve":
+            retrieved, backend_info = self.retrieve_observed(search_query)
+            retrieval_attempted = True
+            retrieval_bypassed = False
+        else:
+            retrieved = []
+            retrieval_attempted = False
+            retrieval_bypassed = True
+            backend_info = {
+                "backend_requested": "pgvector",
+                "backend_actual": f"bypassed-{rag_policy}",
+                "fallback_used": False,
+                "fallback_reason": None,
+            }
 
         result: Dict[str, Any] = {
             "id": item_id, "layer": layer, "category": item.get("category", ""),
-            # This evaluator currently calls the RAG backend directly.  Keep
-            # the fact explicit so "no retrieval" is never inferred merely
-            # because the backend happened to return an empty result set.
-            "retrieval_attempted": True,
-            "retrieval_bypassed": False,
+            "rag_policy": rag_policy,
+            "retrieval_attempted": retrieval_attempted,
+            "retrieval_bypassed": retrieval_bypassed,
             "difficulty": item.get("difficulty", ""), "query": query,
             "search_query": search_query,
             "should_refuse": should_refuse,
@@ -959,13 +978,22 @@ class RealEvaluator:
         result["chunk_hit_at_k"] = self.chunk_hit_at_k(
             retrieved, set(item.get("golden_chunk_ids") or []))
 
+        # Retrieval metrics use Top-K; generation deliberately uses a smaller,
+        # independently configured context prefix to reduce prompt noise.
+        generation_contexts = self.select_generation_contexts(retrieved)
+        result["generation_context_k"] = len(generation_contexts)
+        result["generation_context_sources"] = [h.get("source", "") for h in generation_contexts]
+        result["generation_context_ids"] = [h.get("id", "") for h in generation_contexts]
+
         # 3. generation 层（需 LLM）
         if layer == "generation":
             result["generation"] = {}
             gen = result["generation"]
+            gen["retrieval_context_count"] = len(retrieved)
+            gen["generation_context_count"] = len(generation_contexts)
 
             # 生成回答（带引用）
-            answer = self.generate(query, retrieved, item)
+            answer = self.generate(query, generation_contexts, item)
             gen["answer"] = answer
             # 引用标注数（规则提取，不花钱）：与 citation_detail 条数对照
             markers = [int(m) for m in _CITATION_MARKER_RE.findall(answer)]
@@ -989,16 +1017,16 @@ class RealEvaluator:
             # RAG 质量指标只对非拒答题计算（拒答题衡量拒答行为，不衡量 RAG 质量）
             if not should_refuse:
                 # Citation Accuracy（检查回答中的引用）
-                cit = self.judge_citation_accuracy(retrieved, answer)
+                cit = self.judge_citation_accuracy(generation_contexts, answer)
                 gen["citation_detail"] = cit.get("citations", [])
                 gen["citation_parse_ok"] = cit["parse_ok"]
-                integrity = self._citation_integrity(markers, gen["citation_detail"], len(retrieved))
+                integrity = self._citation_integrity(markers, gen["citation_detail"], len(generation_contexts))
                 gen.update(integrity)
                 gen["citation_accuracy_judge"] = cit["citation_accuracy"]
                 # Score every marker in the answer.  A missing occurrence detail
                 # is unsupported, so it cannot disappear from the denominator.
                 gen["citation_accuracy"] = self._citation_accuracy_from_details(
-                    markers, gen["citation_detail"], len(retrieved)
+                    markers, gen["citation_detail"], len(generation_contexts)
                 )
                 if cit.get("out_of_range_citations"):
                     gen["citation_out_of_range"] = cit["out_of_range_citations"]
@@ -1006,7 +1034,7 @@ class RealEvaluator:
                     gen["citation_reason"] = cit["reason"]
 
                 # Faithfulness
-                fai = self.judge_faithfulness(retrieved, answer)
+                fai = self.judge_faithfulness(generation_contexts, answer)
                 gen["faithfulness"] = fai["faithfulness"]
                 gen["faithfulness_parse_ok"] = fai["parse_ok"]
                 if fai.get("reason"):
@@ -1028,12 +1056,12 @@ class RealEvaluator:
                     gen["answer_correctness_reason"] = cor["reason"]
 
                 # Context Precision
-                cpr = self.judge_context_precision(query, retrieved)
+                cpr = self.judge_context_precision(query, generation_contexts)
                 gen["context_precision"] = cpr["context_precision"]
                 gen["context_precision_parse_ok"] = cpr["parse_ok"]
 
                 # Context Recall
-                cre = self.judge_context_recall(query, item, retrieved)
+                cre = self.judge_context_recall(query, item, generation_contexts)
                 gen["context_recall"] = cre["context_recall"]
                 gen["context_recall_parse_ok"] = cre["parse_ok"]
                 if cre.get("reason"):
@@ -1047,8 +1075,9 @@ class RealEvaluator:
     def run(self) -> Dict[str, Any]:
         items = self.load_dataset()
         self._conversation_ids = {it["id"] for it in items if it.get("conversation")}
-        print(f"评估数据集: {self.dataset} ({len(items)} 条, k={self.k}, "
-              f"multi_turn={self.multi_turn}, repeat={self.repeat})")
+        print(f"评估数据集: {self.dataset} ({len(items)} 条, retrieval_k={self.k}, "
+              f"generation_k={self.generation_k}, multi_turn={self.multi_turn}, "
+              f"repeat={self.repeat})")
         meta = self.collect_meta()
         meta["dataset_items"] = len(items)
         meta["repeat"] = self.repeat
@@ -1109,6 +1138,12 @@ class RealEvaluator:
         gen_all = [r for r in ok if "generation" in r]
         gen_normal = [r for r in normal if "generation" in r]
         gen_refusal = [r for r in refusal_items if "generation" in r]
+        # Context-grounded metrics only make sense for generation cases that
+        # actually retrieved evidence. Chat/ending/skip cases still count for
+        # answer relevance/correctness, but must not dilute RAG context scores.
+        gen_context = [r for r in gen_normal
+                       if r.get("rag_policy") == "retrieve"
+                       and r.get("retrieval_attempted") is True]
         retrieval_layer = [r for r in ok if "generation" not in r]
 
         def mean(seq):
@@ -1152,14 +1187,14 @@ class RealEvaluator:
                     [r for r in normal if r.get("golden_chunk_ids")],
                     lambda r: r.get("chunk_hit_at_k")),
                 # 生成指标：只统计非拒答 generation 题
-                "context_recall": weighted_metric(gen_normal, lambda r: r["generation"].get("context_recall")),
-                "context_precision": weighted_metric(gen_normal, lambda r: r["generation"].get("context_precision")),
-                "faithfulness": weighted_metric(gen_normal, lambda r: r["generation"].get("faithfulness")),
+                "context_recall": weighted_metric(gen_context, lambda r: r["generation"].get("context_recall")),
+                "context_precision": weighted_metric(gen_context, lambda r: r["generation"].get("context_precision")),
+                "faithfulness": weighted_metric(gen_context, lambda r: r["generation"].get("faithfulness")),
                 "answer_relevancy": weighted_metric(gen_normal, lambda r: r["generation"].get("answer_relevancy")),
                 "answer_correctness": weighted_metric(gen_normal, lambda r: r["generation"].get("answer_correctness")),
-                "citation_accuracy": weighted_metric(gen_normal, lambda r: r["generation"].get("citation_accuracy")),
+                "citation_accuracy": weighted_metric(gen_context, lambda r: r["generation"].get("citation_accuracy")),
                 "citation_integrity_rate": weighted_metric(
-                    gen_normal,
+                    gen_context,
                     lambda r: (1.0 if r["generation"].get("citation_valid") else 0.0)
                     if r["generation"].get("citation_valid") is not None else None),
             },
@@ -1180,12 +1215,12 @@ class RealEvaluator:
                 ),
             },
             "judge_parse_failures": {
-                "citation_accuracy": parse_fail_count(gen_normal, "citation_parse_ok"),
-                "faithfulness": parse_fail_count(gen_normal, "faithfulness_parse_ok"),
+                "citation_accuracy": parse_fail_count(gen_context, "citation_parse_ok"),
+                "faithfulness": parse_fail_count(gen_context, "faithfulness_parse_ok"),
                 "answer_relevancy": parse_fail_count(gen_normal, "answer_relevancy_parse_ok"),
                 "answer_correctness": parse_fail_count(gen_normal, "answer_correctness_parse_ok"),
-                "context_precision": parse_fail_count(gen_normal, "context_precision_parse_ok"),
-                "context_recall": parse_fail_count(gen_normal, "context_recall_parse_ok"),
+                "context_precision": parse_fail_count(gen_context, "context_precision_parse_ok"),
+                "context_recall": parse_fail_count(gen_context, "context_recall_parse_ok"),
                 "refusal": sum(1 for r in gen_refusal
                                 if r["generation"].get("refusal_detected") is None),
             },
@@ -1196,7 +1231,9 @@ class RealEvaluator:
                 "generation_layer": len(gen_all),
                 "refusal_items": len(refusal_items),
                 "generation_normal": len(gen_normal),
-                "citation_invalid_items": sum(1 for r in gen_normal
+                "generation_with_retrieval_context": len(gen_context),
+                "generation_without_retrieval_context": len(gen_normal) - len(gen_context),
+                "citation_invalid_items": sum(1 for r in gen_context
                                                if r["generation"].get("citation_valid") is False),
                 "multi_turn_items": len([r for r in ok if self._item_has_conversation(r)]),
             },
@@ -1236,6 +1273,9 @@ class RealEvaluator:
             for gname, grp in groups.items():
                 gnormal = [r for r in grp if not r.get("should_refuse")]
                 ggen = [r for r in gnormal if "generation" in r]
+                ggen_context = [r for r in ggen
+                                if r.get("rag_policy") == "retrieve"
+                                and r.get("retrieval_attempted") is True]
                 grefuse = [r for r in grp if r.get("should_refuse")]
                 entry = {
                     "count": len(grp),
@@ -1245,14 +1285,14 @@ class RealEvaluator:
                 }
                 if ggen:
                     entry.update({
-                        "context_recall": weighted_metric(ggen, lambda r: r["generation"].get("context_recall")),
-                        "context_precision": weighted_metric(ggen, lambda r: r["generation"].get("context_precision")),
-                        "faithfulness": weighted_metric(ggen, lambda r: r["generation"].get("faithfulness")),
+                        "context_recall": weighted_metric(ggen_context, lambda r: r["generation"].get("context_recall")),
+                        "context_precision": weighted_metric(ggen_context, lambda r: r["generation"].get("context_precision")),
+                        "faithfulness": weighted_metric(ggen_context, lambda r: r["generation"].get("faithfulness")),
                         "answer_relevancy": weighted_metric(ggen, lambda r: r["generation"].get("answer_relevancy")),
                         "answer_correctness": weighted_metric(ggen, lambda r: r["generation"].get("answer_correctness")),
-                        "citation_accuracy": weighted_metric(ggen, lambda r: r["generation"].get("citation_accuracy")),
+                        "citation_accuracy": weighted_metric(ggen_context, lambda r: r["generation"].get("citation_accuracy")),
                         "citation_integrity_rate": weighted_metric(
-                            ggen,
+                            ggen_context,
                             lambda r: (1.0 if r["generation"].get("citation_valid") else 0.0)
                             if r["generation"].get("citation_valid") is not None else None),
                     })
@@ -1281,7 +1321,7 @@ class RealEvaluator:
             "# 真实链路 RAG 评估报告",
             "",
             f"- 时间: {agg['timestamp']}",
-            f"- Top-K: {meta.get('k', '?')}",
+            f"- Retrieval Top-K: {meta.get('k', '?')} | Generation contexts: {meta.get('generation_k', '?')}",
             f"- 数据集: {meta.get('dataset', '')} ({meta.get('dataset_items', '?')} 条)",
             f"- git commit: {meta.get('git_commit', 'unknown')} | corpus hash: {meta.get('corpus_hash', 'unknown')}",
             f"- LLM: {meta.get('llm_model', '')} | Embedding: {meta.get('embedding_model', '')} | Reranker: {meta.get('reranker_mode', '')}",
@@ -1290,6 +1330,8 @@ class RealEvaluator:
             + (f" (失败: {len(agg['errors'])}) " if agg["errors"] else ""),
             "",
             "## 总体指标（非拒答题）",
+            "",
+            "> Context Recall/Precision、Faithfulness、Citation 仅统计实际走 RAG 的生成题；闲聊/结束语等跳过检索的题仍计入回答相关性与正确性。",
             "",
             "| 指标 | 含义 | 得分 |",
             "|------|------|------|",
@@ -1406,7 +1448,9 @@ class RealEvaluator:
 def main() -> None:
     ap = argparse.ArgumentParser(description="真实链路 RAG 评估（pgvector + rerank + LLM + Judge）")
     ap.add_argument("--dataset", default=None, help="数据集文件路径（默认 eval/golden_set_v2.jsonl）")
-    ap.add_argument("--k", type=int, default=DEFAULT_K, help="Top-K")
+    ap.add_argument("--k", type=int, default=DEFAULT_K, help="检索 Top-K（用于 Hit/MRR）")
+    ap.add_argument("--generation-k", type=int, default=DEFAULT_GENERATION_K,
+                    help="送入生成/Judge 的上下文数量；0 表示使用全部检索结果（默认 3）")
     ap.add_argument("--limit", type=int, default=None, help="只跑前 N 条")
     ap.add_argument("--layer", choices=["retrieval", "generation", "agent", "engineering"],
                     default=None, help="只跑某一层")
@@ -1439,7 +1483,7 @@ def main() -> None:
     ev = RealEvaluator(k=args.k, max_items=limit, layer_filter=layer, ids=ids,
                        dataset=Path(args.dataset) if args.dataset else None,
                        verbose=not args.quiet, multi_turn=args.multi_turn,
-                       repeat=args.repeat)
+                       repeat=args.repeat, generation_k=args.generation_k)
     ev.query_rewrite = args.query_rewrite
     agg = ev.run()
 

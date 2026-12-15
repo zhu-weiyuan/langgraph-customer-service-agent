@@ -30,24 +30,21 @@ import json
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from agent.tokenizer import tokenize_for_metrics
+
 # ─────────────────────────────────────────────────────────────────────
 # 通用小工具（分词 / 集合 / 统计）—— 保持确定性，便于手算验证
 # ─────────────────────────────────────────────────────────────────────
 
 # 拒答标记（与 shadow_eval 对齐）
 
-_CJK = r"一-鿿"
-_TOKEN_RE = re.compile(r"[a-z0-9]+|[" + _CJK + r"]")
-
-
 def tokenize(text: str) -> List[str]:
-    """确定性分词：ASCII 词整体保留（小写），每个 CJK 字符单独成 token。
+    """统一中文分词：优先 jieba，评测与生产检索使用同一 token 口径。
 
-    用于所有 token-overlap 类指标，保证结果可手算复现。
+    例如 ``小米手机`` 保留为一个领域词，而不是拆成四个单字；
+    jieba 不可用时由 ``agent.tokenizer`` 提供确定性降级。
     """
-    if not text:
-        return []
-    return _TOKEN_RE.findall(text.lower())
+    return tokenize_for_metrics(text)
 
 
 def _token_set(text: str) -> set:
@@ -59,6 +56,9 @@ STOPWORDS = set(
     "怎么吗呢啊呀吧的了和与及或请帮我你他她它们是不有个这那哪几多久什如何"
     "样能可以要想会下一也都就还在把被给到过着为对于之其此该们么当各每某"
 ) | {
+    # jieba may keep common two-character function words as one token.
+    # Keep the stopword contract independent of the active tokenizer version.
+    "怎么", "如何", "可以", "请问", "帮我", "有没有", "能否", "是否", 
     "the", "a", "an", "is", "are", "am", "do", "does", "i", "you", "he", "she",
     "it", "we", "they", "how", "what", "please", "me", "my", "to", "of", "and",
     "or", "for", "in", "on", "can", "could", "would", "should", "will",

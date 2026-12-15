@@ -61,3 +61,29 @@ def test_context_requires_explicit_knowledge_evidence_when_rag_is_empty(_mem_reg
 
     assert "知识库证据状态" in result["system_prompt"]
     assert "不得根据常识" in result["system_prompt"]
+
+def test_context_keeps_real_partial_evidence_but_forbids_completion(_mem_registry):
+    """Partial retrieval may be shown only with an explicit anti-inference guard."""
+    partial_context = "### Product manual\nThe device supports remote status viewing."
+    with patch("agent.nodes.agentic_rag", return_value={
+        "context": partial_context,
+        "hits": [{"source": "manual", "text": "The device supports remote status viewing."}],
+        "rounds": 1,
+        "queries_tried": ["remote status"],
+        "sufficient": False,
+    }):
+        result = build_reply_context(
+            messages=[],
+            intent="consult",
+            user_query="Does the device support remote status viewing and control?",
+            need_rag=True,
+            registry=_mem_registry,
+        )
+
+    prompt = result["system_prompt"]
+    assert "<参考资料 evidence>" in prompt
+    assert partial_context in prompt
+    assert "检索证据不完整" in prompt
+    assert "不得补全" in prompt
+    assert "当前未检索到足够的知识库证据" not in prompt
+
