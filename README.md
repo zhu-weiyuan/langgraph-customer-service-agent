@@ -230,7 +230,7 @@ curl http://localhost:7860/api/ready
 # 发送测试消息
 curl -X POST http://localhost:7860/api/chat \
   -H "Content-Type: application/json" \
-  -d '{"message": "音箱怎么连 WiFi？", "stream": true}'
+  -d '{"message": "小米手机怎么连接 WiFi？", "stream": true}'
 ```
 
 ---
@@ -254,6 +254,8 @@ curl -X POST http://localhost:7860/api/chat \
 | `WORKERS` | `2` | Uvicorn worker 数 |
 | `LOG_LEVEL` | `INFO` | 日志级别 |
 | `GRAPH_TIMEOUT_SECONDS` | `120` | Graph 执行超时，反向代理需设更大 |
+| `SYNC_GRAPH_MAX_WORKERS` | `8` | 每进程同步 PostgreSQL Graph 专用并发上限；多 worker 时总量会倍增 |
+| `SYNC_GRAPH_QUEUE_WAIT_SECONDS` | `10` | 等待真实 Graph 槽位的上限；耗尽时返回可重试 busy |
 | `SHUTDOWN_TIMEOUT_SECONDS` | `30` | 优雅关闭排空窗口 |
 | `CONCURRENCY_WAIT_SECONDS` | `10` | 并发闸等待后 429 |
 

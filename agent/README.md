@@ -42,4 +42,12 @@
 
 *_new.py、*_legacy.py、*.bak、nodes.py.* 多为迭代或兼容实现，先掌握主线后再比较。
 
+## 业务扩展：图谱、协作与语音
+
+- domain/：领域意图、槽位和命令策略；任何写操作默认必须走确认。
+- knowledge_graph.py：由知识库 child chunk 产生实体、关系和可回溯证据，给 RAG 补强，不凭空造事实。
+- multi_agent.py：**安全 V1 确定性协调计划器**。复杂请求先经过 triage 和知识检索，再按需要分派 `product_expert`（产品）、`after_sales_expert`（售后）、`device_troubleshooting_expert`（设备故障）和 `account_security_expert`（账号安全）；随后必须经过 `evidence_verifier`（证据校验）与 `response_orchestrator`（回复编排）。它不调用多个 LLM、不执行工具，也绝不能绕过写操作 `prepare→confirm`。传入 `shadow_mode=True` 时会保留可审计计划但返回 `enabled=false`，当前回复链路不会注入该计划，因此不会改变用户回复。
+- recommendations.py：基于当前对话上下文的后续问题推荐。
+- voice.py：WebSocket、PCM16/VAD、ASR/TTS adapter 的语音入口；需要绑定真实供应商后才具备生产语音能力。
+
 子目录 security/：PII 脱敏和 Prompt Injection 防护。

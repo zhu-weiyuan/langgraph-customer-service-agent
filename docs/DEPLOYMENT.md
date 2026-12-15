@@ -64,6 +64,8 @@ compose 中 app 的 command 显式为
 | `WORKERS` | `2` | uvicorn worker 数 |
 | `LOG_LEVEL` | `INFO` | JSON 结构化日志级别 |
 | `GRAPH_TIMEOUT_SECONDS` | `120` | 单请求 graph 执行总超时；反向代理/LB 超时应设置得更大 |
+| `SYNC_GRAPH_MAX_WORKERS` | `8` | 每个应用进程同步 PostgreSQL graph 的专用并发上限；应不高于该进程可用 PG 连接预算 |
+| `SYNC_GRAPH_QUEUE_WAIT_SECONDS` | `10` | 等待真实 graph 槽位的秒数；超时返回 503 busy，避免无界排队 |
 | `SHUTDOWN_TIMEOUT_SECONDS` | `30` | 关闭时在途请求 drain 上限 |
 | `CONCURRENCY_WAIT_SECONDS` | `10` | 并发闸等待上限，超时返回 429 |
 | `CORS_ALLOW_ORIGINS` | 空（=`*`） | 逗号分隔白名单 |

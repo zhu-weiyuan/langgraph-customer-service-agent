@@ -1,24 +1,40 @@
-# knowledge/：知识库原文
+# 小米 / Redmi 手机知识库
 
-这里的 12 个 Markdown 文件是客户服务知识源，覆盖账号安全、API、账单、错误码、安装、产品手册、促销、退换货、物流、故障排查和售后。
+本目录只存放当前智能客服可检索的 **小米与 Redmi 手机** 资料，已移除智能音箱、SmartLink 等旧领域内容。
 
-## 导入链路
+## 文档分工
 
-knowledge/*.md
-  -> scripts/migrate_knowledge_to_pgvector.py
-  -> agent/hybrid_rag.py 的 parent-child 切分
-  -> agent/embedding_client.py 生成 1024 维向量
-  -> PostgreSQL rag_documents / rag_chunks
-  -> agent/pgvector_hybrid.py 检索
+| 文件 | 内容 |
+|---|---|
+| `product-info.md` | 产品线、机型参数、价格区间、购买渠道 |
+| `faq.md` | 购买、系统、相机、电池、网络常见问答 |
+| `installation-guide.md` | 新机设置、数据迁移、网络与隐私配置 |
+| `troubleshooting.md` | 充电、开机、网络、发热、相机等排查流程 |
+| `error-codes.md` | 错误码、澎湃 OS 已知问题与硬件判断 |
+| `returns-refunds.md` | 退货、换机、退款、价保与特殊情况 |
+| `warranty-service.md` | 保修、Care+、服务中心与维修 |
+| `shipping-logistics.md` | 配送、物流查询、寄修物流 |
+| `billing-invoices.md` | 支付、发票、分期、企业采购 |
+| `promotions-membership.md` | 促销、以旧换新、会员和云盘权益 |
+| `account-security.md` | 小米账号、隐私、查找手机与安全 |
 
-## 当前切分方式
+## 分块与索引
 
-- 先按约 1200 个字符生成 parent。
-- 再在每个 parent 内按约 300 个字符生成 child。
-- _split_spans() 优先寻找段落、句子和 Markdown 边界，找不到时才硬切。
-- child 用于精确检索，命中后通过 parent_id 回收较完整的 parent 作为上下文。
-- 当前数据库已验证：49 个 parent、224 个 child，224 个 child 有 1024 维 embedding。
+导入脚本会排除本 README：
 
-这里的 1200/300 是目标字符数，不是严格固定长度。当前实现按整篇文档的文本边界切分，没有把章节标题做成独立数据库实体；如果章节边界落在目标附近，parent 可能包含相邻章节的一小段内容。改进章节隔离时，应先修改切分函数并重新导入/重建 embedding，再比较评测结果。
+```powershell
+python scripts/ingest_knowledge.py --prune-stale
+```
 
-先打开一篇 Markdown 原文，再对照 agent/hybrid_rag.py 的 chunk_document()，最后看 migrations/001_pgvector_knowledge.sql。
+默认采用 parent-child 分块：每个 parent 约 1200 个字符，child 约 300 个字符；检索 child 后映射回 parent，生成阶段获得更完整上下文。索引使用 PostgreSQL + pgvector，关键词与向量结果在数据库内融合，随后可选 rule / remote reranker 重排。
+
+修改知识库后必须重新导入并做最小验证：
+
+```powershell
+$env:RAG_RERANKER='rule'
+$env:RAG_SEARCH_CACHE_TTL='0'
+python scripts/ingest_knowledge.py --prune-stale
+python -c "from agent.rag_backend import retrieve; print(retrieve('你卖啥东西', 3))"
+```
+
+评测资料统一放在 `eval/`，旧智能家居资料已归档到 `archive/legacy_smart_home_20260829/`。
