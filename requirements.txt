@@ -47,3 +47,11 @@ PyJWT>=2.8.0
 
 # 环境变量加载
 python-dotenv>=1.0.0
+
+# 可选：OpenTelemetry 可观测性（OTLP HTTP 导出到 Langfuse/collector）。
+# 未安装时 agent.tracing / otel_setup 全部 no-op，不影响运行。
+# 启用方式：配置 OTEL_EXPORTER_OTLP_ENDPOINT 后由 agent/otel_setup.py 初始化。
+opentelemetry-sdk>=1.43.0
+opentelemetry-exporter-otlp-proto-http>=1.43.0
+opentelemetry-instrumentation-fastapi>=0.46b0
+protobuf>=4.25,<6
