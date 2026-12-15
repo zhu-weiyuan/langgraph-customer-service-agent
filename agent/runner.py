@@ -1,21 +1,21 @@
-﻿# -*- coding: utf-8 -*-
-"""
-agent/runner.py 鈥?async 鎵ц灞傦紙P2 闆嗘垚鐗堬級銆?
+# -*- coding: utf-8 -*-
+"""Async execution boundary for the customer-service LangGraph runtime.
 
-鏇夸唬 app_original_sync.run_agent / run_agent_stream 瀵?sync graph 鐨勪緷璧栵細
+This module lazily initializes the PostgreSQL-backed graph/checkpointer, runs
+synchronous graph invocations outside the asyncio event loop, and forwards true
+LLM streaming deltas through an async iterator.
 
-graph + checkpointer 妯″潡绾?lazy 鍗曚緥锛坅syncio.Lock 淇濇姢锛夛紱lifespan 閲?prewarm()锛宻hutdown() 閲屽叧闂?checkpointer async context銆?
-
-浣跨敤鍚屾 PostgresSaver + graph.invoke()锛坰ync锛夛紝閬垮厤 AsyncPostgresSaver
-鐨?asyncio.Lock 璺ㄤ簨浠跺惊鐜啿绐併€俫raph.invoke() 鍦?run_in_executor 绾跨▼姹犱腑鎵ц锛屼笉娑夊強 asyncio.Lock 鎴栬緟鍔╀簨浠跺惊鐜€?
-run()锛氱粍瑁?initial state 鈫?graph.invoke锛坰ync锛宼hread pool锛夆啋 瑙ｆ瀽
-run_stream()锛氱粍瑁?initial state + queue 鈫?绾跨▼涓?graph.invoke锛坰ync锛宼hread pool锛?
-    鈫?涓诲崗绋嬭疆璇?queue 骞?yield token / progress / done 甯с€?
+Synchronous graph work uses a small dedicated executor plus a bounded admission
+slot. A request timeout does not pretend to kill a running graph thread: the
+slot remains occupied until the underlying invocation really finishes, which
+prevents timed-out work from exhausting the default asyncio executor.
 """
 from __future__ import annotations
 
 import asyncio
 import inspect
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 import time
@@ -109,10 +109,107 @@ def _record_trace_telemetry(trace_session: Any, item: Dict[str, Any]) -> None:
                          rendered_messages=[])
 
 DEFAULT_GRAPH_TIMEOUT = 120
+DEFAULT_SYNC_GRAPH_MAX_WORKERS = 8
+DEFAULT_SYNC_GRAPH_QUEUE_WAIT_SECONDS = 10.0
+
+
+class GraphCapacityExceeded(RuntimeError):
+    """The bounded synchronous graph executor could not admit a request in time."""
+
 
 # Module-level graph singleton (sync checkpointer, no event loop binding)
 _graph: Any = None
 _checkpointer_cm: Any = None
+
+# The production graph currently exposes a synchronous ``invoke`` API because
+# its PostgreSQL checkpointer is synchronous. Keep those potentially long-lived
+# calls separate from asyncio's default executor: the default executor is also
+# used by short request plumbing such as queue reads and database adapters.
+_sync_graph_executor: Optional[ThreadPoolExecutor] = None
+_sync_graph_slots: Optional[threading.BoundedSemaphore] = None
+_sync_graph_executor_lock = threading.Lock()
+
+
+def sync_graph_max_workers() -> int:
+    """Return the bounded synchronous graph worker count (default: 8)."""
+    raw = os.getenv("SYNC_GRAPH_MAX_WORKERS", str(DEFAULT_SYNC_GRAPH_MAX_WORKERS))
+    try:
+        return max(1, int(raw))
+    except (TypeError, ValueError):
+        logger.warning("invalid SYNC_GRAPH_MAX_WORKERS=%r; using %s", raw,
+                       DEFAULT_SYNC_GRAPH_MAX_WORKERS)
+        return DEFAULT_SYNC_GRAPH_MAX_WORKERS
+
+
+def sync_graph_queue_wait_seconds() -> float:
+    """Return how long a request may wait for a real graph-worker slot."""
+    raw = os.getenv("SYNC_GRAPH_QUEUE_WAIT_SECONDS",
+                    str(DEFAULT_SYNC_GRAPH_QUEUE_WAIT_SECONDS))
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        logger.warning("invalid SYNC_GRAPH_QUEUE_WAIT_SECONDS=%r; using %s", raw,
+                       DEFAULT_SYNC_GRAPH_QUEUE_WAIT_SECONDS)
+        return DEFAULT_SYNC_GRAPH_QUEUE_WAIT_SECONDS
+
+
+def _get_sync_graph_runtime() -> tuple[ThreadPoolExecutor, threading.BoundedSemaphore]:
+    """Lazily create the dedicated executor and its matching admission slots."""
+    global _sync_graph_executor, _sync_graph_slots
+    with _sync_graph_executor_lock:
+        if _sync_graph_executor is None or _sync_graph_slots is None:
+            workers = sync_graph_max_workers()
+            _sync_graph_executor = ThreadPoolExecutor(
+                max_workers=workers, thread_name_prefix="customer-graph")
+            _sync_graph_slots = threading.BoundedSemaphore(workers)
+            logger.info("sync graph executor initialized: workers=%s", workers)
+        return _sync_graph_executor, _sync_graph_slots
+
+
+async def _submit_sync_graph(loop: asyncio.AbstractEventLoop, work) -> asyncio.Future:
+    """Submit sync graph work only after acquiring a bounded, durable slot.
+
+    The slot is released in the worker's ``finally`` block, not when the HTTP
+    request stops awaiting the future. Therefore a timed-out synchronous graph
+    cannot silently free capacity while it is still using a thread/connection.
+    """
+    executor, slots = _get_sync_graph_runtime()
+    deadline = time.monotonic() + sync_graph_queue_wait_seconds()
+    while not slots.acquire(blocking=False):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise GraphCapacityExceeded(
+                "synchronous graph workers are busy; retry after current work completes")
+        await asyncio.sleep(min(0.05, remaining))
+
+    def _run_and_release():
+        try:
+            return work()
+        finally:
+            slots.release()
+
+    try:
+        return loop.run_in_executor(executor, _run_and_release)
+    except BaseException:
+        # ``run_in_executor`` can fail during process shutdown before the work
+        # starts; compensate for the admission acquisition in that edge case.
+        slots.release()
+        raise
+
+
+def _shutdown_sync_graph_executor() -> None:
+    """Stop accepting new sync graph work without claiming to kill running work."""
+    global _sync_graph_executor, _sync_graph_slots
+    with _sync_graph_executor_lock:
+        executor = _sync_graph_executor
+        _sync_graph_executor = None
+        _sync_graph_slots = None
+    if executor is not None:
+        try:
+            executor.shutdown(wait=False, cancel_futures=True)
+        except TypeError:  # pragma: no cover - Python < 3.9 compatibility
+            executor.shutdown(wait=False)
+        logger.info("sync graph executor shut down (running workers may drain in background)")
 
 
 def graph_timeout_seconds() -> float:
@@ -161,6 +258,13 @@ def build_initial_state(
         "messages": history + [HumanMessage(content=user_message)],
         "replies": [],
         "intent": "chat",
+        "intent_detail": previous.get("intent_detail") or "consult",
+        "slots": dict(previous.get("slots") or {}),
+        "command_plan": dict(previous.get("command_plan") or {}),
+        "multi_agent_plan": dict(previous.get("multi_agent_plan") or {}),
+        "graph_entities": list(previous.get("graph_entities") or []),
+        "graph_hits": int(previous.get("graph_hits", 0) or 0),
+        "graph_used": bool(previous.get("graph_used", False)),
         "emotion": emotion,
         "emotion_intensity": emotion_intensity,
         "ending": False,
@@ -245,7 +349,8 @@ def _is_ai_message(value: Any) -> bool:
 
 def parse_result(values: Dict[str, Any], existing_count: int,
                  session_id: str,
-                 interrupted: Optional[bool] = None) -> Dict[str, Any]:
+                 interrupted: Optional[bool] = None,
+                 user_message: str = "") -> Dict[str, Any]:
     """Interpret the final graph result and return the HTTP/SSE contract."""
     values = values or {}
     messages = list(values.get("messages", []) or [])
@@ -278,6 +383,10 @@ def parse_result(values: Dict[str, Any], existing_count: int,
         reply_text = str(values.get("bot_reply") or "")
 
     intent = values.get("intent") or ""
+    intent_detail = values.get("intent_detail") or intent
+    slots = values.get("slots") if isinstance(values.get("slots"), dict) else {}
+    command_plan = (values.get("command_plan")
+                    if isinstance(values.get("command_plan"), dict) else {})
     emotion = values.get("emotion") or ""
     emotion_intensity = values.get("emotion_intensity", 1) or 1
     try:
@@ -295,6 +404,9 @@ def parse_result(values: Dict[str, Any], existing_count: int,
         "reply": reply_text,
         "replies": new_replies,
         "intent": intent,
+        "intent_detail": intent_detail,
+        "slots": slots,
+        "command_plan": command_plan,
         "emotion": emotion,
         "emotion_intensity": emotion_intensity,
         "reply_type": "escalated" if has_interrupt else "reply",
@@ -304,6 +416,15 @@ def parse_result(values: Dict[str, Any], existing_count: int,
         "escalate": bool(values.get("escalate", False)) or has_interrupt,
         "next_action": "Escalated" if has_interrupt else "Active",
         "session_id": session_id,
+        # 推荐系统上下文
+        "user_message": user_message,
+        "assistant_reply": reply_text,
+        "rag_results": values.get("rag_results"),
+        "rag_round": int(values.get("rag_round", 0) or 0),
+        "graph_entities": values.get("graph_entities"),
+        "graph_hits": int(values.get("graph_hits", 0) or 0),
+        "graph_used": bool(values.get("graph_used")),
+        "suggestions": values.get("suggestions"),
     }
 
 
@@ -390,13 +511,14 @@ async def run(session_id: str, user_message: str, *,
     else:
         # Production currently uses the synchronous Postgres-backed graph. Keep
         # it off the event loop while still accepting async-only test doubles.
+        result_future = await _submit_sync_graph(loop, _invoke_sync)
         result_values = await asyncio.wait_for(
-            loop.run_in_executor(None, _invoke_sync), timeout=effective_timeout)
+            asyncio.shield(result_future), timeout=effective_timeout)
 
     if not isinstance(result_values, dict):
         result_values = {}
 
-    parsed = parse_result(result_values, snap["count"], session_id)
+    parsed = parse_result(result_values, snap["count"], session_id, user_message=user_message)
     if trace_session is not None:
         duration = (time.time() - t0) * 1000
         trace_session.add_event("graph_execution", {
@@ -660,7 +782,7 @@ async def run_stream(session_id: str, user_message: str, *,
                 sync_q.put(sentinel)
 
         loop = asyncio.get_running_loop()
-        result_future = loop.run_in_executor(None, _run_in_thread)
+        result_future = await _submit_sync_graph(loop, _run_in_thread)
         background_result_reported = False
 
         def _report_background_result(completed: asyncio.Future) -> None:
@@ -750,7 +872,7 @@ async def run_stream(session_id: str, user_message: str, *,
         result_values["__interrupt__"] = True
 
     parsed = parse_result(result_values, snap["count"], session_id,
-                          interrupted=interrupted)
+                          interrupted=interrupted, user_message=user_message)
     total_ms = (time.monotonic() - request_t0) * 1000
     if trace_session is not None:
         _mark_progress("done")
@@ -779,12 +901,23 @@ async def run_stream(session_id: str, user_message: str, *,
         "session_id": session_id,
         "reply": parsed.get("reply", ""),
         "intent": parsed["intent"],
+        "intent_detail": parsed.get("intent_detail", parsed["intent"]),
+        "slots": parsed.get("slots", {}),
+        "command_plan": parsed.get("command_plan", {}),
         "emotion": parsed["emotion"],
         "emotion_intensity": parsed["emotion_intensity"],
         "reply_type": "escalated" if interrupted else parsed["reply_type"],
         "interrupted": bool(interrupted or parsed["interrupted"]),
         "ending": parsed["ending"],
         "escalate": parsed.get("escalate", False) or interrupted,
+        # 推荐系统上下文
+        "user_message": parsed.get("user_message", ""),
+        "assistant_reply": parsed.get("assistant_reply", ""),
+        "rag_results": parsed.get("rag_results"),
+        "rag_round": parsed.get("rag_round", 0),
+        "graph_entities": parsed.get("graph_entities"),
+        "graph_hits": parsed.get("graph_hits", 0),
+        "graph_used": parsed.get("graph_used", False),
     }
 
 
@@ -821,6 +954,7 @@ async def shutdown() -> None:
     graph = _graph
     _graph = None
     _checkpointer_cm = None
+    _shutdown_sync_graph_executor()
     checkpointer = getattr(graph, "checkpointer", None) if graph is not None else None
     conn = getattr(checkpointer, "conn", None)
     if conn is not None and not getattr(conn, "closed", False):
@@ -832,6 +966,7 @@ __all__ = [
     "build_initial_state", "parse_result", "chunk_text", "classify_message",
     "prewarm", "shutdown",
     "run", "run_stream",
-    "graph_timeout_seconds",
+    "graph_timeout_seconds", "sync_graph_max_workers",
+    "sync_graph_queue_wait_seconds", "GraphCapacityExceeded",
 ]
 

@@ -14,19 +14,45 @@ from typing import Any, Iterable, Mapping, Sequence
 logger = logging.getLogger("agent.knowledge_graph")
 
 ENTITY_ALIASES: dict[str, tuple[str, ...]] = {
-    "空调": ("空调", "冷气", "空调设备"),
-    "音箱": ("音箱", "扬声器", "智能音箱"),
-    "网关": ("网关",),
-    "智能插座": ("智能插座", "插座"),
-    "智能灯": ("智能灯", "灯泡", "灯具"),
-    "wifi": ("wifi", "wi-fi", "无线网络", "无线连接"),
-    "蓝牙": ("蓝牙",),
-    "发票": ("发票", "开票"),
-    "退款": ("退款", "退货", "退换货"),
+    # 手机型号
+    "小米15": ("小米15", "xiaomi 15", "mi 15"),
+    "小米15 Pro": ("小米15 Pro", "xiaomi 15 pro", "mi 15 pro"),
+    "小米15 Ultra": ("小米15 Ultra", "xiaomi 15 ultra", "mi 15 ultra"),
+    "小米 MIX Fold 4": ("MIX Fold 4", "mix fold 4", "折叠屏"),
+    "小米 Civi 5 Pro": ("Civi 5 Pro", "civi 5 pro"),
+    "小米 Civi 4 Pro": ("Civi 4 Pro", "civi 4 pro"),
+    "Redmi K80 Pro": ("Redmi K80 Pro", "K80 Pro", "k80 pro"),
+    "Redmi K80 Ultra": ("Redmi K80 Ultra", "K80 Ultra", "k80 ultra"),
+    "Redmi Turbo 4": ("Redmi Turbo 4", "Turbo 4", "turbo 4"),
+    "Redmi Note 14 Pro+": ("Note 14 Pro+", "note 14 pro+"),
+    "Redmi Note 14 Pro": ("Note 14 Pro", "note 14 pro"),
+    "Redmi Note 14 5G": ("Note 14 5G", "note 14 5g"),
+    "Redmi 14R 5G": ("Redmi 14R 5G", "14R 5G", "14r 5g"),
+    # 核心组件/功能
+    "骁龙8Gen3": ("骁龙8Gen3", "骁龙 8 Gen 3", "8Gen3", "Snapdragon 8 Gen 3"),
+    "天玑9400": ("天玑9400", "天玑 9400", "Dimensity 9400"),
+    "天玑8400": ("天玑8400", "天玑 8400", "Dimensity 8400"),
+    "莱卡镜头": ("莱卡镜头", "莱卡", "Leica"),
+    "澎湃OS": ("澎湃OS", "HyperOS", "小米系统"),
+    "小米云服务": ("小米云服务", "小米云", "云服务"),
+    "小米账号": ("小米账号", "小米ID", "Mi Account"),
+    "查找手机": ("查找手机", "找手机", "定位手机"),
+    "以旧换新": ("以旧换新", "折价换新", "回收"),
+    "分期免息": ("分期免息", "免息分期", "花呗分期", "白条分期"),
+    "Care+": ("Care+", "care plus", "延保"),
+    # 通用概念
     "保修": ("保修", "维修", "售后"),
-    "AGV": ("agv", "无人搬运车", "搬运车"),
-    "电量": ("电量", "电池", "电池电量"),
-    "错误码": ("错误码", "故障码"),
+    "退换货": ("退换货", "退货", "换货", "退款"),
+    "发票": ("发票", "开票"),
+    "WiFi": ("wifi", "wi-fi", "无线网络", "无线连接"),
+    "蓝牙": ("蓝牙",),
+    "电池": ("电池", "电量", "续航"),
+    "充电": ("充电", "快充", "有线充电", "无线充电"),
+    "屏幕": ("屏幕", "显示屏", "AMOLED", "LTPO"),
+    "相机": ("相机", "摄像头", "拍照", "摄影"),
+    "处理器": ("处理器", "芯片", "CPU", "SoC"),
+    "内存": ("内存", "RAM", "运存"),
+    "存储": ("存储", "ROM", "闪存", "UFS"),
 }
 
 
@@ -133,6 +159,12 @@ def sync_document_graph(cur: Any, *, doc_id: str, children: Iterable[Mapping[str
     for relation in relations:
         subject = normalize_entity(str(relation["subject"]))
         object_ = normalize_entity(str(relation["object"]))
+
+        # 防御性检查：只入库 entities dict 中存在的实体对，避免外键冲突
+        if subject not in entities or object_ not in entities:
+            logger.debug(f"Skip relation: {subject} --{relation['predicate']}--> {object_} (entity not in doc entities)")
+            continue
+
         cur.execute(
             """
             INSERT INTO kg_relations
@@ -176,27 +208,51 @@ def sync_document_graph(cur: Any, *, doc_id: str, children: Iterable[Mapping[str
 
 
 def extract_relations(text: str, *, tenant_id: str = "public", chunk_id: str = "", parent_id: str = "", doc_id: str = "") -> list[dict[str, Any]]:
-    """Extract only high-precision co-occurrence relations from one chunk."""
+    """Extract high-precision co-occurrence relations from one chunk with domain-specific predicates."""
     entities = extract_entities(text)
     if len(entities) < 2:
         return []
     lowered = str(text or "").lower()
-    predicates = [("supports", ("支持", "可以", "能够", "兼容")),
-                  ("requires", ("需要", "前提", "必须")),
-                  ("troubleshoots", ("排查", "解决", "处理", "故障")),
-                  ("related_to", ("相关", "包括", "以及"))]
+
+    # 领域特定谓词：按优先级排序（优先匹配更具体的关系）
+    predicates = [
+        # 手机-芯片/组件关系
+        ("mounts", ("搭载", "配备", "采用", "使用", "内置", "集成")),      # 手机搭载芯片/镜头/屏幕
+        ("runs", ("运行", "预装", "搭载系统", "基于")),                    # 手机运行系统
+        ("features", ("拥有", "具备", "支持", "配备", "内置", "带有")),      # 手机拥有功能
+        # 电池/充电关系
+        ("has_battery", ("电池", "容量", "续航", "mAh")),                # 电池规格
+        ("charges_with", ("快充", "充电", "有线充电", "无线充电", "W充电", "W无线")),  # 充电规格
+        # 屏幕/相机/处理器规格
+        ("has_screen", ("屏幕", "显示", "AMOLED", "LTPO", "分辨率", "刷新率")),
+        ("has_camera", ("相机", "摄像头", "主摄", "长焦", "超广角", "微距", "像素", "传感器")),
+        ("has_chip", ("处理器", "芯片", "CPU", "SoC", "骁龙", "天玑", "Gen", "Dimensity")),
+        # 内存/存储
+        ("has_memory", ("内存", "RAM", "运存", "GB内存", "LPDDR")),
+        ("has_storage", ("存储", "ROM", "闪存", "GB存储", "UFS")),
+        # 价格/发布
+        ("priced_at", ("价格", "售价", "¥", "元", "起售价")),
+        ("released_at", ("发布", "上市", "发布时间", "上市时间")),
+        # 通用
+        ("supports", ("支持", "可以", "能够", "兼容", "适配")),
+        ("requires", ("需要", "前提", "必须", "依赖")),
+        ("troubleshoots", ("排查", "解决", "处理", "故障", "修复")),
+        ("related_to", ("相关", "包括", "以及", "和", "与")),
+    ]
     predicate = "related_to"
     for candidate, hints in predicates:
         if any(h in lowered for h in hints):
             predicate = candidate
             break
     out = []
-    for subject, object_ in zip(entities, entities[1:]):
-        rid = relation_id(tenant_id, subject, predicate, object_)
-        out.append({"relation_id": rid, "tenant_id": tenant_id,
-                    "subject": subject, "predicate": predicate, "object": object_,
-                    "chunk_id": chunk_id, "parent_id": parent_id, "doc_id": doc_id,
-                    "quote": str(text or "")[:800], "confidence": 0.75 if predicate != "related_to" else 0.55})
+    # 两两组合实体对（相邻实体 + 首尾实体，避免爆炸）
+    for i, subject in enumerate(entities):
+        for object_ in entities[i+1:i+3]:  # 只与后 2 个实体建立关系，控制数量
+            rid = relation_id(tenant_id, subject, predicate, object_)
+            out.append({"relation_id": rid, "tenant_id": tenant_id,
+                        "subject": subject, "predicate": predicate, "object": object_,
+                        "chunk_id": chunk_id, "parent_id": parent_id, "doc_id": doc_id,
+                        "quote": str(text or "")[:800], "confidence": 0.75 if predicate != "related_to" else 0.55})
     return out
 
 

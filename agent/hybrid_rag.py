@@ -126,18 +126,108 @@ def chunk_document(text: str,
     parents: Dict[str, Dict[str, Any]] = {}
     children: List[Dict[str, Any]] = []
 
-    parent_spans = _split_spans(text, parent_size)
-    for p_idx, (p_start, p_text) in enumerate(parent_spans):
-        parent_id = f"{doc_id}:p{p_idx}"
-        parents[parent_id] = {"parent_id": parent_id, "text": p_text, "start": p_start}
-        for c_idx, (c_start, c_text) in enumerate(_split_spans(p_text, child_size)):
-            children.append({
-                "child_id": f"{parent_id}:c{c_idx}",
-                "parent_id": parent_id,
-                "text": c_text,
-                "start": p_start + c_start,
-            })
+    # Markdown headings are hard semantic boundaries.  The old implementation
+    # split the whole file as one stream, so a parent could contain the tail of
+    # one product section and the beginning of the next one.  That makes a
+    # child hit one model while the parent supplied to the LLM another model's
+    # facts.  Build parents independently inside each heading section; only a
+    # very long single section is split further by _split_spans.
+    section_spans = _markdown_section_spans(text)
+    if not section_spans:
+        section_spans = [(0, text)] if text.strip() else []
+
+    parent_index = 0
+    for section_start, section_text in section_spans:
+        for p_start_rel, p_text in _split_spans(section_text, parent_size):
+            p_start = section_start + p_start_rel
+            parent_id = f"{doc_id}:p{parent_index}"
+            parent_index += 1
+            parents[parent_id] = {"parent_id": parent_id, "text": p_text, "start": p_start}
+            for c_idx, (c_start, c_text) in enumerate(_split_spans(p_text, child_size)):
+                children.append({
+                    "child_id": f"{parent_id}:c{c_idx}",
+                    "parent_id": parent_id,
+                    "text": c_text,
+                    "start": p_start + c_start,
+                })
     return {"parents": parents, "children": children}
+
+
+_MARKDOWN_HEADING_RE = re.compile(r"(?m)^#{1,6}\s+.*?$")
+
+# Strips whitespace/punctuation so "## 标题\n---\n" counts as content-free.
+_NON_WORD_RE = re.compile(r"[\s\W_]+", re.UNICODE)
+
+
+def _is_bare_heading_span(span_text: str) -> bool:
+    """True when a span carries nothing usable below its heading line.
+
+    Short-but-real sections (``## 小米 15 Pro`` → ``电池：6100mAh``) must stay
+    standalone chunks: the spec line is the answer.  Only spans whose body is
+    empty — the next heading follows immediately — are bare.
+    """
+    heading = _MARKDOWN_HEADING_RE.match(span_text.lstrip("\n"))
+    if not heading:
+        return False
+    body = _MARKDOWN_HEADING_RE.sub("", span_text[heading.end():])
+    return not _NON_WORD_RE.sub("", body)
+
+
+def _markdown_section_spans(text: str) -> List[tuple]:
+    """Return ``(absolute_start, section_text)`` spans split at Markdown headings.
+
+    The heading stays at the beginning of its section so it remains searchable
+    and the stored ``start`` continues to line up with ``_section_for_chunk``.
+    Preamble text before the first heading is kept as its own section.
+
+    Sections with nothing below their heading are merged into the following
+    section instead of becoming standalone chunks: a chunk whose whole content
+    is ``## 电池相关`` ranks highly on topical keywords but can never answer
+    the question, and it displaces real evidence from the rerank window
+    (54 such chunks existed in the previous active index).  Merging forward
+    keeps the heading searchable inside real content.
+    """
+    if not text:
+        return []
+    matches = list(_MARKDOWN_HEADING_RE.finditer(text))
+    if not matches:
+        return [(0, text)] if text.strip() else []
+    raw: List[tuple] = []
+    if text[:matches[0].start()].strip():
+        raw.append((0, text[:matches[0].start()]))
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        section = text[match.start():end]
+        if section.strip():
+            raw.append((match.start(), section))
+    return _merge_bare_heading_spans(raw)
+
+
+def _merge_bare_heading_spans(spans: List[tuple]) -> List[tuple]:
+    """Fold bare-heading spans into the next sibling span (pure function).
+
+    A chain of empty headings (``## A`` → ``### B`` → content) folds forward in
+    one pass; a trailing bare heading folds into the previous span so no text is
+    lost.  Non-heading preamble spans are never folded and never absorb.
+    """
+    merged: List[tuple] = []
+    pending: Optional[tuple] = None
+    for start, span_text in spans:
+        if pending is not None:
+            span_text = pending[1] + span_text
+            start = pending[0]
+            pending = None
+        if _is_bare_heading_span(span_text):
+            pending = (start, span_text)
+            continue
+        merged.append((start, span_text))
+    if pending is not None:
+        if merged:
+            prev_start, prev_text = merged[-1]
+            merged[-1] = (prev_start, prev_text + pending[1])
+        else:
+            merged.append(pending)
+    return merged
 
 
 def _split_spans(text: str, size: int) -> List[tuple]:
@@ -209,12 +299,19 @@ def map_children_to_parents(child_hits: Sequence[Dict[str, Any]],
         if pid in seen:
             idx = seen[pid]
             existing = out[idx]
-            existing["score"] = max(existing.get("score", 0.0),
-                                    float(hit.get("score", 0.0) or 0.0))
+            # Preserve the strongest evidence from every child, not just the
+            # generic score.  Reranking and lexical gates use these fields.
+            for field in ("score", "rerank_score", "lexical_overlap", "rrf_score"):
+                if field in hit:
+                    incoming = float(hit.get(field, 0.0) or 0.0)
+                    existing[field] = max(float(existing.get(field, 0.0) or 0.0), incoming)
             if child_id and child_id not in existing.setdefault("child_ids", []):
                 existing["child_ids"].append(child_id)
             if child_section and child_section not in existing.setdefault("child_sections", []):
                 existing["child_sections"].append(child_section)
+            child_text = str(hit.get("content") or hit.get("text") or "").strip()
+            if child_text and child_text not in existing.setdefault("child_evidence", []):
+                existing["child_evidence"].append(child_text)
             continue
         merged = dict(hit)
         merged["content"] = parent.get("text", parent.get("content", ""))
@@ -224,8 +321,16 @@ def map_children_to_parents(child_hits: Sequence[Dict[str, Any]],
         merged["section"] = hit.get("section") or parent.get("section", "")
         merged["child_ids"] = [child_id] if child_id else []
         merged["child_sections"] = [child_section] if child_section else []
+        child_text = str(hit.get("content") or hit.get("text") or "").strip()
+        merged["child_evidence"] = [child_text] if child_text else []
         seen[pid] = len(out)
         out.append(merged)
+    # A parent may be reached by several children.  Re-rank the de-duplicated
+    # parents by their strongest available evidence before truncating; otherwise
+    # a lower-scoring first child can pin the parent above a better match.
+    out.sort(key=lambda item: float(
+        item.get("rerank_score", item.get("score", 0.0)) or 0.0
+    ), reverse=True)
     if top_n is not None:
         out = out[:top_n]
     return out
@@ -241,7 +346,7 @@ _DEFAULT_SYNONYMS = {
     "没声": ["没声音"], "断网": ["网络连接失败"], "离线": ["设备离线"],
     "退货": ["退换货"], "退款": ["退换货"], "保修": ["保修服务"],
     "发票": ["开具发票"], "开票": ["开具发票"], "配对": ["设备配对"],
-    "连不上": ["连接失败"], "死机": ["无法启动"], "音箱": ["智能音箱"],
+    "连不上": ["连接失败"], "死机": ["无法启动"], "卖啥": ["小米 Redmi 手机 产品线"], "卖什么": ["小米 Redmi 手机 产品线"], "有啥": ["小米 Redmi 手机 产品线"],
     "固件": ["固件升级"],
 }
 
@@ -542,7 +647,7 @@ def filter_by_metadata(results: List[Dict[str, Any]],
 
 def _call_search(fn: Callable, query: str, top_k: int,
                  tenant_id: Optional[str], tags: Optional[List[str]]):
-    """调用注入的检索函数，按其签名透传 tenant_id/tags/top_k（不支持则省略）。"""
+    """调用注入的检索函数，按其签名透传 tenant_id/tags/top_k/kw_min_score（不支持则省略）。"""
     kwargs: Dict[str, Any] = {}
     try:
         params = inspect.signature(fn).parameters
@@ -554,6 +659,12 @@ def _call_search(fn: Callable, query: str, top_k: int,
             kwargs["tenant_id"] = tenant_id
         if tags is not None and ("tags" in params or has_var_kw):
             kwargs["tags"] = tags
+        # 关键词最低分阈值（环境变量 RAG_KW_MIN_SCORE，默认 0.08）
+        if "kw_min_score" in params or has_var_kw:
+            try:
+                kwargs["kw_min_score"] = float(os.getenv("RAG_KW_MIN_SCORE", "0.08"))
+            except ValueError:
+                kwargs["kw_min_score"] = 0.08
     except (TypeError, ValueError):
         kwargs = {"top_k": top_k}
     try:
@@ -658,6 +769,7 @@ class HybridRetriever:
             # Preserve those identities for evidence auditing and evaluation.
             "child_ids": [str(x) for x in (r.get("child_ids") or []) if x],
             "child_sections": [str(x) for x in (r.get("child_sections") or []) if x],
+            "child_evidence": [str(x) for x in (r.get("child_evidence") or []) if x],
             # Preserve ranking diagnostics for the API/metrics dashboard.
             "rrf_score": round(float(r.get("rrf_score", 0.0) or 0.0), 6),
             "orig_score": round(float(r.get("orig_score", 0.0) or 0.0), 6),

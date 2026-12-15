@@ -299,12 +299,18 @@ class ContextAssembler:
                 context = str(r.get("context") or "")
                 if not context.strip():
                     continue
-                priority = 78 if r.get("sufficient") else 70
+                is_partial = r.get("evidence_status") == "partial"
+                priority = 78 if r.get("sufficient") else (62 if is_partial else 70)
                 source_id = f"agentic_rag:round{r.get('rounds', 0)}"
                 queries = r.get("queries_tried") or []
                 header = ""
+                if is_partial:
+                    header += (
+                        "\u3010\u68c0\u7d22\u8bc1\u636e\u4e0d\u5b8c\u6574\uff1a\u4ec5\u53ef\u9648\u8ff0\u4ee5\u4e0b\u5185\u5bb9\u660e\u786e\u652f\u6301\u7684\u4e8b\u5b9e\uff1b"
+                        "\u4e0d\u5f97\u8865\u5168\u3001\u63a8\u65ad\u6216\u5916\u63a8\u4e3a\u5b8c\u6574\u7ed3\u8bba\u3002\u3011\n"
+                    )
                 if queries:
-                    header = f"[retrieval queries: {', '.join(map(str, queries[:4]))}]\n"
+                    header += f"[retrieval queries: {', '.join(map(str, queries[:4]))}]\n"
                 pieces.append(ContextPiece("rag", header + context, priority,
                                            source_id=source_id,
                                            recency=len(rag_results) - idx))

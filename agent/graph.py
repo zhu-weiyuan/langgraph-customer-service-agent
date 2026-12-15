@@ -145,6 +145,7 @@ def _build_core_graph():
     from .nodes import (
         identify_intent,
         generate_reply,
+        generate_suggestions,
         check_satisfaction,
         process_satisfaction,
         escalate_to_human,
@@ -155,6 +156,7 @@ def _build_core_graph():
 
     graph.add_node("identify_intent", identify_intent)
     graph.add_node("generate_reply", generate_reply)
+    graph.add_node("generate_suggestions", generate_suggestions)
     graph.add_node("check_satisfaction", check_satisfaction)
     graph.add_node("process_satisfaction", process_satisfaction)
     graph.add_node("escalate_to_human", escalate_to_human)
@@ -162,10 +164,11 @@ def _build_core_graph():
 
     graph.add_edge(START, "identify_intent")
     graph.add_edge("identify_intent", "generate_reply")
+    graph.add_edge("generate_reply", "generate_suggestions")
 
     # FIXED: the map now covers ALL possible returns, including 'finalize'
     # (previously missing -> KeyError crash on every retry turn).
-    graph.add_conditional_edges("generate_reply", route_after_reply,
+    graph.add_conditional_edges("generate_suggestions", route_after_reply,
                                 dict(ROUTE_AFTER_REPLY_MAP))
 
     graph.add_edge("check_satisfaction", "process_satisfaction")

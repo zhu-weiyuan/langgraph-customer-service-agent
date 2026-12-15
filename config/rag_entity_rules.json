@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "description": "Agentic RAG named-entity grounding rules for the Xiaomi and Redmi phone knowledge base.",
+  "negative_phrases": [
+    "暂不支持",
+    "尚不支持",
+    "不支持",
+    "没有",
+    "未提供",
+    "未提及",
+    "无法",
+    "不能",
+    "不具备",
+    "暂未",
+    "尚未支持"
+  ],
+  "entities": [
+    {
+      "id": "xiaomi_phone",
+      "query_aliases": [
+        "小米",
+        "小米手机"
+      ],
+      "evidence_aliases": [
+        "小米",
+        "手机",
+        "机型"
+      ]
+    },
+    {
+      "id": "redmi_phone",
+      "query_aliases": [
+        "红米",
+        "redmi"
+      ],
+      "evidence_aliases": [
+        "Redmi",
+        "红米",
+        "手机"
+      ]
+    },
+    {
+      "id": "phone_model",
+      "query_aliases": [
+        "手机",
+        "机型",
+        "型号"
+      ],
+      "evidence_aliases": [
+        "手机",
+        "机型",
+        "型号",
+        "小米",
+        "Redmi"
+      ]
+    },
+    {
+      "id": "wifi",
+      "query_aliases": [
+        "wifi"
+      ],
+      "evidence_aliases": [
+        "wifi",
+        "wi-fi",
+        "无线网络",
+        "无线连接"
+      ]
+    },
+    {
+      "id": "bluetooth",
+      "query_aliases": [
+        "蓝牙"
+      ],
+      "evidence_aliases": [
+        "蓝牙"
+      ]
+    },
+    {
+      "id": "invoice",
+      "query_aliases": [
+        "发票"
+      ],
+      "evidence_aliases": [
+        "发票",
+        "开票"
+      ]
+    },
+    {
+      "id": "refund",
+      "query_aliases": [
+        "退款"
+      ],
+      "evidence_aliases": [
+        "退款",
+        "退货",
+        "退换货"
+      ]
+    },
+    {
+      "id": "warranty",
+      "query_aliases": [
+        "保修"
+      ],
+      "evidence_aliases": [
+        "保修",
+        "维修",
+        "售后"
+      ]
+    }
+  ]
+}

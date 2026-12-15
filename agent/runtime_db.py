@@ -183,6 +183,9 @@ def init_runtime_schema() -> None:
         ROOT / "migrations" / "003_complete_postgres_runtime.sql",
         ROOT / "migrations" / "004_refresh_tokens.sql",
         ROOT / "migrations" / "005_user_memory_schema_fix.sql",
+        # 006_agv_tools_and_audit.sql 已随 AGV 业务下线，不再对新库应用（文件保留在 git 历史）。
+        ROOT / "migrations" / "007_knowledge_graph.sql",
+        ROOT / "migrations" / "008_rag_index_versioning.sql",
     ]
     with connection() as conn:
         for path in migration_files:

@@ -14,6 +14,13 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+# 确保 .env 被加载，以便读取 EMBEDDING_API_KEY 等配置
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
+
 
 # ── OpenRouter Embedding API ────────────────────────────────
 
@@ -28,12 +35,14 @@ OPENROUTER_API_KEY = os.environ.get(
 
 
 def _get_api_key() -> str:
-    """Get API key: env（运行时读取，兼容 load_dotenv 晚于模块导入）→ OpenClaw config.
+    """Get API key: EMBEDDING_API_KEY → OPENAI_API_KEY → OpenClaw config.
 
-    修复：旧版只认模块导入时快照的 OPENROUTER_API_KEY；用户在 .env 里配的是
-    OPENAI_API_KEY → 请求带着空 Bearer 打出 401。现在运行时兜底读取两者。
+    修复：旧版只认 OPENROUTER_API_KEY/OPENAI_API_KEY，配的是 SiliconFlow 的
+    EMBEDDING_API_KEY → 请求带着空 Bearer 打出 401。现在优先读 EMBEDDING_API_KEY。
     """
-    env_key = (os.environ.get("OPENROUTER_API_KEY", "").strip()
+    # 优先 EMBEDDING_API_KEY（SiliconFlow 等专用配置）
+    env_key = (os.environ.get("EMBEDDING_API_KEY", "").strip()
+               or os.environ.get("OPENROUTER_API_KEY", "").strip()
                or os.environ.get("OPENAI_API_KEY", "").strip())
     if env_key:
         return env_key
@@ -60,8 +69,22 @@ def _get_api_key() -> str:
 
     raise ValueError(
         "OpenRouter API key not found. "
-        "Set OPENROUTER_API_KEY environment variable or configure in OpenClaw."
+        "Set EMBEDDING_API_KEY / OPENAI_API_KEY environment variable "
+        "or configure in OpenClaw."
     )
+
+
+def _get_base_url() -> str:
+    """Get embedding base URL: EMBEDDING_BASE_URL → OPENAI_BASE_URL → OpenRouter."""
+    return (os.environ.get("EMBEDDING_BASE_URL", "").strip()
+            or os.environ.get("OPENAI_BASE_URL", "").strip()
+            or OPENROUTER_BASE_URL)
+
+
+def _get_model() -> str:
+    """Get embedding model: EMBEDDING_MODEL → OpenRouter default."""
+    return (os.environ.get("EMBEDDING_MODEL", "").strip()
+            or EMBEDDING_MODEL)
 
 
 def _get_embedding(text: str, max_retries: int = 3) -> Optional[List[float]]:
@@ -91,18 +114,22 @@ def _get_embedding(text: str, max_retries: int = 3) -> Optional[List[float]]:
 
     import requests  # lazy import
 
+    api_key = _get_api_key()
+    base_url = _get_base_url()
+    model = _get_model()
+
     for attempt in range(max_retries):
         try:
             response = requests.post(
-                f"{OPENROUTER_BASE_URL}/embeddings",
+                f"{base_url}/embeddings",
                 headers={
-                    "Authorization": f"Bearer {_get_api_key()}",
+                    "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                     "HTTP-Referer": "langgraph-customer-service-agent",
                     "X-Title": "Customer Service RAG",
                 },
                 json={
-                    "model": EMBEDDING_MODEL,
+                    "model": model,
                     "input": text[:8192],  # Truncate to max length
                 },
                 timeout=30,

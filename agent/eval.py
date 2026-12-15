@@ -23,7 +23,7 @@ from .rag import retrieve, _load_knowledge_base
 
 GROUND_TRUTH: List[Tuple[str, List[str]]] = [
     # Product manual queries
-    ("音箱怎么连WiFi", ["product-manual"]),
+    ("小米手机怎么连接WiFi", ["product-manual"]),
     ("设备离线怎么办", ["troubleshooting"]),
     ("支持哪些音乐平台", ["product-manual"]),
     ("音量怎么调节", ["product-manual"]),
@@ -44,7 +44,7 @@ GROUND_TRUTH: List[Tuple[str, List[str]]] = [
     ("七天无理由退货吗", ["returns-refunds"]),
 
     # Troubleshooting queries
-    ("音箱连不上蓝牙", ["troubleshooting"]),
+    ("小米手机蓝牙连接失败", ["troubleshooting"]),
     ("设备无法开机", ["troubleshooting"]),
     ("声音有杂音怎么办", ["troubleshooting"]),
 

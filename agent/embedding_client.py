@@ -27,7 +27,17 @@ DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "text-embedding-3-small"
 DEFAULT_BATCH_SIZE = 32
 DEFAULT_TIMEOUT = 6.0
-DEFAULT_MAX_RETRIES = 0
+DEFAULT_MAX_RETRIES = 3
+DEFAULT_RETRY_BASE_SECONDS = 0.5
+DEFAULT_RETRY_MAX_SECONDS = 8.0
+
+# Only retry failures that are plausibly transient. Authentication,
+# validation, and other permanent 4xx responses should fail immediately.
+_RETRYABLE_STATUS_CODES = frozenset({408, 409, 425, 429})
+
+
+def _is_retryable_status(status: int) -> bool:
+    return status in _RETRYABLE_STATUS_CODES or 500 <= status <= 599
 
 # ── Mock 开关（应用层压测用，默认关闭）─────────────────────
 # MOCK_EMBEDDING=1 时 embed() 返回确定性伪向量，不发 HTTP（否则压测时
@@ -100,7 +110,9 @@ class EmbeddingClient:
                  max_retries: int = DEFAULT_MAX_RETRIES,
                  transport: Optional[Transport] = None,
                  dimensions: Optional[int] = None,
-                 allow_truncation: bool = False):
+                 allow_truncation: bool = False,
+                 retry_base_seconds: float = DEFAULT_RETRY_BASE_SECONDS,
+                 retry_max_seconds: float = DEFAULT_RETRY_MAX_SECONDS):
         if not api_key and not mock_embedding_enabled():
             raise ValueError(
                 "EmbeddingClient: missing api_key (set OPENAI_API_KEY in .env)")
@@ -110,6 +122,9 @@ class EmbeddingClient:
         self.batch_size = min(max(1, int(batch_size)), DEFAULT_BATCH_SIZE)
         self.timeout = timeout
         self.max_retries = max(0, int(max_retries))
+        self.retry_base_seconds = max(0.0, float(retry_base_seconds))
+        self.retry_max_seconds = max(
+            self.retry_base_seconds, float(retry_max_seconds))
         self.transport = transport or _default_transport
         # MRL 降维:pgvector 的 HNSW/IVFFlat 索引上限 2000 维。
         # Qwen3-Embedding 等 MRL 模型支持请求时指定输出维度(OpenAI 兼容
@@ -177,6 +192,14 @@ class EmbeddingClient:
                 return default
             return raw in {"1", "true", "yes", "y", "on"}
 
+        def _env_nonnegative_float(name: str, default: float) -> float:
+            raw = os.environ.get(name, "").strip()
+            try:
+                value = float(raw) if raw else default
+            except (TypeError, ValueError):
+                value = default
+            return max(0.0, value)
+
         return cls(
             api_key=api_key,
             base_url=base_url,
@@ -186,6 +209,10 @@ class EmbeddingClient:
             batch_size=_env_int("EMBEDDING_BATCH_SIZE", DEFAULT_BATCH_SIZE),
             timeout=_env_float("EMBEDDING_TIMEOUT_SECONDS", DEFAULT_TIMEOUT),
             max_retries=_env_int("EMBEDDING_MAX_RETRIES", DEFAULT_MAX_RETRIES),
+            retry_base_seconds=_env_nonnegative_float(
+                "EMBEDDING_RETRY_BASE_SECONDS", DEFAULT_RETRY_BASE_SECONDS),
+            retry_max_seconds=_env_nonnegative_float(
+                "EMBEDDING_RETRY_MAX_SECONDS", DEFAULT_RETRY_MAX_SECONDS),
             allow_truncation=_env_bool("EMBEDDING_ALLOW_TRUNCATION"),
         )
 
@@ -282,11 +309,18 @@ class EmbeddingClient:
                 if status == 401:
                     last_err += (" — check OPENAI_API_KEY / OPENAI_BASE_URL "
                                  "(Authorization: Bearer 已发送)")
+                if not _is_retryable_status(status):
+                    raise RuntimeError(last_err)
             except RuntimeError:
                 raise  # 配置类错误不重试
             except Exception as e:  # 网络类错误 → 重试
                 last_err = e
             if attempt < self.max_retries:
-                time.sleep(min(2.0, 0.5 * (attempt + 1)))
+                delay = min(
+                    self.retry_max_seconds,
+                    self.retry_base_seconds * (2 ** attempt),
+                )
+                if delay > 0:
+                    time.sleep(delay)
         raise RuntimeError(f"EmbeddingClient failed after "
                            f"{self.max_retries + 1} attempts: {last_err}")

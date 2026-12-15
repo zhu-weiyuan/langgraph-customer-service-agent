@@ -106,18 +106,30 @@ def get_user(user_id: str) -> Optional[Dict[str, Any]]:
 
 
 def authenticate_user(user_id: str, password: Optional[str] = None,
-                      allow_register: bool = True) -> Dict[str, Any]:
+                      allow_register: bool = True,
+                      require_password: bool = False) -> Dict[str, Any]:
+    """Authenticate a user, with an optional production-safe password policy."""
     from .auth import verify_password
+    supplied_password = (password or "").strip()
     existing = get_user(user_id)
     if existing is None:
         if not allow_register:
             return {"ok": False, "user_id": user_id, "registered": False,
                     "reason": "user not found"}
-        create_user(user_id, password=password)
+        if require_password and not supplied_password:
+            return {"ok": False, "user_id": user_id, "registered": False,
+                    "reason": "password required"}
+        create_user(user_id, password=supplied_password or None)
         return {"ok": True, "user_id": user_id, "registered": True,
                 "reason": "registered"}
     stored = existing.get("password_hash")
-    if stored and (password is None or not verify_password(password, stored)):
+    if require_password:
+        # Passwordless development accounts cannot silently become privileged
+        # production accounts.  They must be migrated/reset explicitly.
+        if not supplied_password or not stored or not verify_password(supplied_password, stored):
+            return {"ok": False, "user_id": user_id, "registered": False,
+                    "reason": "invalid credentials"}
+    elif stored and (not supplied_password or not verify_password(supplied_password, stored)):
         return {"ok": False, "user_id": user_id, "registered": False,
                 "reason": "invalid credentials"}
     _touch_login(user_id)
@@ -413,9 +425,9 @@ def _update_product_interests(session_id: str, message: str,
                               user_id: Optional[str] = None) -> None:
     user_id = user_id or session_id
     product_keywords = {
-        "\u667a\u80fd\u97f3\u7bb1": ["\u97f3\u7bb1", "speaker", "\u97f3\u54cd", "\u667a\u80fd\u97f3\u7bb1"],
-        "\u667a\u80fd\u5bb6\u5c45": ["\u667a\u80fd\u706f", "\u7a7a\u8c03", "\u95e8\u9501", "\u5bb6\u7535", "\u667a\u80fd\u95e8\u9501", "zigbee"],
-        "\u914d\u4ef6": ["\u652f\u67b6", "\u914d\u4ef6", "\u5e95\u5ea7", "\u5145\u7535\u5668", "\u6570\u636e\u7ebf", "\u7535\u6c60\u5e95\u5ea7"],
+        "小米手机": ["小米", "小米手机", "数字旗舰", "MIX Fold", "Civi"],
+        "Redmi手机": ["红米", "Redmi", "Redmi手机", "Redmi K", "Redmi Note", "Turbo"],
+        "手机配件": ["手机壳", "保护膜", "充电器", "数据线", "耳机", "配件"],
     }
     detected = [p for p, kws in product_keywords.items()
                 if any(k.lower() in message.lower() for k in kws)]
