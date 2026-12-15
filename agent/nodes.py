@@ -1033,8 +1033,9 @@ def finalize(state: Dict[str, Any]) -> Dict[str, Any]:
         satisfaction=satisfaction,
     )
 
-    # Mark all issues as resolved when session ends positively
-    if session_id:
+    # 仅在用户明确满意（satisfaction is True）时才把整会话标记为 resolved；
+    # 不满意、重试耗尽、转人工进入 finalize 的路径必须保持 resolved=FALSE。
+    if session_id and satisfaction is True:
         mark_resolved(session_id)
 
     logger.info("conversation finalized: session=%s suggestions=%d", session_id, len(suggestions))
