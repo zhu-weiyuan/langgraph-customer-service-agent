@@ -8,6 +8,7 @@ import StatusBar from './components/StatusBar.vue'
 import ToastStack from './components/ToastStack.vue'
 import LoginModal from './components/LoginModal.vue'
 import MemoryPanel from './components/MemoryPanel.vue'
+import VoiceInput from './components/VoiceInput.vue'
 import { useChatStore } from './stores/chat'
 import { useUiStore } from './stores/ui'
 
@@ -20,6 +21,11 @@ const memoryCount = computed(() => store.memories.length)
 
 function onSuggest(text: string) {
   chatInput.value?.setText(text)
+}
+
+/** The voice backend persists the turn; keep the on-screen list in sync immediately. */
+function onVoiceExchange(transcript: string, reply: string) {
+  store.applyVoiceExchange(transcript, reply)
 }
 
 function onSelectSession(sessionId: string) {
@@ -146,7 +152,20 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <MessageList :messages="store.messages" @suggest="onSuggest" />
+          <MessageList
+            :messages="store.messages"
+            :recommendations="store.recommendations"
+            @suggest="onSuggest"
+            @operation-completed="() => void store.reloadObservability()"
+          />
+
+          <VoiceInput
+            :session-id="store.sessionId"
+            :access-token="ui.auth.token"
+            :disabled="store.loading"
+            :session-ready="store.sessions.some((item) => item.session_id === store.sessionId)"
+            @exchange="onVoiceExchange"
+          />
 
           <ChatInput
             ref="chatInput"

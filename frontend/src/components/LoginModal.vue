@@ -45,7 +45,7 @@ async function submit() {
       <div class="auth-heading">
         <div class="eyebrow">欢迎使用</div>
         <h1>登录以继续</h1>
-        <p>输入用户名即可登录，首次登录将自动为你创建账号并保留长期记忆。</p>
+        <p>开发环境可使用用户名快速体验；若服务器要求密码，请勾选后输入密码。</p>
       </div>
 
       <label class="auth-field">
@@ -73,7 +73,7 @@ async function submit() {
 
       <label class="auth-toggle">
         <input v-model="usePassword" type="checkbox" />
-        <span>使用密码登录（可选）</span>
+        <span>使用密码登录（生产环境必需）</span>
       </label>
 
       <button class="auth-submit" type="submit" :disabled="submitting">

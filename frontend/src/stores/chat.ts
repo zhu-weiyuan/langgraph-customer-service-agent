@@ -5,6 +5,7 @@ import {
   fetchAnalytics,
   fetchMemories,
   fetchObservability,
+  fetchRecommendations,
   fetchSession,
   fetchSessions,
   sendChat,
@@ -17,6 +18,8 @@ import {
   type MemoryItem,
   type ObservabilitySnapshot,
   type RagSource,
+  type RecommendationItem,
+  type RecommendationRequest,
   type Role,
   type SessionSummary,
   type StreamMeta,
@@ -41,10 +44,13 @@ export interface UiMessage {
   error: boolean
   replyType?: string
   intent?: string
+  intentDetail?: string
+  slots?: Record<string, string>
   emotion?: string
   emotionIntensity?: number
   cached?: boolean
   sources?: RagSource[]
+  ragResults?: Array<{ source?: string; snippet?: string; score?: number }>
   feedback?: FeedbackState
 }
 
@@ -94,6 +100,11 @@ export const useChatStore = defineStore('chat', {
     analyticsAvailable: true,
     observability: null as ObservabilitySnapshot | null,
     observabilityLoading: false,
+    recommendations: [] as RecommendationItem[],
+    // 最近一次 RAG 结果/用户消息/助手回复（用于推荐系统）
+    lastRagResults: [] as Array<{ source?: string; snippet?: string; score?: number }>,
+    lastUserMessage: '',
+    lastAssistantReply: '',
     memories: [] as MemoryItem[],
     memoriesLoading: false,
     memoriesError: '',
@@ -125,7 +136,7 @@ export const useChatStore = defineStore('chat', {
       // before optional analytics/memory calls so a slow or unavailable
       // auxiliary panel cannot race history selection.
       await this.reloadSessions()
-      await Promise.all([this.reloadAnalytics(), this.reloadMemories(), this.reloadObservability()])
+      await Promise.all([this.reloadAnalytics(), this.reloadMemories(), this.reloadObservability(), this.reloadRecommendations()])
       await this.openMostRecentSession()
     },
 
@@ -187,6 +198,28 @@ export const useChatStore = defineStore('chat', {
       }
     },
 
+    async reloadRecommendations(req: RecommendationRequest | string = '', limit = 4) {
+      try {
+        const items = await fetchRecommendations(req, limit)
+        // Always update recommendations if we got a response (engine guarantees at least 1 item)
+        this.recommendations = items.length ? items : this.getFallbackRecommendations(req)
+      } catch (err) {
+        console.warn('Failed to load recommendations, using fallback', err)
+        // Use fallback recommendations based on intent
+        this.recommendations = this.getFallbackRecommendations(req)
+      }
+    },
+
+    // 本地兜底推荐（当 API 失败时使用）
+    getFallbackRecommendations(req: RecommendationRequest | string = ''): RecommendationItem[] {
+      return [
+        { id: 'order-progress', icon: '↗', title: '订单进度', text: '我的订单什么时候能到？', category: 'support' },
+        { id: 'after-sales', icon: '◇', title: '售后保障', text: '保修期是多久？可以退换吗？', category: 'support' },
+        { id: 'wifi-connect', icon: '⌁', title: '设备连接', text: '小米手机怎么连接 Wi‑Fi？', category: 'support' },
+        { id: 'complaint', icon: '⚠', title: '我要投诉', text: '我要投诉你们的服务', category: 'support' },
+      ]
+    },
+
     async reloadMemories() {
       this.memoriesLoading = true
       try {
@@ -243,7 +276,10 @@ export const useChatStore = defineStore('chat', {
     },
 
     async selectSession(sessionId: string) {
-      if (sessionId === this.sessionId) return
+      // A session id can already be selected while its messages are still
+      // empty (for example after an auth restore or a failed first load).
+      // Do not treat that state as loaded; fetch the durable history again.
+      if (sessionId === this.sessionId && this.messages.length > 0) return
       this.cancelStreaming()
       this.sessionId = sessionId
       try {
@@ -251,7 +287,7 @@ export const useChatStore = defineStore('chat', {
         this.messages = (detail.messages ?? []).map((item) => makeMessage(item.role, item.content))
       } catch (err) {
         this.messages = []
-        useUiStore().toast('error', `加载会话失败：${err instanceof Error ? err.message : '未知错误'}`)
+        useUiStore().toast(`加载会话失败：${err instanceof Error ? err.message : '未知错误'}`)
       }
     },
 
@@ -262,6 +298,10 @@ export const useChatStore = defineStore('chat', {
 
     _applyMeta(message: UiMessage, meta: StreamMeta | ChatResult) {
       if (typeof meta.intent === 'string' && meta.intent) message.intent = meta.intent
+      const detail = (meta as StreamMeta).intent_detail
+      if (typeof detail === 'string' && detail) message.intentDetail = detail
+      const slots = (meta as StreamMeta).slots
+      if (slots && typeof slots === 'object' && !Array.isArray(slots)) message.slots = slots
       if (typeof meta.emotion === 'string' && meta.emotion) message.emotion = meta.emotion
       if (typeof meta.emotion_intensity === 'number') message.emotionIntensity = meta.emotion_intensity
       if (typeof meta.session_id === 'string' && meta.session_id) this.sessionId = meta.session_id
@@ -270,6 +310,22 @@ export const useChatStore = defineStore('chat', {
       if ('cached' in meta && typeof meta.cached === 'boolean') message.cached = meta.cached
       const sources = normalizeSources((meta as Record<string, unknown>).sources)
       if (sources) message.sources = sources
+
+      // 提取 RAG 结果、用户消息、助手回复（用于推荐系统）
+      const metaObj = meta as StreamMeta
+      const ragResults = metaObj.rag_results
+      if (ragResults && Array.isArray(ragResults) && ragResults.length) {
+        this.lastRagResults = ragResults
+        message.ragResults = ragResults
+      }
+      const userMsg = metaObj.user_message
+      if (typeof userMsg === 'string' && userMsg) {
+        this.lastUserMessage = userMsg
+      }
+      const assistantReply = metaObj.assistant_reply
+      if (typeof assistantReply === 'string' && assistantReply) {
+        this.lastAssistantReply = assistantReply
+      }
     },
 
     async _sendBuffered(text: string, assistant: UiMessage) {
@@ -379,7 +435,39 @@ export const useChatStore = defineStore('chat', {
       // follow-up reads so a user who refreshes immediately after a reply sees
       // the newly created session and its durable history.
       await this.reloadSessions()
-      await Promise.all([this.reloadAnalytics(), this.reloadMemories(), this.reloadObservability()])
+      await Promise.all([
+        this.reloadAnalytics(), this.reloadMemories(), this.reloadObservability(),
+        this.reloadRecommendations({
+          intent: assistant.intent || '',
+          intent_detail: assistant.intentDetail || '',
+          emotion: assistant.emotion || '',
+          emotion_intensity: assistant.emotionIntensity || 1,
+          rag_results: this.lastRagResults,
+          user_message: this.lastUserMessage,
+          assistant_reply: this.lastAssistantReply,
+        }),
+      ])
+    },
+
+    /**
+     * The voice WebSocket runs the same server-side graph and persistence path
+     * as text chat.  Add the completed durable turn to the local list without
+     * calling /api/chat again, then refresh the secondary panels in background.
+     */
+    applyVoiceExchange(rawTranscript: string, rawReply: string) {
+      const transcript = rawTranscript.trim()
+      const reply = rawReply.trim()
+      if (!transcript || !reply) return
+
+      this.messages.push(makeMessage('user', transcript))
+      this.messages.push(makeMessage('assistant', reply))
+      void this.reloadSessions()
+      void Promise.all([
+        this.reloadAnalytics(),
+        this.reloadMemories(),
+        this.reloadObservability(),
+        this.reloadRecommendations(),
+      ])
     },
 
     // -----------------------------------------------------------------------
@@ -458,3 +546,5 @@ export const useChatStore = defineStore('chat', {
     },
   },
 })
+
+

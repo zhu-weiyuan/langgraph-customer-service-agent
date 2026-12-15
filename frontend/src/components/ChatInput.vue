@@ -10,7 +10,7 @@ const text = ref('')
 const remaining = computed(() => MAX_LENGTH - text.value.length)
 
 const QUICK_PROMPTS = [
-  { label: '设备连接', text: '音箱怎么连接 Wi‑Fi？' },
+  { label: '设备连接', text: '小米手机怎么连接 Wi‑Fi？' },
   { label: '查询订单', text: '我的订单什么时候能到？' },
   { label: '售后政策', text: '保修期是多久？' },
   { label: '我要投诉', text: '我要投诉产品质量问题' },

@@ -1,3 +1,5 @@
+import { SseDecoder, sseData } from './sse'
+
 /**
  * Typed API client for the FastAPI backend (app_fastapi.py).
  *
@@ -45,10 +47,13 @@ export interface StreamMeta {
   done?: boolean
   reply_type?: string
   intent?: string
+  intent_detail?: string
+  slots?: Record<string, string>
   emotion?: string
   emotion_intensity?: number
   session_id?: string
   sources?: RagSource[]
+  rag_results?: Array<{ source?: string; snippet?: string; score?: number }>
   [key: string]: unknown
 }
 
@@ -554,64 +559,62 @@ export async function streamChat(
   if (!res.body) throw new ApiError('浏览器不支持流式响应', 0, 'network')
 
   const reader = res.body.getReader()
-  const decoder = new TextDecoder('utf-8')
-  let buffer = ''
+  const decoder = new SseDecoder()
   let finished = false
 
   const handleFrame = (frame: string): void => {
-    for (const line of frame.split('\n')) {
-      const trimmed = line.trim()
-      if (!trimmed.startsWith('data:')) continue
-      const payload = trimmed.slice(5).trim()
-      if (!payload) continue
-      if (payload === '[DONE]') {
-        finished = true
-        callbacks.onDone?.({ done: true })
-        return
-      }
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(payload)
-      } catch {
-        continue // tolerate malformed frames
-      }
-      if (!parsed || typeof parsed !== 'object') continue
-      const frameData = parsed as Record<string, unknown>
-      if (frameData.error !== undefined) {
-        callbacks.onError?.(String(frameData.error))
-        finished = true
-        return
-      }
-      if (frameData.done) {
-        finished = true
-        callbacks.onDone?.(frameData as StreamMeta)
-        return
-      }
-      if (typeof frameData.progress === 'string') {
-        callbacks.onProgress?.(frameData.progress)
-        continue
-      }
-      if (typeof frameData.token === 'string') {
-        callbacks.onToken(frameData.token)
-      } else if (typeof frameData.delta === 'string') {
-        callbacks.onToken(frameData.delta)
-      }
+    const payload = sseData(frame)
+    if (!payload) return
+    if (payload === '[DONE]') {
+      finished = true
+      callbacks.onDone?.({ done: true })
+      return
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(payload)
+    } catch {
+      return // tolerate a malformed keepalive/event without killing the stream
+    }
+    if (!parsed || typeof parsed !== 'object') return
+    const frameData = parsed as Record<string, unknown>
+    if (frameData.error !== undefined) {
+      callbacks.onError?.(String(frameData.error))
+      finished = true
+      return
+    }
+    if (frameData.done) {
+      finished = true
+      callbacks.onDone?.(frameData as StreamMeta)
+      return
+    }
+    if (typeof frameData.progress === 'string') {
+      callbacks.onProgress?.(frameData.progress)
+      return
+    }
+    if (typeof frameData.token === 'string') {
+      callbacks.onToken(frameData.token)
+    } else if (typeof frameData.delta === 'string') {
+      callbacks.onToken(frameData.delta)
+    }
+  }
+
+  const handleFrames = (frames: string[]): void => {
+    for (const frame of frames) {
+      handleFrame(frame)
+      if (finished) break
     }
   }
 
   try {
     while (!finished) {
       const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const frames = buffer.split('\n\n')
-      buffer = frames.pop() ?? ''
-      for (const frame of frames) {
-        handleFrame(frame)
-        if (finished) break
+      if (done) {
+        handleFrames(decoder.finish())
+        break
       }
+      handleFrames(decoder.push(value))
     }
-    if (!finished && buffer.trim()) handleFrame(buffer)
   } catch (err) {
     if (signal?.aborted) return false // user cancel: keep partial text
     throw err instanceof ApiError ? err : new ApiError(err instanceof Error ? err.message : '流式连接中断', 0, 'network')
@@ -651,6 +654,61 @@ export function submitFeedback(
     method: 'POST',
     body: { session_id: sessionId, query, answer, rating, comment },
   })
+}
+
+/** Intelligent recommendations with full context support. */
+export interface RecommendationRequest {
+  intent?: string
+  intent_detail?: string
+  emotion?: string
+  emotion_intensity?: number
+  rag_results?: Array<{ source?: string; snippet?: string; score?: number }>
+  user_message?: string
+  assistant_reply?: string
+  limit?: number
+}
+
+/** Compress RAG results for query param (avoid 414 URI Too Long) */
+function compressRagResults(
+  rag_results: Array<{ source?: string; snippet?: string; score?: number }>,
+  maxItems = 3,
+  maxSnippetLen = 80,
+): Array<{ source?: string; snippet?: string; score?: number }> {
+  if (!rag_results?.length) return []
+  return rag_results
+    .slice(0, maxItems)
+    .map((r) => ({
+      source: r.source,
+      snippet: (r.snippet || '').slice(0, maxSnippetLen),
+      score: r.score,
+    }))
+}
+
+export async function fetchRecommendations(
+  req: RecommendationRequest | string = '',
+  limit = 4,
+): Promise<RecommendationItem[]> {
+  const query = new URLSearchParams({ limit: String(Math.min(5, Math.max(3, limit))) })
+
+  if (typeof req === 'string') {
+    // Legacy: single intent string
+    if (req) query.set('intent', req)
+  } else {
+    if (req.intent) query.set('intent', req.intent)
+    if (req.intent_detail) query.set('intent_detail', req.intent_detail)
+    if (req.emotion) query.set('emotion', req.emotion)
+    if (req.emotion_intensity) query.set('emotion_intensity', String(req.emotion_intensity))
+    if (req.rag_results && req.rag_results.length) {
+      // Compress to avoid 414 URI Too Long
+      const compressed = compressRagResults(req.rag_results)
+      query.set('rag_results', JSON.stringify(compressed))
+    }
+    if (req.user_message) query.set('user_message', req.user_message)
+    if (req.assistant_reply) query.set('assistant_reply', req.assistant_reply)
+  }
+
+  const data = await requestJson<{ items?: RecommendationItem[] }>(`/api/recommendations?${query.toString()}`)
+  return Array.isArray(data.items) ? data.items : []
 }
 
 export function fetchHealth(): Promise<HealthStatus> {
@@ -832,3 +890,4 @@ export function deleteMemory(memoryId: string): Promise<DeleteMemoryResult> {
     method: 'DELETE',
   })
 }
+

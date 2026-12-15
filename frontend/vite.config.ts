@@ -11,6 +11,7 @@ export default defineConfig(({ mode }) => {
   const proxyEntry = {
     target: backend,
     changeOrigin: true,
+    ws: true,
     ...(apiKey ? { headers: { 'X-API-Key': apiKey } } : {}),
   }
 

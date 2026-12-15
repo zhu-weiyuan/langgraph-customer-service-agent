@@ -1,6 +1,7 @@
 # frontend/src/components/
 
 - ChatInput.vue：输入、发送和快捷建议。
+- VoiceInput.vue：浏览器录音、PCM16 上行、语音 WebSocket 状态、TTS 播放、打断与资源清理。
 - MessageList.vue：消息列表和流式中间态。
 - SessionSidebar.vue：会话列表、搜索、切换、新建。
 - AnalyticsPanel.vue：观测/分析展示。
