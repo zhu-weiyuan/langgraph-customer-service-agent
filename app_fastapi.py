@@ -343,9 +343,8 @@ async def lifespan(app: FastAPI):
     global _implicit_signal_queue
     import os, time  # must come first to avoid UnboundLocalError
 
-    # 1. logging + otel
+    # 1. logging (OTel provider/instrumentation are attached at module load above)
     setup_logging(os.getenv("LOG_LEVEL", "INFO"))
-    setup_otel(app)
 
     # 2. Check Redis before choosing the cross-worker schema-init lock.
     # Docker deployments override REDIS_URL to the Redis service hostname.
@@ -514,6 +513,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Attach OTel FastAPI instrumentation at module load (before the first request),
+# so the server span becomes the parent of the manual ``conversation_turn`` span
+# and the whole chat lives in one trace. No-op when OTEL endpoint is unset.
+setup_otel(app)
 
 
 # Authentication refresh cookie.

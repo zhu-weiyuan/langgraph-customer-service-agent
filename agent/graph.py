@@ -151,16 +151,21 @@ def _build_core_graph():
         escalate_to_human,
         finalize,
     )
+    try:
+        from .tracing import wrap_node
+    except Exception:  # pragma: no cover - tracing no-op on failure
+        wrap_node = lambda name, fn: fn  # type: ignore
 
     graph = StateGraph(CustomerServiceState)
 
-    graph.add_node("identify_intent", identify_intent)
-    graph.add_node("generate_reply", generate_reply)
-    graph.add_node("generate_suggestions", generate_suggestions)
-    graph.add_node("check_satisfaction", check_satisfaction)
-    graph.add_node("process_satisfaction", process_satisfaction)
-    graph.add_node("escalate_to_human", escalate_to_human)
-    graph.add_node("finalize", finalize)
+    # 每个节点包一层 OTel child span（otel 不可用时 wrap_node 原样返回）。
+    graph.add_node("identify_intent", wrap_node("identify_intent", identify_intent))
+    graph.add_node("generate_reply", wrap_node("generate_reply", generate_reply))
+    graph.add_node("generate_suggestions", wrap_node("generate_suggestions", generate_suggestions))
+    graph.add_node("check_satisfaction", wrap_node("check_satisfaction", check_satisfaction))
+    graph.add_node("process_satisfaction", wrap_node("process_satisfaction", process_satisfaction))
+    graph.add_node("escalate_to_human", wrap_node("escalate_to_human", escalate_to_human))
+    graph.add_node("finalize", wrap_node("finalize", finalize))
 
     graph.add_edge(START, "identify_intent")
     graph.add_edge("identify_intent", "generate_reply")

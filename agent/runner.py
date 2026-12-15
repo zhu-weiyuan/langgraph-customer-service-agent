@@ -24,6 +24,15 @@ from typing import Any, Dict, List, Optional, AsyncIterator
 from langchain_core.messages import AIMessage, HumanMessage
 
 try:
+    from .tracing import (
+        conversation_turn,
+        capture_otel_context,
+    )
+except Exception:  # pragma: no cover - tracing helpers are no-op on failure
+    conversation_turn = None
+    capture_otel_context = lambda: None  # type: ignore
+
+try:
     from .token_estimator import estimate_messages_tokens, estimate_tokens
 except Exception:  # pragma: no cover
     def estimate_tokens(text: str) -> int:
@@ -485,15 +494,30 @@ async def run(session_id: str, user_message: str, *,
     has_sync_invoke = callable(getattr(graph, "invoke", None))
     has_async_invoke = callable(getattr(graph, "ainvoke", None))
 
+    # 捕获请求线程的 OTel context，供工作线程恢复 trace 父子关系。
+    _otel_ctx = capture_otel_context() if capture_otel_context else None
+    _span_attrs = {
+        "session_id": session_id,
+        "user_id": user_id,
+        "tenant_id": tenant_id or "default",
+        "request_id": getattr(trace_session, "request_id", "") or "",
+        "user_message": user_message,
+    }
+
     async def _invoke_async() -> Any:
         token = set_gateway_context(tenant_id=tenant_id or "default", user_id=user_id,
                                     trace_id=getattr(trace_session, "request_id", "") or "",
                                     idempotency_key=idempotency_key, trace_session=trace_session,
                                     scene="chat")
         try:
+            turn = conversation_turn(_otel_ctx, **_span_attrs) if conversation_turn else None
+            if turn is not None:
+                turn.__enter__()
             result = graph.ainvoke(state, config=config)
             return await result if inspect.isawaitable(result) else result
         finally:
+            if turn is not None:
+                turn.__exit__(None, None, None)
             reset_gateway_context(token)
 
     def _invoke_sync() -> Any:
@@ -502,8 +526,13 @@ async def run(session_id: str, user_message: str, *,
                                     idempotency_key=idempotency_key, trace_session=trace_session,
                                     scene="chat")
         try:
+            turn = conversation_turn(_otel_ctx, **_span_attrs) if conversation_turn else None
+            if turn is not None:
+                turn.__enter__()
             return graph.invoke(state, config=config)
         finally:
+            if turn is not None:
+                turn.__exit__(None, None, None)
             reset_gateway_context(token)
 
     if has_async_invoke and not has_sync_invoke:
@@ -615,6 +644,17 @@ async def run_stream(session_id: str, user_message: str, *,
         trace_session.add_event("graph_execution",
                                 {"status": "started", "stream": True})
 
+    # 捕获请求线程的 OTel context，供工作线程恢复 trace 父子关系。
+    _otel_ctx = capture_otel_context() if capture_otel_context else None
+    _span_attrs = {
+        "session_id": session_id,
+        "user_id": user_id,
+        "tenant_id": tenant_id or "default",
+        "request_id": getattr(trace_session, "request_id", "") or "",
+        "user_message": user_message,
+        "stream": True,
+    }
+
     result_values: Dict[str, Any] = {}
     interrupted = False
     astream = getattr(graph, "astream", None)
@@ -630,6 +670,9 @@ async def run_stream(session_id: str, user_message: str, *,
                                         trace_id=getattr(trace_session, "request_id", "") or "",
                                         idempotency_key=idempotency_key, trace_session=trace_session,
                                         scene="chat")
+            turn = conversation_turn(_otel_ctx, **_span_attrs) if conversation_turn else None
+            if turn is not None:
+                turn.__enter__()
             try:
                 stream = astream(state, config=config, stream_mode=mode)
                 if inspect.isawaitable(stream):
@@ -640,6 +683,8 @@ async def run_stream(session_id: str, user_message: str, *,
             except BaseException as exc:
                 await async_queue.put(("error", exc))
             finally:
+                if turn is not None:
+                    turn.__exit__(None, None, None)
                 reset_gateway_context(token)
 
         stream_task: Optional[asyncio.Task] = None
@@ -770,12 +815,17 @@ async def run_stream(session_id: str, user_message: str, *,
                                         trace_id=getattr(trace_session, "request_id", "") or "",
                                         idempotency_key=idempotency_key, trace_session=trace_session,
                                         scene="chat")
+            turn = conversation_turn(_otel_ctx, **_span_attrs) if conversation_turn else None
+            if turn is not None:
+                turn.__enter__()
             try:
                 return graph.invoke(state, config=config)
             except BaseException as exc:
                 exc_info.append(exc)
                 raise
             finally:
+                if turn is not None:
+                    turn.__exit__(None, None, None)
                 reset_gateway_context(token)
                 with __import__('contextlib').suppress(AttributeError):
                     del _nodes._stream_queue_local.queue
