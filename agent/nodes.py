@@ -296,9 +296,9 @@ def _call_llm_json(
 INTENT_SYSTEM = """你是一个意图分类器。分析用户消息，判断其意图。
 
 返回严格的 JSON 格式（不要任何其他文字）：
-{"intent": "类型", "ending": false}
+{"intent": "consult", "ending": false}
 
-意图类型：
+意图类型（intent 只能取下面四个英文小写值之一，不要输出其他词）：
 - "consult"：产品咨询、功能询问、技术支持
 - "complaint"：投诉、抱怨、退款、退货、差评
 - "chat"：打招呼、闲聊（如"你好"、"hi"、"在吗"）

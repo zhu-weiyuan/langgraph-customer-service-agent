@@ -23,6 +23,17 @@ _schema_lock = threading.Lock()
 _schema_ready = False
 logger = logging.getLogger("agent.memory")
 
+# 合法的四类意图（与 agent/nodes.py 的白名单保持一致）。入库前做防御性
+# 归一化，避免节点层漏校验时把 LLM 自造的中文/空值写进 conversation_history.intent。
+VALID_INTENTS = frozenset({"consult", "complaint", "chat", "ending"})
+
+
+def normalize_intent(intent: Optional[str]) -> str:
+    """把任意意图值归一化为四类合法枚举，非法/空值回退为 consult。"""
+    if intent in VALID_INTENTS:
+        return intent
+    return "consult"
+
 
 def _ensure_schema() -> None:
     global _schema_ready
@@ -277,6 +288,7 @@ def save_conversation(session_id: str, user_message: str, bot_reply: str,
     """Persist one completed turn and session metadata atomically in PostgreSQL."""
     now = datetime.now().isoformat()
     user_id = user_id or session_id
+    intent = normalize_intent(intent)
     with get_connection() as conn:
         conn.execute(
             """INSERT INTO conversation_history
