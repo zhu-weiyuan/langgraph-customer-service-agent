@@ -62,6 +62,11 @@ tests_files.txt
 # Docker runtime
 docker-compose.override.yml
 
+# Langfuse self-hosted local secrets (monitoring/langfuse/.env covered by .env rule;
+# keep derived Basic-auth helper and any local dumps out of git)
+monitoring/**/.basic_auth
+monitoring/**/*.local.env
+
 # ChromaDB
 chroma_db/
 
