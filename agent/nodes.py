@@ -17,6 +17,14 @@ from contextlib import suppress
 from typing import Dict, Any, List, Optional
 from langchain_core.messages import HumanMessage, AIMessage
 
+from .domain.command_policy import build_command_plan
+from .domain.intent_parser import parse_intent
+from .multi_agent import build_multi_agent_plan
+from .token_estimator import (
+    estimate_messages_tokens as _estimate_messages_tokens,
+    estimate_tokens as _unified_estimate_tokens,
+)
+
 logger = logging.getLogger("agent.nodes")
 
 # Bound by runner.run_stream() for the graph worker that owns this request.
@@ -42,12 +50,8 @@ def _emit_stream_progress(stage: str) -> None:
 
 # ── Token 预算管理 ────────────────────────────────────────
 MAX_INPUT_TOKENS = 120_000     # 模型上下文上限（留余量）
-RESERVED_OUTPUT_TOKENS = 512   # 预留给输出的 Token
+RESERVED_OUTPUT_TOKENS = 5120   # 预留给输出的 Token
 MAX_SYSTEM_PROMPT_CHARS = 8000 # System prompt 最大字符数
-
-# Token 估算系数（中文约 1.5 tokens/字，英文约 1.3 tokens/词）
-CHINESE_TOKEN_RATIO = 1.5
-ENGLISH_TOKEN_RATIO = 1.3
 
 # ============================================================
 # History Recall Query Detection (JavaGuide Context Engineering)
@@ -188,13 +192,14 @@ from .context_compaction import get_compactor
 from .security.prompt_guard import reinforce_system_prompt
 
 # Base system prompt (without security layer)
-_BASE_SYSTEM_PROMPT = """你是一个专业的智能客服助手，服务于"智联科技"公司。
-公司产品：智能音箱、智能家居套装、云服务。
+_BASE_SYSTEM_PROMPT = """你是一个专业的智能客服助手，服务于"小米科技"公司。
+公司产品：小米手机（小米数字旗舰系列、MIX Fold 折叠屏、Civi 轻薄系列）、Redmi 手机（K 性能旗舰、中端系列、入门系列）、小米云服务。
 
 你的职责：
-1. 友好地回答用户关于产品的咨询
-2. 处理用户投诉，保持耐心和同理心
-3. 如果是闲聊，礼貌回应并引导到产品话题
+1. 友好地回答用户关于小米/Redmi 手机的咨询（参数、选购、对比、价格）
+2. 处理用户投诉、售后问题（保修、换机、维修、退换货），保持耐心和同理心
+3. 解答设置配网问题（数据迁移、小米账号、WiFi/蓝牙、查找手机）
+4. 如果是闲聊，礼貌回应并引导到产品话题
 
 回复要求：
 - 用中文回复
@@ -329,8 +334,21 @@ def _identify_intent_inner(state: Dict[str, Any]) -> Dict[str, Any]:
         required_keys=("intent",),
     )
 
+    # Keep the legacy four-class intent because current RAG, analytics and
+    # historical data depend on it.  The deterministic domain parser supplies
+    # the business-level intent/slots separately and never turns LLM output
+    # into a write action.
     intent = result.get('intent', 'consult')
-    ending = result.get('ending', False)
+    if intent not in {"consult", "complaint", "chat", "ending"}:
+        intent = "consult"
+    ending = bool(result.get('ending', False) or intent == "ending")
+    domain = parse_intent(user_message, llm_hint=result.get("intent_detail"),
+                          llm_slots=result.get("slots"))
+    command_plan = build_command_plan(domain)
+    multi_agent_plan = build_multi_agent_plan(
+        message=user_message, domain_intent=domain.intent, slots=domain.slots,
+        command_plan=command_plan.to_dict(),
+    )
 
     # Sentiment analysis (lightweight — cached per message)
     sentiment = sentiment_analyze(user_message, cache_key=state.get('session_id', '') + user_message[:30])
@@ -344,9 +362,13 @@ def _identify_intent_inner(state: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         'intent': intent,
+        'intent_detail': domain.intent,
+        'slots': domain.slots,
+        'command_plan': command_plan.to_dict(),
         'ending': ending,
         'emotion': emotion,
         'emotion_intensity': intensity,
+        'multi_agent_plan': multi_agent_plan,
     }
 
 
@@ -355,43 +377,22 @@ def _identify_intent_inner(state: Dict[str, Any]) -> Dict[str, Any]:
 # ============================================================
 
 def estimate_tokens(text: str) -> int:
-    """粗略估算文本的 Token 数量。
+    """兼容旧调用点，统一委托给 ``agent.token_estimator``。
 
-    中文约 1.5 tokens/字，英文约 1.3 tokens/词。
-    这是估算值，不精确但足够用于预算控制。
+    Token 预算、网关用量记录和上下文组装必须采用同一套估算规则；
+    统一入口会优先使用 tiktoken，暂不可用时安全地降级为 CJK/英文启发式估算。
     """
-    import re
-    chinese_chars = len(re.findall(r'[一-鿿]', text))
-    english_words = len(re.findall(r'[a-zA-Z]+', text))
-    other_chars = len(text) - chinese_chars - len(re.findall(r'[a-zA-Z]+', text))
-
-    tokens = (
-        chinese_chars * CHINESE_TOKEN_RATIO +
-        english_words * ENGLISH_TOKEN_RATIO +
-        other_chars * 0.5  # 标点/数字等按 0.5 估算
-    )
-    return int(tokens)
+    return _unified_estimate_tokens(text)
 
 
 def estimate_total_tokens(messages: List, system_prompt: str) -> Dict[str, Any]:
-    """估算整个请求的 Token 用量。
+    """估算整个请求的 Token 用量（与统一估算器保持一致）。
 
-    Returns:
-        {
-            'system_tokens': int,
-            'messages_tokens': int,
-            'total': int,
-            'within_budget': bool,
-            'remaining_for_output': int,
-        }
+    ``messages_tokens`` 包含角色、分隔符等每条消息的结构性开销，因此它
+    比单纯将 content 相加更接近实际模型请求的输入长度。
     """
-    system_tokens = estimate_tokens(system_prompt)
-
-    messages_tokens = 0
-    for msg in messages:
-        content = msg.content if hasattr(msg, 'content') else str(msg.get('content', ''))
-        messages_tokens += estimate_tokens(content)
-
+    system_tokens = _unified_estimate_tokens(system_prompt)
+    messages_tokens = _estimate_messages_tokens(messages)
     total = system_tokens + messages_tokens
     remaining = MAX_INPUT_TOKENS - total - RESERVED_OUTPUT_TOKENS
 
@@ -439,11 +440,8 @@ def _trim_messages_by_tokens(messages: List, max_tokens: int) -> List:
     if not messages:
         return messages
 
-    # 先估算总量
-    total = sum(
-        estimate_tokens(msg.content if hasattr(msg, 'content') else str(msg.get('content', '')))
-        for msg in messages
-    )
+    # 与 request 预算使用完全相同的“内容 + 消息结构开销”估算方式。
+    total = _estimate_messages_tokens(messages)
 
     if total <= max_tokens:
         return messages
@@ -452,9 +450,7 @@ def _trim_messages_by_tokens(messages: List, max_tokens: int) -> List:
     trimmed = list(messages)
     while len(trimmed) > 2 and total > max_tokens:
         removed = trimmed.pop(0)
-        removed_tokens = estimate_tokens(
-            removed.content if hasattr(removed, 'content') else str(removed.get('content', ''))
-        )
+        removed_tokens = _estimate_messages_tokens([removed])
         total -= removed_tokens
 
     logger.info(f"[Token Trim] {len(messages)} -> {len(trimmed)} messages ({total} tokens <= {max_tokens})")
@@ -527,14 +523,28 @@ def build_reply_context(
     # --- Agentic RAG: LLM-driven retrieval with adaptive re-search ---
     rag_context = ""
     rag_info = None
+    partial_rag_info = None
     effective_need_rag = (intent == 'consult') if need_rag is None else bool(need_rag)
     if effective_need_rag and latest_user:
         _emit_stream_progress("retrieving_knowledge")
-        rag_info = agentic_rag(latest_user, max_rounds=2)
+        current_state = state or {}
+        rag_info = agentic_rag(
+            latest_user, max_rounds=2,
+            tenant_id=current_state.get("tenant_id", "default") or "default",
+            emotion=emotion or "neutral",
+            emotion_intensity=int(emotion_intensity or 1),
+            history_messages=context_messages,
+        )
         if record_rag_query is not None:
             with suppress(Exception):
                 record_rag_query(bool(rag_info.get('hits') or rag_info.get('context')))
         rag_context = rag_info.get('context', '')
+        if isinstance(rag_info, dict) and not rag_info.get("sufficient"):
+            partial_context = str(rag_info.get("context") or "").strip()
+            partial_hits = rag_info.get("hits") or []
+            if partial_context and isinstance(partial_hits, (list, tuple)) and partial_hits:
+                partial_rag_info = dict(rag_info)
+                partial_rag_info["evidence_status"] = "partial"
         if rag_context:
             sections = rag_context.count('###')
             logger.info("agentic rag completed: session=%s sections=%s rounds=%s sufficient=%s query_count=%s",
@@ -552,7 +562,10 @@ def build_reply_context(
         "task_goal": "Provide helpful customer support",  # Could be dynamic
         "constraints": [],  # e.g. compliance rules
         "memory_summary": build_memory_context(user_id or session_id) if (user_id or session_id) else None,
-        "rag_results": [rag_info] if rag_info and rag_info.get('sufficient') else [],
+        "rag_results": (
+            [rag_info] if rag_info and rag_info.get("sufficient")
+            else ([partial_rag_info] if partial_rag_info else [])
+        ),
         "available_tools": []  # No tools currently used in this agent
     }
     
@@ -579,7 +592,14 @@ def build_reply_context(
     if tone_adjustment:
         system_prompt += tone_adjustment
 
-    if effective_need_rag and not rag_context:
+    if partial_rag_info is not None:
+        system_prompt += (
+            "\n\n## \u77e5\u8bc6\u5e93\u8bc1\u636e\u72b6\u6001\n"
+            "\u5f53\u524d\u68c0\u7d22\u5230\u4e86\u90e8\u5206\u8bc1\u636e\uff0c\u4f46\u4e0d\u8db3\u4ee5\u652f\u6301\u5b8c\u6574\u7ed3\u8bba\u3002"
+            "\u53ea\u80fd\u9648\u8ff0\u4e0b\u65b9\u53c2\u8003\u8d44\u6599\u660e\u786e\u652f\u6301\u7684\u4e8b\u5b9e\uff0c\u4e0d\u5f97\u8865\u5168\u3001\u63a8\u65ad\u6216\u5916\u63a8\u3002"
+            "\u5173\u952e\u6761\u4ef6\u7f3a\u5931\u65f6\u8bf7\u660e\u786e\u8bf4\u660e\u4e0d\u786e\u5b9a\uff0c\u7d22\u53d6\u578b\u53f7\u7b49\u5fc5\u8981\u4fe1\u606f\u6216\u8f6c\u4eba\u5de5\u3002"
+        )
+    elif effective_need_rag and not rag_context:
         system_prompt += (
             "\n\n## \u77e5\u8bc6\u5e93\u8bc1\u636e\u72b6\u6001\n"
             "\u5f53\u524d\u672a\u68c0\u7d22\u5230\u8db3\u591f\u7684\u77e5\u8bc6\u5e93\u8bc1\u636e\u3002\u4e0d\u5f97\u6839\u636e\u5e38\u8bc6\u3001\u731c\u6d4b\u6216\u8bad\u7ec3\u8bb0\u5fc6\u7f16\u9020\u4ea7\u54c1\u4e8b\u5b9e\uff1b"
@@ -629,6 +649,63 @@ def generate_reply(state: Dict[str, Any]) -> Dict[str, Any]:
         return _generate_reply_inner(state)
 
 
+
+# ============================================================
+# Chat / Ending 专用回复（不调 RAG，不调用 LLM）
+# ============================================================
+
+_CHAT_GREETING = "您好，我是您的智能客服助手，请问想咨询哪款小米或 Redmi 手机呢？"
+_ENDING_GOODBYE = "好的，如需继续咨询小米或 Redmi 手机问题，随时可以回来。"
+
+def _get_chat_ending_reply(intent: str, state: Dict[str, Any]) -> Dict[str, Any]:
+    """chat/ending 意图的快速回复路径。
+    
+    - chat: 问候引导，引导用户具体询问
+    - ending: 礼貌结束语
+    这两种情况不调用 RAG、不调 LLM，避免不必要的 token 消耗。
+    仍保存到会话历史。
+    """
+    session_id = state.get("session_id", "")
+    messages = state.get("messages", [])
+    emotion = state.get("emotion", "neutral")
+    emotion_intensity = state.get("emotion_intensity", 1)
+    
+    if intent == "ending":
+        reply_text = _ENDING_GOODBYE
+    else:  # intent == "chat"
+        reply_text = _CHAT_GREETING
+    
+    ai_message = AIMessage(content=reply_text)
+    
+    # Save to memory
+    latest_user = ""
+    for msg in reversed(messages):
+        if isinstance(msg, HumanMessage):
+            latest_user = msg.content
+            break
+    
+    if session_id and latest_user:
+        save_conversation(
+            session_id=session_id,
+            user_message=latest_user,
+            bot_reply=reply_text,
+            intent=intent,
+            emotion=emotion,
+            emotion_intensity=emotion_intensity,
+            user_id=state.get("user_id", "") or None,
+        )
+    
+    return {
+        "messages": [ai_message],
+        "bot_reply": reply_text,
+        "rag_results": [],
+        "rag_round": 0,
+        "graph_entities": [],
+        "graph_hits": 0,
+        "graph_used": False,
+    }
+
+
 def _generate_reply_inner(state: Dict[str, Any]) -> Dict[str, Any]:
     intent = state.get('intent', 'consult')
     retry_count = state.get('retry_count', 0)
@@ -636,6 +713,10 @@ def _generate_reply_inner(state: Dict[str, Any]) -> Dict[str, Any]:
     session_id = state.get('session_id', '')
     emotion = state.get('emotion', 'neutral')
     emotion_intensity = state.get('emotion_intensity', 1)
+
+    # chat / ending 直接返回专用回复，不调 RAG / LLM
+    if intent in ('chat', 'ending'):
+        return _get_chat_ending_reply(intent, state)
 
     ctx = build_reply_context(
         messages=messages,
@@ -645,7 +726,17 @@ def _generate_reply_inner(state: Dict[str, Any]) -> Dict[str, Any]:
         emotion_intensity=emotion_intensity,
         retry_count=retry_count,
         user_id=state.get('user_id', '') or '',
+        state=state,
     )
+
+    # 复杂请求的协调计划（AGV 业务已下线；写操作工具计划当前恒为空）
+    multi_agent_plan = state.get("multi_agent_plan") or {}
+    if multi_agent_plan.get("enabled"):
+        ctx["system_prompt"] += (
+            "\n\n## 任务协调计划\n"
+            + __import__("json").dumps(multi_agent_plan, ensure_ascii=False)
+            + "\n按步骤回答；不得绕过权限、确认或工具安全策略。"
+        )
 
     reply = _call_llm(ctx['context_messages'], ctx['system_prompt'], max_tokens=512, stream=True)
     if not reply or not reply.strip():
@@ -670,7 +761,15 @@ def _generate_reply_inner(state: Dict[str, Any]) -> Dict[str, Any]:
         state.get('user_id', '') or session_id, ctx['latest_user'], session_id
     )
 
-    return {'messages': [ai_message], 'bot_reply': reply}
+    rag_info = ctx.get('rag_info') or {}
+    return {
+        'messages': [ai_message], 'bot_reply': reply,
+        'rag_results': rag_info.get('hits') or [],
+        'rag_round': int(rag_info.get('rounds') or 0),
+        'graph_entities': list(rag_info.get('graph_entities') or []),
+        'graph_hits': int(rag_info.get('graph_hits') or 0),
+        'graph_used': bool(rag_info.get('graph_used')),
+    }
 
 
 # ============================================================
@@ -681,6 +780,11 @@ def _generate_reply_inner(state: Dict[str, Any]) -> Dict[str, Any]:
 # Derived long-term-memory indexing runs after persistence, outside the token path.
 _memory_extract_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory-extract")
 _memory_extract_slots = threading.BoundedSemaphore(value=8)
+
+# Ticket creation is also derived work.  It may call the model and PostgreSQL, so it
+# must never delay the closing SSE event or occupy the synchronous graph worker.
+_ticket_summary_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ticket-summary")
+_ticket_summary_slots = threading.BoundedSemaphore(value=8)
 
 
 def _extract_long_term_memory_async(user_id: str, user_message: str, session_id: str) -> None:
@@ -705,17 +809,62 @@ def _schedule_long_term_memory_extraction(user_id: str, user_message: str, sessi
         _memory_extract_slots.release()
         logger.warning("failed to schedule long-term memory indexing: session=%s", session_id, exc_info=True)
 
-def check_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
-    """满意度检查节点 — 使用 LLM 生成自然的满意度询问。"""
-    prompt = _call_llm(
-        [{"role": "user", "content": "请自然地询问用户是否满意刚才的服务，简短友好"}],
-        SYSTEM_PROMPT + "\n只生成满意度询问的话，不要回复其他内容。",
-        max_tokens=80
-    )
 
-    ai_message = AIMessage(content=prompt)
+def _generate_and_save_ticket_async(
+    session_id: str,
+    messages: List[Any],
+    emotion: str,
+    emotion_intensity: int,
+    satisfaction: Optional[bool],
+) -> None:
+    """Create a ticket outside the customer-response path (best effort only)."""
+    try:
+        ticket = generate_summary(
+            messages=messages,
+            emotion=emotion,
+            emotion_intensity=emotion_intensity,
+            satisfaction=satisfaction,
+        )
+        from .memory import save_ticket
+        save_ticket(ticket)
+    except Exception:
+        logger.warning("ticket generation or persistence failed: session=%s", session_id, exc_info=True)
+    finally:
+        _ticket_summary_slots.release()
+
+
+def _schedule_ticket_summary(
+    session_id: str,
+    messages: List[Any],
+    emotion: str,
+    emotion_intensity: int,
+    satisfaction: Optional[bool],
+) -> None:
+    """Queue a bounded, non-blocking ticket summary after a conversation ends."""
+    if not (session_id and len(messages) >= 2):
+        return
+    if not _ticket_summary_slots.acquire(blocking=False):
+        logger.warning("ticket summary queue full: session=%s", session_id)
+        return
+    try:
+        _ticket_summary_executor.submit(
+            _generate_and_save_ticket_async,
+            session_id,
+            messages,
+            emotion,
+            emotion_intensity,
+            satisfaction,
+        )
+    except Exception:
+        _ticket_summary_slots.release()
+        logger.warning("failed to schedule ticket summary: session=%s", session_id, exc_info=True)
+
+
+def check_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Ask for satisfaction without spending an extra model round trip."""
+    prompt = "以上信息是否解决了您的问题？如果还需要帮助，请继续告诉我。"
     logger.info("satisfaction prompt generated: session=%s", state.get("session_id", ""))
-    return {'messages': [ai_message]}
+    return {'messages': [AIMessage(content=prompt)]}
 
 
 # ============================================================
@@ -733,31 +882,40 @@ SATISFACTION_SYSTEM = """你是一个满意度判断器。根据用户回复判�
 - 如果用户提出了新问题（不是回答满意度）→ false"""
 
 
+def _classify_satisfaction_rule(message: str) -> tuple[Optional[bool], str]:
+    """Classify obvious feedback; return None for genuinely ambiguous text."""
+    text = str(message or "").strip().lower()
+    negative = ("不满意", "不好", "不行", "没解决", "还是不行", "问题还在", "继续报错", "没用", "一般")
+    positive = ("满意", "好了", "解决了", "可以", "好的", "谢谢", "感谢", "ok", "没问题了")
+    if any(word in text for word in negative):
+        return False, "rule_negative"
+    # A new issue must win over a polite acknowledgement.
+    if any(mark in text for mark in ("但是", "不过", "还", "仍然", "另外", "怎么", "为什么", "报错", "失败")):
+        return None, "ambiguous_new_issue"
+    if any(word in text for word in positive):
+        return True, "rule_positive"
+    return None, "ambiguous"
+
+
 def process_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
-    """处理满意度反馈节点 — 使用 LLM 判断用户是否满意。"""
+    """Use rules first and the model only when feedback is ambiguous."""
     messages = state.get('messages', [])
     retry_count = state.get('retry_count', 0)
-
-    user_message = ''
-    for msg in reversed(messages):
-        if isinstance(msg, HumanMessage):
-            user_message = msg.content
-            break
-
+    user_message = next((msg.content for msg in reversed(messages) if isinstance(msg, HumanMessage)), '')
     if not user_message:
         return {'satisfaction': None, 'retry_count': retry_count}
-
-    judge_result = _call_llm_json(
-        [{"role": "user", "content": f"\u7528\u6237\u56de\u590d\uff1a{user_message}\n\u5224\u65ad\u7528\u6237\u5bf9\u670d\u52a1\u662f\u5426\u6ee1\u610f\u3002"}],
-        SATISFACTION_SYSTEM,
-        scene="satisfaction_classification",
-        required_keys=("satisfied",),
-    )
-
-    satisfaction = judge_result.get('satisfied', False)
-    new_retry = retry_count + (0 if satisfaction else 1)
-    logger.info("satisfaction classified: session=%s satisfied=%s retry=%s",
-                state.get("session_id", ""), satisfaction, new_retry)
+    satisfaction, source = _classify_satisfaction_rule(user_message)
+    if satisfaction is None:
+        judge_result = _call_llm_json(
+            [{"role": "user", "content": f"用户回复：{user_message}\n判断用户对服务是否满意。"}],
+            SATISFACTION_SYSTEM, scene="satisfaction_classification", required_keys=("satisfied",),
+        )
+        value = judge_result.get('satisfied')
+        satisfaction = value if isinstance(value, bool) else None
+        source = "llm" if satisfaction is not None else "unknown"
+    new_retry = retry_count + (1 if satisfaction is False else 0)
+    logger.info("satisfaction classified: session=%s satisfied=%s source=%s retry=%s",
+                state.get("session_id", ""), satisfaction, source, new_retry)
     return {'satisfaction': satisfaction, 'retry_count': new_retry}
 
 
@@ -796,43 +954,89 @@ def escalate_to_human(state: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ============================================================
+# 推荐后续问题
+# ============================================================
+
+def generate_suggestions(state: Dict[str, Any]) -> Dict[str, Any]:
+    """基于当前对话上下文生成后续问题推荐。
+
+    推荐逻辑（Layer 1-3）：
+      Layer 1: RAG 检索结果 → 按 SOURCE_TO_RECOMMENDATIONS 映射评分
+      Layer 2: 意图+情绪上下文 → 按 INTENT/EMOTION_RECOMMENDATIONS 加权
+      Layer 3: 手机客服领域兜底模板
+
+    推荐结果写入 state["suggestions"]，由 finalize 将其注入 AI 结束语，
+    或由前端单独拉取 /api/recommendations。
+    """
+    intent = state.get("intent", "consult") or "consult"
+    intent_detail = state.get("intent_detail", "") or ""
+    emotion = state.get("emotion", "neutral") or "neutral"
+    emotion_intensity = int(state.get("emotion_intensity", 1) or 1)
+    rag_results = state.get("rag_results") or []
+
+    # 从历史消息提取用户问题（用于去重）
+    user_history: List[str] = []
+    for msg in state.get("messages", []):
+        if hasattr(msg, "type") and msg.type == "human":
+            user_history.append(str(msg.content)[:200])
+
+    try:
+        from .recommendations import recommended_questions
+        suggestions = recommended_questions(
+            intent=intent,
+            last_intent=intent,
+            intent_detail=intent_detail,
+            emotion=emotion,
+            emotion_intensity=emotion_intensity,
+            rag_results=rag_results,
+            user_history=user_history[-6:],  # 最近 6 轮去重
+            limit=4,
+        )
+    except Exception as exc:
+        logger.warning("suggestion generation failed: %s", exc)
+        suggestions = []
+
+    logger.debug("suggestions generated: session=%s count=%d",
+                 state.get("session_id", ""), len(suggestions))
+    return {"suggestions": suggestions}
+
+
+# ============================================================
 # 结束对话
 # ============================================================
 
 def finalize(state: Dict[str, Any]) -> Dict[str, Any]:
-    """结束对话节点 — 使用 LLM 生成自然的结束语 + 生成工单摘要。"""
+    """结束对话节点：使用固定安全结束语，并生成工单摘要。"""
     session_id = state.get('session_id', '')
     messages = state.get('messages', [])
     satisfaction = state.get('satisfaction')
     emotion = state.get('emotion', 'neutral')
     emotion_intensity = state.get('emotion_intensity', 1)
 
-    closing = _call_llm(
-        [{"role": "user", "content": "请自然地结束这次客服对话，表达感谢和祝福"}],
-        SYSTEM_PROMPT + "\n只生成结束语，简短温暖。",
-        max_tokens=100
-    )
+    if satisfaction is True:
+        closing = "很高兴能帮到您，感谢您的使用，祝您一切顺利！"
+    elif satisfaction is False or state.get("escalate"):
+        closing = "抱歉这次没能彻底解决问题，我们将为您转人工继续处理。"
+    else:
+        closing = "感谢您的反馈，我们会继续跟进处理。"
 
+    suggestions = state.get("suggestions") or []
     ai_message = AIMessage(content=closing)
 
-    # Generate ticket summary
-    if session_id and len(messages) >= 2:
-        try:
-            ticket = generate_summary(
-                messages=messages,
-                emotion=emotion,
-                emotion_intensity=emotion_intensity,
-                satisfaction=satisfaction,
-            )
-            from .memory import save_ticket
-            save_ticket(ticket)
-        except Exception:
-            logger.warning("ticket generation or persistence failed: session=%s",
-                           session_id, exc_info=True)
+    # Ticket creation can involve a model call and a database write.  The customer
+    # receives the closing message immediately; summary persistence is best effort.
+    _schedule_ticket_summary(
+        session_id=session_id,
+        messages=messages,
+        emotion=emotion,
+        emotion_intensity=emotion_intensity,
+        satisfaction=satisfaction,
+    )
 
     # Mark all issues as resolved when session ends positively
     if session_id:
         mark_resolved(session_id)
 
-    logger.info("conversation finalized: session=%s", session_id)
-    return {'messages': [ai_message]}
+    logger.info("conversation finalized: session=%s suggestions=%d", session_id, len(suggestions))
+    return {'messages': [ai_message], 'suggestions': suggestions}
+

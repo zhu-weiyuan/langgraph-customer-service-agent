@@ -11,7 +11,7 @@ P1-A 重构要点：
   永远可 import / 可编译。
 """
 
-from typing import TypedDict, Annotated, List, Optional
+from typing import TypedDict, Annotated, List, Optional, Dict, Any
 
 try:  # 三方依赖守卫：langgraph 不可用时用扁平拼接 reducer 兜底
     from langgraph.graph.message import add_messages
@@ -35,6 +35,16 @@ class CustomerServiceState(TypedDict, total=False):
     # 意图识别结果：'consult'(咨询) / 'complaint'(投诉) / 'chat'(闲聊) / 'ending'
     intent: Optional[str]
 
+    # 业务级意图（例如 warranty_query / charge_fault / product_compare）；
+    # 保留 ``intent`` 作为历史兼容的粗分类。
+    intent_detail: Optional[str]
+
+    # 从本轮消息抽取的业务槽位（预留；当前规则解析暂不抽取）。
+    slots: Optional[dict]
+
+    # 经策略校验后的工具计划；写操作必须保留 requires_confirmation=True。
+    command_plan: Optional[dict]
+
     # 用户是否表达了结束对话的意图（意图识别节点写入，路由函数读取）
     ending: bool
 
@@ -57,6 +67,9 @@ class CustomerServiceState(TypedDict, total=False):
     # 从认证态派生（JWT sub / X-User-Id / 匿名 IP）；未知时下游回退 session_id。
     user_id: Optional[str]
 
+    # 租户隔离键：RAG、图谱、工具和记忆都必须使用同一租户。
+    tenant_id: Optional[str]
+
     # 用户情绪：'neutral'/'angry'/'sad'/'anxious'/'happy'
     emotion: Optional[str]
 
@@ -68,6 +81,17 @@ class CustomerServiceState(TypedDict, total=False):
 
     # Agentic RAG: 当前检索轮次
     rag_round: int
+
+    # 推荐给用户的后续问题列表（每个问题是 {id, title, text, icon, category}）
+    suggestions: Optional[List[Dict[str, Any]]]
+
+    # Graph-RAG 诊断字段，供观测面板和评测使用。
+    graph_entities: Optional[List]
+    graph_hits: int
+    graph_used: bool
+
+    # 规则协调层的 Multi-Agent 计划（不是多个 LLM 互相对话）。
+    multi_agent_plan: Optional[dict]
 
     # Observability: 请求关联 ID(字符串,可序列化)。
     # 警告:不要把 TraceSession 等自定义对象放进 State ——
