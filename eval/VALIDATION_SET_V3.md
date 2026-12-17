@@ -108,3 +108,17 @@ retrieve 样本共 154 条，覆盖全部 32 篇知识文档，最少 3 条，�
 ```
 
 为与 r3（v2 基线，未开 `--query-rewrite`）保持同口径，r4 也不开 `--query-rewrite`；多轮改写增益可用 `--query-rewrite --split multi_turn` 单独对照。
+## 9. r4 基线结果（2026-12-17，v3 / 256 条）
+
+命令同第 8 节，结果文件：`eval/reports/intent_emotion_rag_report_r4_v3_baseline.md/.json`。
+
+| 指标 | r3（v2 / 145 条） | r4（v3 / 256 条） | 说明 |
+|---|---:|---:|---|
+| 意图准确率 / Macro-F1 | 100.00% / 100.00% | 90.23% / 82.76% | v3 新增口语化 complaint/chat/ending 暴露规则识别盲区，v2 的 100% 是样本过易造成的虚高 |
+| 情绪准确率 / Macro-F1 | 87.59% / 81.95% | 77.73% / 67.89% | keyword 仅触发 68 条，188 条走 neutral-fallback；新样本情绪表达更含蓄 |
+| RAG Hit@1 / Hit@3 / Hit@5 | 52.53% / 81.82% / 82.83% | 62.34% / 92.21% / 96.10% | 金标对齐现行知识库后的真实检索水平 |
+| RAG MRR | 0.6574 | 0.7685 | 同上 |
+| 域外 reject 误命中率 | 0.00%（14 条） | 32.26%（10/31） | v3 新增“小米空调/写文案/查航班”等边界外请求，网关仅靠领域词拦截会漏放 |
+| 平均检索耗时 | 2896.3 ms | 2748.8 ms | 无 embedding 降级 |
+
+分切分薄弱点（r4）：`multi_turn` Hit@1 42.11% / Hit@3 68.42%（本轮未开 `--query-rewrite`）、`typo_or_spacing` Hit@1 42.86%、`colloquial` 情绪 72.73%、`implicit_entity` 情绪 78.95%。这些都是数据集变难后暴露出的真实系统短板，下一轮优先补：口语化投诉/闲聊/结束语意图规则或小模型、OOD 边界门控、多轮 query rewrite。
