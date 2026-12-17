@@ -83,7 +83,8 @@
 | 数据集 | 条数 | 用途 |
 |---|---:|---|
 | `golden_set_generalization_v1.jsonl` | 66 | 早期泛化回归，保持与历史报告可比；不单独代表当前全量能力。 |
-| `golden_set_generalization_v2.jsonl` | 145 | 主泛化集；覆盖改写、口语、噪声、隐式实体、组合、多轮、边界与域外拒答。 |
+| `golden_set_generalization_v2.jsonl` | 145 | 历史主泛化集；金标基于扩充前知识库，保留用于与 r3 基线对照。 |
+| `golden_set_generalization_v3.jsonl` | 256 | 现行主泛化集：金标对齐 32 篇知识库（全覆盖）、答案全部重写、分布重平衡、metadata_filter/多轮约定统一；设计说明见 `eval/VALIDATION_SET_V3.md`。 |
 | `golden_set_generalization_balanced_v1.jsonl` | 86 | 类别更均衡的诊断集；用于防止中性/咨询多数类掩盖意图和情绪弱项。 |
 
 JSON 明细保存基础组和增强组的检索 query、路由、命中、拒答、检索/总延迟、意图/情绪预测、检索摘要、生成错误和 LLM 调用次数。
