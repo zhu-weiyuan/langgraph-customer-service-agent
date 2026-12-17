@@ -239,8 +239,14 @@ def analyze(text: str, session_id: Optional[str] = None, cache_key: Optional[str
             [{"role": "user", "content": f"分析这句话的情绪：{text}"}],
             SENTIMENT_SYSTEM
         )
-        emotion = result.get("emotion", "neutral")
-        intensity = int(result.get("intensity", 1))
+        emotion = result.get("emotion") or "neutral"
+        # LLM 可能返回 {"intensity": null}，直接 int(None) 会让整条对话 500
+        raw_intensity = result.get("intensity")
+        try:
+            intensity = int(raw_intensity) if raw_intensity is not None else 1
+        except (TypeError, ValueError):
+            intensity = 1
+        intensity = max(1, min(5, intensity))
 
     # Context-aware intensity calibration
     if session_id:

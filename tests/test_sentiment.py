@@ -48,3 +48,23 @@ def test_resolved_message_is_happy():
     clear_cache()
     outcome = analyze("好的没问题了", cache_key="test:resolved")
     assert outcome["emotion"] == "happy"
+
+
+def test_null_intensity_does_not_crash_conversation():
+    clear_cache()
+    with patch("agent.sentiment._call_llm_json", return_value={"emotion": "angry", "intensity": None}):
+        outcome = analyze("不是哥们，你失忆了吗啊，你给我整这出", cache_key="test:null-intensity")
+    assert outcome["emotion"] == "angry"
+    assert outcome["intensity"] == 1
+
+
+def test_string_intensity_is_coerced_and_clamped():
+    clear_cache()
+    with patch("agent.sentiment._call_llm_json", return_value={"emotion": "anxious", "intensity": "9"}):
+        outcome = analyze("不是哥们，你失忆了吗啊，你给我整这出", cache_key="test:str-intensity")
+    assert outcome["intensity"] == 5
+
+    clear_cache()
+    with patch("agent.sentiment._call_llm_json", return_value={"emotion": "anxious", "intensity": "abc"}):
+        outcome2 = analyze("不是哥们，你失忆了吗啊，你给我整这出", cache_key="test:bad-intensity")
+    assert outcome2["intensity"] == 1

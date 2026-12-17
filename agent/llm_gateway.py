@@ -977,6 +977,12 @@ class LLMGateway:
         thinking_enabled = os.getenv("LOCAL_LLM_ENABLE_THINKING", "0").strip().lower() in {"1", "true", "yes", "on"}
         if local_provider and not thinking_enabled:
             payload["chat_template_kwargs"] = {"enable_thinking": False}
+        # 云端 OpenAI 兼容网关（如商汤 sensenova-6.9-flash）默认会先输出思维链，
+        # 占用 max_tokens 预算；在 512 token 的回复场景下会导致 content 为空。
+        # 需要时用 LLM_REASONING_EFFORT 透传（如 none / low / medium / high）。
+        reasoning_effort = os.getenv("LLM_REASONING_EFFORT", "").strip()
+        if reasoning_effort and not local_provider:
+            payload["reasoning_effort"] = reasoning_effort
         return payload
 
     @staticmethod
