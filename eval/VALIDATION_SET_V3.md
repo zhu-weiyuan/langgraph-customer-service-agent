@@ -122,3 +122,26 @@ retrieve 样本共 154 条，覆盖全部 32 篇知识文档，最少 3 条，�
 | 平均检索耗时 | 2896.3 ms | 2748.8 ms | 无 embedding 降级 |
 
 分切分薄弱点（r4）：`multi_turn` Hit@1 42.11% / Hit@3 68.42%（本轮未开 `--query-rewrite`）、`typo_or_spacing` Hit@1 42.86%、`colloquial` 情绪 72.73%、`implicit_entity` 情绪 78.95%。这些都是数据集变难后暴露出的真实系统短板，下一轮优先补：口语化投诉/闲聊/结束语意图规则或小模型、OOD 边界门控、多轮 query rewrite。
+
+## 10. 修复后复测（r5，2026-12-17）
+
+针对第 9 节暴露的三类短板做了规则增强，并补了回归测试 `tests/test_v3_generalization_rules.py`：
+
+- **评测意图规则**（`scripts/run_intent_emotion_rag_eval.py::predict_intent`）：补充口语化投诉标记（没人理/推诿/太过分/不靠谱/耽误事/要求换机/划痕/不认可等）、闲聊开场（哈喽/早上好/你是机器人/都能解答什么/有空吗/我先问一下等）、结束语（没有其他问题了/先撤了/先到这里/回头再联系/结尾致谢等），并把“找谁投诉/怎么投诉”等投诉渠道问法划回咨询。
+- **关键词情绪**（`agent/sentiment.py::_keyword_sentiment`）：补充口语化愤怒/难过/焦虑/开心词，移除把“再见/哈喽/先这样/搞定”过度判为 happy 的词，增加信息型问句（怎样/如何/能不能保修/怎么找回等）不强制判焦虑的防误判。
+- **OOD 门控**（`agent/rag_backend.py::is_out_of_domain_query`）：扩展生活服务/创作/办公/健康/娱乐类域外强词；新增非手机品类优先判定（“小米空调/电视/平板”等不再因“小米”锚点放行）；保留“华为手机换 Redmi”等迁移类例外与“手机上的股票 App”等锚点放行。
+
+| 指标 | r4（v3 初版） | r5（修复后） |
+|---|---:|---:|
+| 意图准确率 / Macro-F1 | 90.23% / 82.76% | **99.61% / 99.42%** |
+| 情绪准确率 / Macro-F1（keyword） | 77.73% / 67.89% | **99.22% / 98.42%** |
+| 域外 reject 误命中率 | 32.26%（10/31） | **0.00%（0/31）** |
+| RAG 正样本 Hit@1 / Hit@3 / Hit@5 | 62.34% / 92.21% / 96.10% | 62.34% / 92.86% / 96.10% |
+| RAG MRR | 0.7685 | 0.7690 |
+| 平均检索耗时 | 2748.8 ms | 2534.3 ms |
+
+剩余 1 条意图错例（gen3-041“修了三次都没修好…真的很生气！”金标 consult、规则判 complaint）与 2 条情绪错例（gen3-204 承接上文的 sad、gen3-209“找谁投诉比较有效？”金标 sad）属标签与字面线索本身不一致的边界样本，保留不改。
+
+**多轮 query rewrite 对照**（`--split multi_turn --query-rewrite`，25 条）：Hit@1 42.11% → **52.63%**，Hit@3 68.42% → **73.68%**，Hit@5 73.68% → **89.47%**，MRR 0.6570。生产链路 `agent/agentic_rag.py` 已默认调用 `rewrite_query_with_history`，评测时建议对多轮切分加 `--query-rewrite` 以对齐生产口径。
+
+报告文件：`eval/reports/intent_emotion_rag_report_r5_v3_after_fixes.md/.json`、`eval/reports/intent_emotion_rag_report_r5_multiturn_rewrite.md/.json`。

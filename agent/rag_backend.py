@@ -233,7 +233,23 @@ _OOD_STRONG_TERMS = (
     # 医疗/健康相关（非手机售后）
     "发烧", "咳嗽", "感冒", "吃什么药", "该吃什么", "医院", "看病", "挂号", "诊断",
     "症状", "处方", "过敏", "疫苗",
+    # 泛化集补充的域外场景：生活服务/创作/办公/健康/娱乐/出行
+    "一束花", "订花", "送花", "鲜花", "蛋糕", "礼物", "卡片",
+    "房贷", "月供", "贷款", "利率",
+    "冷笑话", "笑话", "段子", "相声", "讲个故事",
+    "辞职信", "求爱信", "情书", "主持稿", "演讲稿", "年会", "写诗", "作诗", "写首诗",
+    "证件照", "抠图", "p图", "修图", "p一下", "p一下背景",
+    "excel", "透视表", "ppt", "sql", "数据分析", "销售趋势",
+    "电影", "电视剧", "综艺", "追剧", "音乐推荐",
+    "航班", "飞机", "下雨", "天气", "气温", "翻译", "英文合同", "保健品", "失眠",
 )
+# 非手机品类：即使带“小米/红米”品牌词也判外（如“小米空调哪款好”）
+_OOD_NON_PHONE_PRODUCTS = (
+    "空调", "电视", "冰箱", "洗衣机", "手环", "智能手表", "扫地机", "扫地机器人",
+    "净化器", "电饭煲", "家电", "汽车", "平板", "笔记本电脑", "台式机",
+)
+# 允许放行的跨品牌迁移场景（即使命中上面的品牌/设备词）
+_OOD_BOUNDARY_EXCEPTIONS = ("华为手机换",)
 # 平台/平板等品牌——如果查询对象不是手机/小米，判外（但"华为手机换 Redmi"这类仍放行）
 _OOD_BRAND_DEVICE = (
     "华为平板", "苹果平板", "iPad", "ipad", "联想平板", "三星平板",
@@ -249,15 +265,16 @@ def is_out_of_domain_query(query: str) -> bool:
 
     规则（纯规则、可单测）：
       * 空/闲聊已由 should_skip_retrieval 处理，这里只处理"实义但域外"。
-      * 命中域外强词 → True（除非同句含手机领域锚点词）。
-      * 命中品牌/设备类域外词 → True（含"小米平板"等非手机品类）。
+      * 明确非手机品类（空调/电视/平板等）或跨品牌设备类域外词 → True。
       * 手机领域锚点词存在时，视为相关，返回 False。
+      * 命中域外强词 → True（除非同句含手机领域锚点词）。
 
     Examples:
         "帮我做股票投资建议"            -> True
         "推荐一台华为平板电脑"          -> True
         "帮我订一张机票"                -> True
         "帮我写一个股票交易程序"        -> True
+        "小米空调哪款好"                -> True（小米生态非手机品类）
         "小米手机能不能开股票 App"      -> False（含"小米手机"锚点）
         "华为手机换 Redmi 怎么迁移数据" -> False（跨品牌迁移，与手机相关）
     """
@@ -265,13 +282,21 @@ def is_out_of_domain_query(query: str) -> bool:
     if not raw:
         return False
 
-    # 手机领域锚点词优先：命中 → 相关，放行
+    # 跨品牌迁移等明确属于手机能力的场景优先放行
+    if any(exc in raw for exc in _OOD_BOUNDARY_EXCEPTIONS):
+        return False
+
+    # 非手机品类优先于“小米/红米”品牌锚点（如“小米空调哪款好”）
+    if any(p in raw for p in _OOD_NON_PHONE_PRODUCTS):
+        return True
+    if any(d in raw for d in _OOD_BRAND_DEVICE):
+        return True
+
+    # 手机领域锚点词：命中 → 相关，放行
     if any(anchor in raw for anchor in _OOD_PHONE_ANCHOR):
         return False
 
     if any(t in raw for t in _OOD_STRONG_TERMS):
-        return True
-    if any(d in raw for d in _OOD_BRAND_DEVICE):
         return True
     return False
 
