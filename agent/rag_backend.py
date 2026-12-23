@@ -811,7 +811,7 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
                 default=0.0,
             )
             if top_score > 0:
-                floor = 0.25 * top_score
+                floor = max(0.25 * top_score, min_rerank)
                 passing_ids = {
                     id(i) for i in reranked
                 }

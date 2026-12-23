@@ -62,6 +62,7 @@ class TestSelectBackend(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestBackendFallback(unittest.TestCase):
+    QUERY = "小米手机充电"
 
     def test_pgvector_failure_falls_back_to_tfidf(self):
         def broken_pg(query, top_k):
@@ -76,15 +77,15 @@ class TestBackendFallback(unittest.TestCase):
 
         with self.assertLogs("agent.rag_backend", level="WARNING") as logs:
             out = rag_backend.retrieve_with_backend(
-                "q", 3, "pgvector", pg_search_fn=broken_pg, fallback_fn=fallback)
+                self.QUERY, 3, "pgvector", pg_search_fn=broken_pg, fallback_fn=fallback)
         self.assertEqual(out, fallback_hits)
-        self.assertEqual(calls, [("q", 3)])
+        self.assertEqual(calls, [(self.QUERY, 3)])
         self.assertTrue(any("pgvector" in m for m in logs.output))
 
     def test_pgvector_success_no_fallback(self):
         hits = [{"title": "PG", "content": "x", "score": 0.5, "source": "pg"}]
         out = rag_backend.retrieve_with_backend(
-            "q", 3, "pgvector",
+            self.QUERY, 3, "pgvector",
             pg_search_fn=lambda q, k: hits,
             fallback_fn=lambda q, k: self.fail("must not fall back"))
         self.assertEqual(out, hits)
@@ -93,13 +94,13 @@ class TestBackendFallback(unittest.TestCase):
         def broken(query, top_k):
             raise RuntimeError("no deps")
         out = rag_backend.retrieve_with_backend(
-            "q", 2, "hybrid", hybrid_search_fn=broken,
+            self.QUERY, 2, "hybrid", hybrid_search_fn=broken,
             fallback_fn=lambda q, k: [{"title": "FB"}])
         self.assertEqual(out, [{"title": "FB"}])
 
     def test_tfidf_backend_uses_default_path(self):
         out = rag_backend.retrieve_with_backend(
-            "q", 2, "tfidf",
+            self.QUERY, 2, "tfidf",
             pg_search_fn=lambda q, k: self.fail("wrong path"),
             fallback_fn=lambda q, k: [{"title": "LEGACY", "k": k}])
         self.assertEqual(out, [{"title": "LEGACY", "k": 2}])
@@ -108,7 +109,7 @@ class TestBackendFallback(unittest.TestCase):
         def boom(query, top_k):
             raise RuntimeError("x")
         out = rag_backend.retrieve_with_backend(
-            "q", 2, "pgvector", pg_search_fn=boom, fallback_fn=boom)
+            self.QUERY, 2, "pgvector", pg_search_fn=boom, fallback_fn=boom)
         self.assertEqual(out, [])
 
     def test_pgvector_strict_mode_does_not_fallback(self):
@@ -118,7 +119,7 @@ class TestBackendFallback(unittest.TestCase):
         with mock.patch.dict(os.environ, {"RAG_STRICT": "1"}):
             with self.assertRaises(ConnectionError):
                 rag_backend.retrieve_with_backend(
-                    "q", 3, "pgvector", pg_search_fn=broken_pg,
+                    self.QUERY, 3, "pgvector", pg_search_fn=broken_pg,
                     fallback_fn=lambda q, k: self.fail("must not fall back"))
 
 
@@ -130,7 +131,7 @@ class TestBackendFallback(unittest.TestCase):
         store = PgHybridStore("postgresql://unused", embed_fn=broken_embed)
         with mock.patch.dict(os.environ, {"RAG_STRICT": "true"}):
             with self.assertRaisesRegex(RuntimeError, "embedding unavailable"):
-                store._query_embedding("q")
+                store._query_embedding(self.QUERY)
 
     def test_pgvector_query_embedding_default_mode_returns_none(self):
         """生产模式仍保留关键词降级，但只在非严格模式发生。"""
@@ -139,7 +140,7 @@ class TestBackendFallback(unittest.TestCase):
 
         store = PgHybridStore("postgresql://unused", embed_fn=broken_embed)
         with mock.patch.dict(os.environ, {"RAG_STRICT": "0"}):
-            self.assertIsNone(store._query_embedding("q"))
+            self.assertIsNone(store._query_embedding(self.QUERY))
 
 
 class TestMobileCatalogFiltering(unittest.TestCase):
