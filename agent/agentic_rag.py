@@ -395,9 +395,11 @@ def _has_requested_entity_evidence(query: str, hits: List[dict]) -> bool:
     ).lower()
     query_lower = (query or "").lower()
     entity_rules, negative_phrases = _load_entity_grounding_rules()
+    applied_rule = False
     for _entity_id, query_aliases, evidence_aliases in entity_rules:
         if not any(alias in query_lower for alias in query_aliases):
             continue
+        applied_rule = True
         supported = False
         for alias in evidence_aliases:
             pos = evidence.find(alias)
@@ -414,6 +416,14 @@ def _has_requested_entity_evidence(query: str, hits: List[dict]) -> bool:
         if not supported:
             return False
 
+    if not applied_rule:
+        # 未命中具体实体规则时，至少要有一条非全否定证据；避免把
+        # “当前产品不支持/无法……”这类否定片段当成已落地事实。
+        def _has_affirmative_hit(hit: dict) -> bool:
+            text = f"{hit.get('title', '')} {hit.get('text', '')}".strip()
+            return bool(text) and not any(phrase in text for phrase in negative_phrases)
+
+        return any(_has_affirmative_hit(hit) for hit in hits if isinstance(hit, dict))
     return True
 
 
