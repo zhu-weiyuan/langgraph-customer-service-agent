@@ -1,0 +1,129 @@
+flowchart TB
+  subgraph layer_0["入口/API"]
+    m_app_fastapi["app_fastapi"]
+  end
+  subgraph layer_1["执行编排"]
+    m_agent_runner["agent.runner"]
+    m_agent_graph["agent.graph"]
+    m_agent_state["agent.state"]
+    m_agent_context_assembler["agent.context_assembler"]
+    m_agent_context_compaction["agent.context_compaction"]
+    m_agent_summary["agent.summary"]
+  end
+  subgraph layer_2["Agent 节点"]
+    m_agent_nodes["agent.nodes"]
+  end
+  subgraph layer_3["检索/RAG"]
+    m_agent_agentic_rag["agent.agentic_rag"]
+    m_agent_rag_backend["agent.rag_backend"]
+    m_agent_pgvector_hybrid["agent.pgvector_hybrid"]
+    m_agent_knowledge_graph["agent.knowledge_graph"]
+  end
+  subgraph layer_4["模型网关"]
+    m_agent_llm_gateway["agent.llm_gateway"]
+    m_agent_llm_client["agent.llm_client"]
+  end
+  subgraph layer_5["记忆/业务"]
+    m_agent_memory["agent.memory"]
+    m_agent_user_memory["agent.user_memory"]
+    m_agent_recommendations["agent.recommendations"]
+    m_agent_recommendations_llm["agent.recommendations_llm"]
+    m_agent_sentiment["agent.sentiment"]
+  end
+  subgraph layer_6["基础设施"]
+    m_agent_rate_limiter["agent.rate_limiter"]
+    m_agent_task_queue["agent.task_queue"]
+    m_agent_worker["agent.worker"]
+    m_agent_runtime_db["agent.runtime_db"]
+    m_agent_redis_cache["agent.redis_cache"]
+    m_agent_background_queue["agent.background_queue"]
+    m_agent_auth["agent.auth"]
+  end
+  subgraph layer_7["观测性"]
+    m_agent_observability["agent.observability"]
+    m_agent_metrics["agent.metrics"]
+    m_agent_tracing["agent.tracing"]
+  end
+  subgraph layer_8["工具/领域"]
+    m_agent_tool_registry["agent.tool_registry"]
+    m_agent_domain_intent_parser["agent.domain.intent_parser"]
+    m_agent_domain_command_policy["agent.domain.command_policy"]
+  end
+  m_agent_agentic_rag --> m_agent_knowledge_graph
+  m_agent_agentic_rag --> m_agent_llm_client
+  m_agent_agentic_rag --> m_agent_rag_backend
+  m_agent_context_compaction --> m_agent_llm_client
+  m_agent_context_compaction --> m_agent_llm_gateway
+  m_agent_graph --> m_agent_nodes
+  m_agent_graph --> m_agent_state
+  m_agent_graph --> m_agent_tracing
+  m_agent_knowledge_graph --> m_agent_runtime_db
+  m_agent_llm_client --> m_agent_llm_gateway
+  m_agent_llm_gateway --> m_agent_metrics
+  m_agent_memory --> m_agent_auth
+  m_agent_memory --> m_agent_runtime_db
+  m_agent_metrics --> m_agent_runtime_db
+  m_agent_nodes --> m_agent_agentic_rag
+  m_agent_nodes --> m_agent_context_assembler
+  m_agent_nodes --> m_agent_context_compaction
+  m_agent_nodes --> m_agent_domain_command_policy
+  m_agent_nodes --> m_agent_domain_intent_parser
+  m_agent_nodes --> m_agent_llm_gateway
+  m_agent_nodes --> m_agent_memory
+  m_agent_nodes --> m_agent_metrics
+  m_agent_nodes --> m_agent_recommendations
+  m_agent_nodes --> m_agent_sentiment
+  m_agent_nodes --> m_agent_summary
+  m_agent_nodes --> m_agent_task_queue
+  m_agent_nodes --> m_agent_user_memory
+  m_agent_observability --> m_agent_metrics
+  m_agent_observability --> m_agent_runtime_db
+  m_agent_rag_backend --> m_agent_pgvector_hybrid
+  m_agent_recommendations_llm --> m_agent_llm_gateway
+  m_agent_runner --> m_agent_graph
+  m_agent_runner --> m_agent_llm_gateway
+  m_agent_runner --> m_agent_metrics
+  m_agent_runner --> m_agent_nodes
+  m_agent_runner --> m_agent_tracing
+  m_agent_sentiment --> m_agent_llm_client
+  m_agent_summary --> m_agent_llm_client
+  m_agent_task_queue --> m_agent_metrics
+  m_agent_user_memory --> m_agent_pgvector_hybrid
+  m_agent_worker --> m_agent_memory
+  m_agent_worker --> m_agent_runner
+  m_agent_worker --> m_agent_summary
+  m_agent_worker --> m_agent_task_queue
+  m_agent_worker --> m_agent_user_memory
+  m_app_fastapi --> m_agent_auth
+  m_app_fastapi --> m_agent_background_queue
+  m_app_fastapi --> m_agent_context_compaction
+  m_app_fastapi --> m_agent_llm_gateway
+  m_app_fastapi --> m_agent_memory
+  m_app_fastapi --> m_agent_metrics
+  m_app_fastapi --> m_agent_observability
+  m_app_fastapi --> m_agent_rate_limiter
+  m_app_fastapi --> m_agent_recommendations
+  m_app_fastapi --> m_agent_recommendations_llm
+  m_app_fastapi --> m_agent_runner
+  m_app_fastapi --> m_agent_runtime_db
+  m_app_fastapi --> m_agent_task_queue
+  m_app_fastapi --> m_agent_user_memory
+  classDef style_0 fill:#fde2e1,stroke:#6b7280,color:#111827;
+  class m_app_fastapi style_0;
+  classDef style_1 fill:#fff1d6,stroke:#6b7280,color:#111827;
+  class m_agent_runner,m_agent_graph,m_agent_state,m_agent_context_assembler,m_agent_context_compaction,m_agent_summary style_1;
+  classDef style_2 fill:#fff9c4,stroke:#6b7280,color:#111827;
+  class m_agent_nodes style_2;
+  classDef style_3 fill:#dcfce7,stroke:#6b7280,color:#111827;
+  class m_agent_agentic_rag,m_agent_rag_backend,m_agent_pgvector_hybrid,m_agent_knowledge_graph style_3;
+  classDef style_4 fill:#dbeafe,stroke:#6b7280,color:#111827;
+  class m_agent_llm_gateway,m_agent_llm_client style_4;
+  classDef style_5 fill:#ede9fe,stroke:#6b7280,color:#111827;
+  class m_agent_memory,m_agent_user_memory,m_agent_recommendations,m_agent_recommendations_llm,m_agent_sentiment style_5;
+  classDef style_6 fill:#e0f2fe,stroke:#6b7280,color:#111827;
+  class m_agent_rate_limiter,m_agent_task_queue,m_agent_worker,m_agent_runtime_db,m_agent_redis_cache,m_agent_background_queue,m_agent_auth style_6;
+  classDef style_7 fill:#fce7f3,stroke:#6b7280,color:#111827;
+  class m_agent_observability,m_agent_metrics,m_agent_tracing style_7;
+  classDef style_8 fill:#e5e7eb,stroke:#6b7280,color:#111827;
+  class m_agent_tool_registry,m_agent_domain_intent_parser,m_agent_domain_command_policy style_8;
+  classDef style_9 fill:#f3f4f6,stroke:#6b7280,color:#111827;

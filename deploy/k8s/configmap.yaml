@@ -1,0 +1,53 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cs-agent-config
+  namespace: cs-agent
+data:
+  # Runtime / async graph
+  WORKERS: "2"
+  GRAPH_ASYNC_ENABLED: "1"
+  PG_POOL_MIN_SIZE: "2"
+  PG_POOL_MAX_SIZE: "20"
+  MAX_CONCURRENT_REQUESTS: "64"
+  ASYNCIO_THREAD_WORKERS: "64"
+  # Rate limits (Redis-backed, cluster-wide)
+  RATE_LIMIT_GLOBAL_RATE: "500"
+  RATE_LIMIT_GLOBAL_CAPACITY: "1000"
+  RATE_LIMIT_IP_RATE: "500"
+  RATE_LIMIT_IP_CAPACITY: "1000"
+  RATE_LIMIT_TENANT_RATE: "50"
+  RATE_LIMIT_TENANT_CAPACITY: "100"
+  RATE_LIMIT_USER_RATE: "2"
+  RATE_LIMIT_USER_CAPACITY: "10"
+  RATE_LIMIT_SESSION_RATE: "1"
+  RATE_LIMIT_SESSION_CAPACITY: "5"
+  # Model routing / response cache / budgets
+  LLM_CACHE_BACKEND: "redis"
+  LLM_CACHE_TTL_SECONDS: "3600"
+  LLM_CACHE_MAX_SIZE: "2000"
+  LLM_BUDGET_BACKEND: "redis"
+  LLM_LONG_CONTEXT_TIER_THRESHOLD: "24000"
+  # Task queue + workers
+  TASK_QUEUE_ENABLED: "1"
+  TASK_QUEUE_STREAM: "cs:tasks:stream"
+  TASK_QUEUE_DEAD_STREAM: "cs:tasks:dead"
+  TASK_QUEUE_GROUP: "agent-workers"
+  # Observability: async logs + async trace writer to Redis Streams
+  LOG_LEVEL: "INFO"
+  LOG_ASYNC: "1"
+  LOG_QUEUE_MAXSIZE: "20000"
+  TRACE_ASYNC_ENABLED: "1"
+  TRACE_SINK: "redis"
+  TRACE_STREAM: "cs:traces:stream"
+  TRACE_QUEUE_MAXSIZE: "2000"
+  TRACE_BATCH_SIZE: "100"
+  TRACE_FLUSH_INTERVAL_SECONDS: "1.0"
+  # RAG / misc
+  RAG_BACKEND: "pgvector"
+  RAG_RERANKER: "remote"
+  METRICS_CACHE_SECONDS: "1"
+  HEALTH_CACHE_SECONDS: "5"
+  READINESS_CACHE_SECONDS: "3"
+  SHUTDOWN_DRAIN_SECONDS: "20"
+  BACKGROUND_DRAIN_SECONDS: "5"

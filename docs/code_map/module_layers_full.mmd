@@ -1,0 +1,73 @@
+flowchart LR
+  layer_0["入口/API"]
+  layer_1["执行编排"]
+  layer_2["Agent 节点"]
+  layer_3["检索/RAG"]
+  layer_4["模型网关"]
+  layer_5["记忆/业务"]
+  layer_6["基础设施"]
+  layer_7["观测性"]
+  layer_8["工具/领域"]
+  layer_9["其他"]
+  layer_2 -->|"3"| layer_9
+  layer_2 -->|"1"| layer_6
+  layer_2 -->|"3"| layer_8
+  layer_2 -->|"4"| layer_1
+  layer_2 -->|"2"| layer_3
+  layer_2 -->|"1"| layer_4
+  layer_2 -->|"1"| layer_7
+  layer_2 -->|"4"| layer_5
+  layer_0 -->|"2"| layer_9
+  layer_0 -->|"7"| layer_6
+  layer_0 -->|"2"| layer_8
+  layer_0 -->|"2"| layer_1
+  layer_0 -->|"1"| layer_3
+  layer_0 -->|"1"| layer_4
+  layer_0 -->|"4"| layer_7
+  layer_0 -->|"5"| layer_5
+  layer_9 -->|"1"| layer_8
+  layer_9 -->|"1"| layer_3
+  layer_6 -->|"1"| layer_9
+  layer_6 -->|"2"| layer_1
+  layer_6 -->|"1"| layer_7
+  layer_6 -->|"2"| layer_5
+  layer_8 -->|"2"| layer_9
+  layer_8 -->|"1"| layer_6
+  layer_1 -->|"2"| layer_2
+  layer_1 -->|"5"| layer_8
+  layer_1 -->|"4"| layer_4
+  layer_1 -->|"3"| layer_7
+  layer_3 -->|"2"| layer_9
+  layer_3 -->|"1"| layer_6
+  layer_3 -->|"2"| layer_4
+  layer_4 -->|"1"| layer_8
+  layer_4 -->|"1"| layer_7
+  layer_7 -->|"2"| layer_9
+  layer_7 -->|"3"| layer_6
+  layer_7 -->|"1"| layer_8
+  layer_7 -->|"2"| layer_3
+  layer_7 -->|"2"| layer_4
+  layer_5 -->|"1"| layer_9
+  layer_5 -->|"3"| layer_6
+  layer_5 -->|"2"| layer_3
+  layer_5 -->|"2"| layer_4
+  classDef style_0 fill:#fde2e1,stroke:#6b7280,color:#111827;
+  class layer_0 style_0;
+  classDef style_1 fill:#fff1d6,stroke:#6b7280,color:#111827;
+  class layer_1 style_1;
+  classDef style_2 fill:#fff9c4,stroke:#6b7280,color:#111827;
+  class layer_2 style_2;
+  classDef style_3 fill:#dcfce7,stroke:#6b7280,color:#111827;
+  class layer_3 style_3;
+  classDef style_4 fill:#dbeafe,stroke:#6b7280,color:#111827;
+  class layer_4 style_4;
+  classDef style_5 fill:#ede9fe,stroke:#6b7280,color:#111827;
+  class layer_5 style_5;
+  classDef style_6 fill:#e0f2fe,stroke:#6b7280,color:#111827;
+  class layer_6 style_6;
+  classDef style_7 fill:#fce7f3,stroke:#6b7280,color:#111827;
+  class layer_7 style_7;
+  classDef style_8 fill:#e5e7eb,stroke:#6b7280,color:#111827;
+  class layer_8 style_8;
+  classDef style_9 fill:#f3f4f6,stroke:#6b7280,color:#111827;
+  class layer_9 style_9;

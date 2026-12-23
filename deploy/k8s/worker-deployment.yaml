@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cs-agent-worker
+  namespace: cs-agent
+  labels:
+    app: cs-agent-worker
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: cs-agent-worker
+  template:
+    metadata:
+      labels:
+        app: cs-agent-worker
+        app.kubernetes.io/component: worker
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: worker
+          image: ghcr.io/example/cs-agent:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "agent.worker"]
+          envFrom:
+            - configMapRef:
+                name: cs-agent-config
+            - secretRef:
+                name: cs-agent-secrets
+          env:
+            - name: WORKER_ONCE
+              value: "0"
+            - name: LOG_DIR
+              value: /tmp/cs-agent-logs
+            # Workers run full agent turns in isolation; keep their own concurrency
+            # bounded separately from API replicas.
+            - name: MAX_CONCURRENT_REQUESTS
+              value: "16"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          volumeMounts:
+            - name: logs
+              mountPath: /tmp/cs-agent-logs
+      volumes:
+        - name: logs
+          emptyDir: {}

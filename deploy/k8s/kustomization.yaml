@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: cs-agent
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - api-deployment.yaml
+  - api-service.yaml
+  - worker-deployment.yaml
+  - hpa.yaml
+  - pdb.yaml
+# Create cs-agent-secrets out-of-band from secret.example.yaml, e.g.:
+#   kubectl -n cs-agent create secret generic cs-agent-secrets \
+#     --from-literal=POSTGRES_DSN=... --from-literal=REDIS_URL=...
+# Then: kubectl apply -k deploy/k8s

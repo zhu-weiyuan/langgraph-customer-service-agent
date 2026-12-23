@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cs-agent-api
+  namespace: cs-agent
+  labels:
+    app: cs-agent-api
+    app.kubernetes.io/component: api
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: cs-agent-api
+  template:
+    metadata:
+      labels:
+        app: cs-agent-api
+        app.kubernetes.io/component: api
+    spec:
+      terminationGracePeriodSeconds: 60
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: cs-agent-api
+      containers:
+        - name: api
+          image: ghcr.io/example/cs-agent:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "uvicorn", "app_fastapi:app", "--host", "0.0.0.0", "--port", "7860", "--workers", "2"]
+          ports:
+            - name: http
+              containerPort: 7860
+          envFrom:
+            - configMapRef:
+                name: cs-agent-config
+            - secretRef:
+                name: cs-agent-secrets
+          env:
+            - name: LOG_DIR
+              value: /tmp/cs-agent-logs
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          volumeMounts:
+            - name: logs
+              mountPath: /tmp/cs-agent-logs
+      volumes:
+        - name: logs
+          emptyDir: {}

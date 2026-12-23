@@ -1,0 +1,6756 @@
+{
+  "generated_from": "tools/code_map.py",
+  "modules": {
+    "app_fastapi": {
+      "name": "app_fastapi",
+      "path": "app_fastapi.py",
+      "doc": "FastAPI production entrypoint for the customer-service agent.",
+      "imports": [
+        "agent.refresh_tokens",
+        "agent.runner",
+        "agent.auth",
+        "agent.voice",
+        "agent.http_helpers",
+        "agent.llm_gateway",
+        "agent.logging_setup",
+        "agent.background_queue",
+        "agent.metrics",
+        "agent.observability",
+        "agent.otel_setup",
+        "agent.rate_limiter",
+        "agent.runtime_db",
+        "agent.security.prompt_guard",
+        "agent.security.pii_redactor",
+        "agent.feedback_store",
+        "agent.prompt_registry",
+        "agent.recommendations_llm",
+        "agent.recommendations",
+        "agent.task_queue",
+        "agent.memory",
+        "agent.user_memory",
+        "agent.vector_rag",
+        "agent.context_compaction"
+      ],
+      "functions": [
+        {
+          "name": "_is_lightweight_probe",
+          "line": 131,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_sync_db",
+          "line": 242,
+          "async": false,
+          "doc": "Run a short PostgreSQL transaction outside the event loop."
+        },
+        {
+          "name": "db_read",
+          "line": 256,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "db_write",
+          "line": 260,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_alert_loop",
+          "line": 271,
+          "async": true,
+          "doc": "Run the AlertService sliding-window checks every 30 seconds."
+        },
+        {
+          "name": "_implicit_signal_job",
+          "line": 282,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_implicit_signal_stats",
+          "line": 287,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_enqueue_implicit_signal",
+          "line": 296,
+          "async": false,
+          "doc": "Schedule repeat-question detection without blocking the chat path."
+        },
+        {
+          "name": "_register_alert_rules",
+          "line": 303,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_check_redis",
+          "line": 317,
+          "async": true,
+          "doc": "Check Redis availability without making readiness fail closed."
+        },
+        {
+          "name": "lifespan",
+          "line": 342,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_auth_env_bool",
+          "line": 558,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_is_production",
+          "line": 565,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_allow_header_identity_fallback",
+          "line": 569,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_password_required",
+          "line": 577,
+          "async": false,
+          "doc": "Require password credentials for every production browser account."
+        },
+        {
+          "name": "_anonymous_user_id",
+          "line": 593,
+          "async": false,
+          "doc": "Return a stable per-browser anonymous ID without trusting IP as identity."
+        },
+        {
+          "name": "_auth_cookie_secure",
+          "line": 608,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_is_production_public_endpoint",
+          "line": 616,
+          "async": false,
+          "doc": "Return whether a path may be accessed without a browser access JWT."
+        },
+        {
+          "name": "_refresh_cookie_samesite",
+          "line": 627,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_set_auth_cookies",
+          "line": 632,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_clear_auth_cookies",
+          "line": 649,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_refresh_origin_is_allowed",
+          "line": 661,
+          "async": false,
+          "doc": "Reject cross-site browser refreshes when an Origin header is supplied."
+        },
+        {
+          "name": "observe_request",
+          "line": 682,
+          "async": true,
+          "doc": "璁?http 鎸囨爣 + 缁戝畾 request_id 鏃ュ織涓婁笅鏂?+ 鍠?alert 婊戝姩绐楀彛 + 鍦ㄩ€旇鏁般€?"
+        },
+        {
+          "name": "authenticate_request",
+          "line": 723,
+          "async": true,
+          "doc": "Resolve the request identity from AuthMiddleware, JWT, API key, or query data."
+        },
+        {
+          "name": "_user_id_for_request",
+          "line": 798,
+          "async": false,
+          "doc": "Return the authenticated or anonymous identity used for long-term memory."
+        },
+        {
+          "name": "_rate_limit_identity",
+          "line": 803,
+          "async": false,
+          "doc": "Return limiter identities without making anonymous traffic a user bucket."
+        },
+        {
+          "name": "_tenant_for_request",
+          "line": 816,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "rate_limit_handler",
+          "line": 821,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "recommendations",
+          "line": 894,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_client_ip",
+          "line": 951,
+          "async": false,
+          "doc": "Return a rate-limit/audit IP without trusting client-spoofed headers."
+        },
+        {
+          "name": "_session_id_for_request",
+          "line": 967,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_owns_session",
+          "line": 978,
+          "async": false,
+          "doc": "Check session ownership for every authentication mode."
+        },
+        {
+          "name": "voice_websocket",
+          "line": 999,
+          "async": true,
+          "doc": "Authenticated voice session: JWT only, with persisted session ownership."
+        },
+        {
+          "name": "index",
+          "line": 1034,
+          "async": true,
+          "doc": "Show the archive notice for the retired 7860 web UI."
+        },
+        {
+          "name": "analytics_page",
+          "line": 1048,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "vue_assets",
+          "line": 1056,
+          "async": true,
+          "doc": "Serve Vue frontend built assets (*.js, *.css)."
+        },
+        {
+          "name": "static_file",
+          "line": 1066,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "healthz",
+          "line": 1079,
+          "async": true,
+          "doc": "Lightweight liveness probe for Docker healthcheck and Kubernetes."
+        },
+        {
+          "name": "_readiness_lock_for_current_loop",
+          "line": 1085,
+          "async": false,
+          "doc": "Return a lock bound to the current event loop."
+        },
+        {
+          "name": "_health_lock_for_current_loop",
+          "line": 1095,
+          "async": false,
+          "doc": "Return the health cache lock bound to the current event loop."
+        },
+        {
+          "name": "_metrics_lock_for_current_loop",
+          "line": 1105,
+          "async": false,
+          "doc": "Return the metrics cache lock bound to the current event loop."
+        },
+        {
+          "name": "_readiness_response",
+          "line": 1115,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_probe_readiness",
+          "line": 1131,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "ready",
+          "line": 1168,
+          "async": true,
+          "doc": "PostgreSQL + pgvector + graph probe with a short single-flight cache."
+        },
+        {
+          "name": "_llm_reachable",
+          "line": 1193,
+          "async": true,
+          "doc": "Check LLM connectivity with a bounded httpx request."
+        },
+        {
+          "name": "health",
+          "line": 1214,
+          "async": true,
+          "doc": "Return detailed health data with a short single-flight cache."
+        },
+        {
+          "name": "metrics_endpoint",
+          "line": 1303,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_guard_chat",
+          "line": 1347,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_record_implicit_signals",
+          "line": 1363,
+          "async": false,
+          "doc": "Periodically inspect implicit user signals in the background."
+        },
+        {
+          "name": "_record_escalation",
+          "line": 1370,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_run_with_overflow_retry",
+          "line": 1384,
+          "async": true,
+          "doc": "Map a context overflow to one compression retry, then return HTTP 413."
+        },
+        {
+          "name": "chat",
+          "line": 1404,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_chat_sse",
+          "line": 1499,
+          "async": true,
+          "doc": "Stream SSE events such as progress, token, done, and error."
+        },
+        {
+          "name": "create_task",
+          "line": 1567,
+          "async": true,
+          "doc": "Enqueue a slow/complex task for an independent Agent Worker."
+        },
+        {
+          "name": "read_task",
+          "line": 1600,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "rating",
+          "line": 1629,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "reaction",
+          "line": 1647,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "feedback",
+          "line": 1665,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "sessions",
+          "line": 1687,
+          "async": true,
+          "doc": "Return conversation sessions owned by the current user."
+        },
+        {
+          "name": "_session_owner",
+          "line": 1706,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "session_detail",
+          "line": 1712,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "analytics",
+          "line": 1728,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "memory_list",
+          "line": 1741,
+          "async": true,
+          "doc": "List long-term memories for the current user."
+        },
+        {
+          "name": "memory_backfill",
+          "line": 1784,
+          "async": true,
+          "doc": "Fill missing pgvector embeddings for the current user's memories."
+        },
+        {
+          "name": "memory_delete",
+          "line": 1799,
+          "async": true,
+          "doc": "Delete one long-term memory belonging to the current user."
+        },
+        {
+          "name": "export_session",
+          "line": 1816,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "auth_session",
+          "line": 1828,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "token_exchange",
+          "line": 1836,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_issue_user_token",
+          "line": 1850,
+          "async": false,
+          "doc": "Issue a JWT when JWT_SECRET is configured; otherwise return no token."
+        },
+        {
+          "name": "auth_register",
+          "line": 1860,
+          "async": true,
+          "doc": "Create user; if username/user_id already exists, return created=False."
+        },
+        {
+          "name": "auth_login",
+          "line": 1909,
+          "async": true,
+          "doc": "Authenticate a user by username and password."
+        },
+        {
+          "name": "auth_refresh",
+          "line": 1970,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "auth_logout",
+          "line": 2012,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "auth_me",
+          "line": 2026,
+          "async": true,
+          "doc": "Return the identity associated with the current request."
+        },
+        {
+          "name": "_admin_gate",
+          "line": 2039,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "admin_prompts_list",
+          "line": 2054,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "admin_prompts_approve",
+          "line": 2062,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "admin_prompts_promote",
+          "line": 2071,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "admin_prompts_rollback",
+          "line": 2079,
+          "async": true,
+          "doc": ""
+        }
+      ],
+      "classes": [
+        {
+          "name": "_AuthRateLimiter",
+          "line": 140,
+          "doc": "Per-IP sliding-window rate limiter for auth endpoints."
+        },
+        {
+          "name": "ChatRequest",
+          "line": 835,
+          "doc": ""
+        },
+        {
+          "name": "RatingRequest",
+          "line": 841,
+          "doc": ""
+        },
+        {
+          "name": "ReactionRequest",
+          "line": 847,
+          "doc": ""
+        },
+        {
+          "name": "FeedbackRequest",
+          "line": 854,
+          "doc": ""
+        },
+        {
+          "name": "ApproveRequest",
+          "line": 862,
+          "doc": ""
+        },
+        {
+          "name": "PromptActionRequest",
+          "line": 868,
+          "doc": ""
+        },
+        {
+          "name": "TokenRequest",
+          "line": 872,
+          "doc": ""
+        },
+        {
+          "name": "LoginRequest",
+          "line": 878,
+          "doc": ""
+        },
+        {
+          "name": "RegisterRequest",
+          "line": 884,
+          "doc": ""
+        },
+        {
+          "name": "TaskRequest",
+          "line": 1557,
+          "doc": ""
+        }
+      ],
+      "routes": [
+        {
+          "method": "MIDDLEWARE",
+          "path": "http",
+          "handler": "observe_request",
+          "line": 682,
+          "async": true
+        },
+        {
+          "method": "MIDDLEWARE",
+          "path": "http",
+          "handler": "authenticate_request",
+          "line": 723,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/recommendations",
+          "handler": "recommendations",
+          "line": 894,
+          "async": true
+        },
+        {
+          "method": "WEBSOCKET",
+          "path": "/api/voice/ws/{session_id}",
+          "handler": "voice_websocket",
+          "line": 999,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/",
+          "handler": "index",
+          "line": 1034,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/index.html",
+          "handler": "index",
+          "line": 1034,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/analytics",
+          "handler": "analytics_page",
+          "line": 1048,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/assets/{file_path:path}",
+          "handler": "vue_assets",
+          "line": 1056,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/static/{file_path:path}",
+          "handler": "static_file",
+          "line": 1066,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/healthz",
+          "handler": "healthz",
+          "line": 1079,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/readyz",
+          "handler": "ready",
+          "line": 1168,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/ready",
+          "handler": "ready",
+          "line": 1168,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/health",
+          "handler": "health",
+          "line": 1214,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/metrics",
+          "handler": "metrics_endpoint",
+          "line": 1303,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/chat",
+          "handler": "chat",
+          "line": 1404,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/tasks",
+          "handler": "create_task",
+          "line": 1567,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/tasks/{task_id}",
+          "handler": "read_task",
+          "line": 1600,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/rating",
+          "handler": "rating",
+          "line": 1629,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/reaction",
+          "handler": "reaction",
+          "line": 1647,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/feedback",
+          "handler": "feedback",
+          "line": 1665,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/sessions",
+          "handler": "sessions",
+          "line": 1687,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/session/{session_id}",
+          "handler": "session_detail",
+          "line": 1712,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/analytics",
+          "handler": "analytics",
+          "line": 1728,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/memory",
+          "handler": "memory_list",
+          "line": 1741,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/memory/backfill",
+          "handler": "memory_backfill",
+          "line": 1784,
+          "async": true
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/memory/{memory_id}",
+          "handler": "memory_delete",
+          "line": 1799,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/export/{session_id}",
+          "handler": "export_session",
+          "line": 1816,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/session",
+          "handler": "auth_session",
+          "line": 1828,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/token",
+          "handler": "token_exchange",
+          "line": 1836,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/register",
+          "handler": "auth_register",
+          "line": 1860,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "handler": "auth_login",
+          "line": 1909,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/refresh",
+          "handler": "auth_refresh",
+          "line": 1970,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/logout",
+          "handler": "auth_logout",
+          "line": 2012,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/me",
+          "handler": "auth_me",
+          "line": 2026,
+          "async": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/admin/prompts",
+          "handler": "admin_prompts_list",
+          "line": 2054,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/admin/prompts/approve",
+          "handler": "admin_prompts_approve",
+          "line": 2062,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/admin/prompts/promote",
+          "handler": "admin_prompts_promote",
+          "line": 2071,
+          "async": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/admin/prompts/rollback",
+          "handler": "admin_prompts_rollback",
+          "line": 2079,
+          "async": true
+        }
+      ],
+      "line_count": 2093
+    },
+    "agent._html_strings": {
+      "name": "agent._html_strings",
+      "path": "agent/_html_strings.py",
+      "doc": "",
+      "imports": [],
+      "functions": [],
+      "classes": [],
+      "routes": [],
+      "line_count": 9
+    },
+    "agent.agentic_rag": {
+      "name": "agent.agentic_rag",
+      "path": "agent/agentic_rag.py",
+      "doc": "Agentic RAG — Let the LLM decide how to search.",
+      "imports": [
+        "agent.rag",
+        "agent.llm_client",
+        "agent.json_parsing",
+        "agent.rag_backend",
+        "agent.knowledge_graph",
+        "agent.query_rewrite"
+      ],
+      "functions": [
+        {
+          "name": "_backend_retrieve",
+          "line": 45,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_is_low_confidence",
+          "line": 97,
+          "async": false,
+          "doc": "判定检索置信度是否过低（需触发改写）。"
+        },
+        {
+          "name": "_is_better_retrieval",
+          "line": 112,
+          "async": false,
+          "doc": "判定 retry 检索是否优于 original（防改写变差）。"
+        },
+        {
+          "name": "_lowconf_rewrite_enabled",
+          "line": 126,
+          "async": false,
+          "doc": "检查低置信改写是否启用（环境变量开关）。"
+        },
+        {
+          "name": "agentic_rag",
+          "line": 132,
+          "async": false,
+          "doc": "Run the Agentic RAG loop."
+        },
+        {
+          "name": "_normalise_aliases",
+          "line": 325,
+          "async": false,
+          "doc": "Normalize an alias list, keeping order and discarding invalid values."
+        },
+        {
+          "name": "_load_entity_grounding_rules",
+          "line": 338,
+          "async": false,
+          "doc": "Load named-entity grounding rules, falling back safely on bad config."
+        },
+        {
+          "name": "_has_requested_entity_evidence",
+          "line": 382,
+          "async": false,
+          "doc": "Require affirmative evidence for configured named support objects."
+        },
+        {
+          "name": "_retrieve_queries",
+          "line": 420,
+          "async": false,
+          "doc": "Retrieve each query, add grounded graph evidence, then deduplicate hits."
+        },
+        {
+          "name": "_augment_with_graph",
+          "line": 450,
+          "async": false,
+          "doc": "Supplement a retrieval round with source-backed graph traversal."
+        },
+        {
+          "name": "_remember_hits",
+          "line": 475,
+          "async": false,
+          "doc": "Keep a compact, deduplicated copy of retrieval hits for observability."
+        },
+        {
+          "name": "_rewrite_query",
+          "line": 508,
+          "async": false,
+          "doc": "Ask LLM to generate alternative search queries."
+        },
+        {
+          "name": "_evaluate",
+          "line": 535,
+          "async": false,
+          "doc": "Ask LLM to evaluate if results are sufficient."
+        },
+        {
+          "name": "_format_results",
+          "line": 550,
+          "async": false,
+          "doc": "Format retrieval results for LLM evaluation."
+        },
+        {
+          "name": "_build_context_string",
+          "line": 559,
+          "async": false,
+          "doc": "Build the final context string to inject into system prompt."
+        },
+        {
+          "name": "_truncate",
+          "line": 582,
+          "async": false,
+          "doc": "Truncate text to max_len characters."
+        },
+        {
+          "name": "_fallback_queries",
+          "line": 589,
+          "async": false,
+          "doc": "Generate search query variants without LLM — used when rewrite fails."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 628
+    },
+    "agent.auth": {
+      "name": "agent.auth",
+      "path": "agent/auth.py",
+      "doc": "API authentication middleware — JWT + API Key support (P1-B 修复版).",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_jwt_secret",
+          "line": 32,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_jwt_ttl",
+          "line": 45,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_refresh_token_ttl",
+          "line": 58,
+          "async": false,
+          "doc": "Return the browser refresh-session lifetime in seconds."
+        },
+        {
+          "name": "_refresh_token_pepper",
+          "line": 66,
+          "async": false,
+          "doc": "Use a server-side pepper so a DB dump cannot be replayed as tokens."
+        },
+        {
+          "name": "refresh_token_ttl_seconds",
+          "line": 75,
+          "async": false,
+          "doc": "Public refresh-token TTL helper used by the HTTP and persistence layers."
+        },
+        {
+          "name": "create_refresh_token",
+          "line": 80,
+          "async": false,
+          "doc": "Create a high-entropy opaque refresh token; it is never a JWT."
+        },
+        {
+          "name": "hash_refresh_token",
+          "line": 86,
+          "async": false,
+          "doc": "Return a keyed one-way hash suitable for PostgreSQL storage."
+        },
+        {
+          "name": "_reject_production_placeholder",
+          "line": 96,
+          "async": false,
+          "doc": "Reject example secrets when the application is running in production."
+        },
+        {
+          "name": "_b64url_encode",
+          "line": 124,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_b64url_decode",
+          "line": 128,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_stdlib_jwt_encode",
+          "line": 133,
+          "async": false,
+          "doc": "纯 stdlib HS256 签发（PyJWT 缺席时的降级路径）。"
+        },
+        {
+          "name": "_stdlib_jwt_decode",
+          "line": 146,
+          "async": false,
+          "doc": "纯 stdlib HS256 校验；签名/结构/过期任一不符抛 ValueError。"
+        },
+        {
+          "name": "_jwt_encode",
+          "line": 171,
+          "async": false,
+          "doc": "PyJWT 优先，缺席降级 stdlib。"
+        },
+        {
+          "name": "_jwt_decode",
+          "line": 181,
+          "async": false,
+          "doc": "PyJWT 优先，缺席降级 stdlib。无效时抛异常（由调用方决定吞/抛）。"
+        },
+        {
+          "name": "create_access_token",
+          "line": 192,
+          "async": false,
+          "doc": "签发 HS256 access token。"
+        },
+        {
+          "name": "verify_token",
+          "line": 223,
+          "async": false,
+          "doc": "校验并解出 claims。"
+        },
+        {
+          "name": "hash_password",
+          "line": 247,
+          "async": false,
+          "doc": "pbkdf2_hmac(sha256) 密码哈希，格式 'pbkdf2_sha256$rounds$salt_hex$hash_hex'。"
+        },
+        {
+          "name": "verify_password",
+          "line": 256,
+          "async": false,
+          "doc": "恒定时间校验密码是否匹配存储的哈希。格式非法时返回 False。"
+        },
+        {
+          "name": "require_auth",
+          "line": 414,
+          "async": false,
+          "doc": "Decorator to require API key authentication."
+        }
+      ],
+      "classes": [
+        {
+          "name": "AuthMiddleware",
+          "line": 271,
+          "doc": "API key + JWT authentication."
+        }
+      ],
+      "routes": [],
+      "line_count": 431
+    },
+    "agent.background_queue": {
+      "name": "agent.background_queue",
+      "path": "agent/background_queue.py",
+      "doc": "Small bounded asyncio job queue used for non-critical side effects.",
+      "imports": [],
+      "functions": [],
+      "classes": [
+        {
+          "name": "BoundedAsyncJobQueue",
+          "line": 20,
+          "doc": "Bounded asyncio job queue with loss accounting for best-effort jobs."
+        }
+      ],
+      "routes": [],
+      "line_count": 130
+    },
+    "agent.bm25": {
+      "name": "agent.bm25",
+      "path": "agent/bm25.py",
+      "doc": "纯 Python Okapi BM25 索引（供 pgvector 混合检索的关键词分支使用）。",
+      "imports": [],
+      "functions": [],
+      "classes": [
+        {
+          "name": "BM25Index",
+          "line": 18,
+          "doc": "基于预分词文档的 BM25 索引。"
+        }
+      ],
+      "routes": [],
+      "line_count": 112
+    },
+    "agent.circuit_breaker": {
+      "name": "agent.circuit_breaker",
+      "path": "agent/circuit_breaker.py",
+      "doc": "Thread-safe, per-provider/model circuit breaker for upstream LLM calls.",
+      "imports": [],
+      "functions": [],
+      "classes": [
+        {
+          "name": "CircuitState",
+          "line": 11,
+          "doc": ""
+        },
+        {
+          "name": "CircuitOpenError",
+          "line": 17,
+          "doc": "Raised before an upstream call when its circuit is open."
+        },
+        {
+          "name": "_Circuit",
+          "line": 22,
+          "doc": ""
+        },
+        {
+          "name": "CircuitBreaker",
+          "line": 29,
+          "doc": "Failure isolation keyed by provider/model rather than process-wide state."
+        }
+      ],
+      "routes": [],
+      "line_count": 86
+    },
+    "agent.context_assembler": {
+      "name": "agent.context_assembler",
+      "path": "agent/context_assembler.py",
+      "doc": "Priority-aware context assembly for the customer-service LLM calls.",
+      "imports": [
+        "agent.token_estimator",
+        "agent.prompt_registry"
+      ],
+      "functions": [
+        {
+          "name": "_message_role",
+          "line": 241,
+          "async": false,
+          "doc": "Duck-typed role detection — no string splitting, no hard langchain dep."
+        },
+        {
+          "name": "_message_content",
+          "line": 255,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_default_prompt_registry",
+          "line": 266,
+          "async": false,
+          "doc": "Return one process-local registry instead of running migrations per turn."
+        }
+      ],
+      "classes": [
+        {
+          "name": "ContextPiece",
+          "line": 65,
+          "doc": ""
+        },
+        {
+          "name": "ContextBundle",
+          "line": 84,
+          "doc": ""
+        },
+        {
+          "name": "TokenBudgetAllocator",
+          "line": 90,
+          "doc": "Ranks and fits context pieces into a 40–60% utilisation target."
+        },
+        {
+          "name": "ContextAssembler",
+          "line": 276,
+          "doc": "Assemble the final LLM message list under budget with cache-friendly layout."
+        }
+      ],
+      "routes": [],
+      "line_count": 560
+    },
+    "agent.context_compaction": {
+      "name": "agent.context_compaction",
+      "path": "agent/context_compaction.py",
+      "doc": "Context Compaction — 对话历史压缩",
+      "imports": [
+        "agent.token_estimator",
+        "agent.llm_gateway",
+        "agent.llm_client"
+      ],
+      "functions": [
+        {
+          "name": "_get_llm_gateway_module",
+          "line": 65,
+          "async": false,
+          "doc": "Lazy-load llm_gateway module. Testable via monkey-patching."
+        },
+        {
+          "name": "_estimate_tokens",
+          "line": 108,
+          "async": false,
+          "doc": "Compatibility wrapper for callers/tests; uses the unified estimator."
+        },
+        {
+          "name": "_estimate_messages_tokens",
+          "line": 113,
+          "async": false,
+          "doc": "Compatibility wrapper for callers/tests; uses the unified estimator."
+        },
+        {
+          "name": "get_compactor",
+          "line": 439,
+          "async": false,
+          "doc": "获取全局压缩器实例。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "CompactionResult",
+          "line": 94,
+          "doc": "压缩结果"
+        },
+        {
+          "name": "ContextCompactor",
+          "line": 122,
+          "doc": "对话历史压缩器。"
+        }
+      ],
+      "routes": [],
+      "line_count": 444
+    },
+    "agent.context_monitor": {
+      "name": "agent.context_monitor",
+      "path": "agent/context_monitor.py",
+      "doc": "Context-window utilization monitoring independent of a tokenizer backend.",
+      "imports": [
+        "agent.token_estimator"
+      ],
+      "functions": [],
+      "classes": [
+        {
+          "name": "ContextUsage",
+          "line": 14,
+          "doc": ""
+        },
+        {
+          "name": "TokenEstimator",
+          "line": 21,
+          "doc": "Compatibility monitor backed by the project's unified estimator."
+        }
+      ],
+      "routes": [],
+      "line_count": 51
+    },
+    "agent.domain.command_policy": {
+      "name": "agent.domain.command_policy",
+      "path": "agent/domain/command_policy.py",
+      "doc": "Policy for converting intent results into safe tool plans.",
+      "imports": [
+        "agent.domain.domain_schema"
+      ],
+      "functions": [
+        {
+          "name": "missing_required_slots",
+          "line": 16,
+          "async": false,
+          "doc": "Return required command slots that are absent or blank."
+        },
+        {
+          "name": "build_command_plan",
+          "line": 26,
+          "async": false,
+          "doc": "Create a non-executing plan; writes always require a fresh confirmation."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 42
+    },
+    "agent.domain.domain_schema": {
+      "name": "agent.domain.domain_schema",
+      "path": "agent/domain/domain_schema.py",
+      "doc": "Intent, slot and command-plan schemas for the phone CS domain.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "normalize_slots",
+          "line": 54,
+          "async": false,
+          "doc": "Return compact, serializable slots and reject unbounded values."
+        }
+      ],
+      "classes": [
+        {
+          "name": "IntentResult",
+          "line": 17,
+          "doc": "Structured interpretation of one user turn."
+        },
+        {
+          "name": "CommandPlan",
+          "line": 37,
+          "doc": "A validated plan which still needs explicit confirmation when writing."
+        }
+      ],
+      "routes": [],
+      "line_count": 62
+    },
+    "agent.domain.intent_parser": {
+      "name": "agent.domain.intent_parser",
+      "path": "agent/domain/intent_parser.py",
+      "doc": "手机客服业务意图解析（确定性规则，无 LLM 依赖）。",
+      "imports": [
+        "agent.domain.domain_schema"
+      ],
+      "functions": [
+        {
+          "name": "parse_intent",
+          "line": 163,
+          "async": false,
+          "doc": "把用户消息分类到手机客服业务意图。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 191
+    },
+    "agent.embedding_client": {
+      "name": "agent.embedding_client",
+      "path": "agent/embedding_client.py",
+      "doc": "EmbeddingClient — OpenAI 兼容 /embeddings 客户端（查询嵌入 + 知识库导入共用）",
+      "imports": [
+        "agent.mock_llm"
+      ],
+      "functions": [
+        {
+          "name": "_is_retryable_status",
+          "line": 39,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "batched",
+          "line": 57,
+          "async": false,
+          "doc": "按 size 分批（纯函数）。size<=0 视为 1。"
+        },
+        {
+          "name": "build_headers",
+          "line": 63,
+          "async": false,
+          "doc": "构造认证头（纯函数）。401 修复点：Authorization 必须携带。"
+        },
+        {
+          "name": "_default_transport",
+          "line": 71,
+          "async": false,
+          "doc": "httpx 优先 / requests 降级 / 都缺失时报清晰错误。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "EmbeddingClient",
+          "line": 92,
+          "doc": "OpenAI 兼容 embeddings 客户端。"
+        }
+      ],
+      "routes": [],
+      "line_count": 326
+    },
+    "agent.eval": {
+      "name": "agent.eval",
+      "path": "agent/eval.py",
+      "doc": "RAG Evaluation Module",
+      "imports": [
+        "agent.rag"
+      ],
+      "functions": [
+        {
+          "name": "_matches",
+          "line": 61,
+          "async": false,
+          "doc": "Check if a retrieval result matches any expected source."
+        },
+        {
+          "name": "evaluate",
+          "line": 75,
+          "async": false,
+          "doc": "Run RAG evaluation against ground truth dataset."
+        },
+        {
+          "name": "print_report",
+          "line": 148,
+          "async": false,
+          "doc": "Print a formatted evaluation report."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 180
+    },
+    "agent.eval_enhanced": {
+      "name": "agent.eval_enhanced",
+      "path": "agent/eval_enhanced.py",
+      "doc": "Enhanced Evaluation & Feedback System",
+      "imports": [
+        "agent.rag",
+        "agent.llm_client",
+        "agent.eval",
+        "agent.json_parsing"
+      ],
+      "functions": [
+        {
+          "name": "faithfulness_score",
+          "line": 77,
+          "async": false,
+          "doc": "Return a judge score, or ``None`` when the judge result is unavailable."
+        },
+        {
+          "name": "context_precision_score",
+          "line": 147,
+          "async": false,
+          "doc": "RAGAS Context Precision: Are the retrieved contexts relevant?"
+        },
+        {
+          "name": "context_recall_score",
+          "line": 189,
+          "async": false,
+          "doc": "RAGAS Context Recall: Did we retrieve all relevant documents?"
+        },
+        {
+          "name": "response_relevancy_score",
+          "line": 227,
+          "async": false,
+          "doc": "RAGAS Response Relevancy: Does the answer address the query?"
+        },
+        {
+          "name": "groundedness_feedback",
+          "line": 289,
+          "async": false,
+          "doc": "TruLens Groundedness: Is the answer grounded in the source?"
+        },
+        {
+          "name": "context_relevance_feedback",
+          "line": 305,
+          "async": false,
+          "doc": "TruLens Context Relevance: Is the context relevant to the query?"
+        },
+        {
+          "name": "answer_relevance_feedback",
+          "line": 319,
+          "async": false,
+          "doc": "TruLens Answer Relevance: Does the answer address the query?"
+        },
+        {
+          "name": "llm_judge_score",
+          "line": 387,
+          "async": false,
+          "doc": "LLM-as-Judge: Use LLM to evaluate response quality."
+        },
+        {
+          "name": "run_ragas_evaluation",
+          "line": 437,
+          "async": false,
+          "doc": "Run RAGAS-style evaluation on the ground truth dataset."
+        },
+        {
+          "name": "run_judge_evaluation",
+          "line": 577,
+          "async": false,
+          "doc": "Run LLM-as-Judge evaluation on sample queries."
+        },
+        {
+          "name": "save_feedback",
+          "line": 681,
+          "async": false,
+          "doc": "Save user feedback for analysis."
+        },
+        {
+          "name": "get_feedback_stats",
+          "line": 717,
+          "async": false,
+          "doc": "Get aggregated feedback statistics."
+        },
+        {
+          "name": "generate_evaluation_report",
+          "line": 775,
+          "async": false,
+          "doc": "Generate a comprehensive evaluation report."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 980
+    },
+    "agent.feedback_store": {
+      "name": "agent.feedback_store",
+      "path": "agent/feedback_store.py",
+      "doc": "PostgreSQL-backed feedback store for the self-improvement loop.",
+      "imports": [
+        "agent.runtime_db",
+        "agent.security.pii_redactor"
+      ],
+      "functions": [
+        {
+          "name": "_redact_text",
+          "line": 24,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "default_db_path",
+          "line": 35,
+          "async": false,
+          "doc": "Compatibility name; live storage is always PostgreSQL."
+        }
+      ],
+      "classes": [
+        {
+          "name": "FeedbackStore",
+          "line": 40,
+          "doc": "Persist self-improvement signals."
+        }
+      ],
+      "routes": [],
+      "line_count": 236
+    },
+    "agent.graph": {
+      "name": "agent.graph",
+      "path": "agent/graph.py",
+      "doc": "Graph builder - LangGraph Customer Service Agent (P1-A rewrite).",
+      "imports": [
+        "agent.state",
+        "agent.nodes",
+        "agent.tracing"
+      ],
+      "functions": [
+        {
+          "name": "route_after_intent",
+          "line": 65,
+          "async": false,
+          "doc": "Route a resumed turn awaiting satisfaction or a normal new turn."
+        },
+        {
+          "name": "route_after_reply",
+          "line": 72,
+          "async": false,
+          "doc": "After generating a reply, decide the next step."
+        },
+        {
+          "name": "should_resolve",
+          "line": 96,
+          "async": false,
+          "doc": "After processing satisfaction feedback, decide the next step."
+        },
+        {
+          "name": "is_async_graph",
+          "line": 139,
+          "async": false,
+          "doc": "True when the compiled graph uses the native async node set."
+        },
+        {
+          "name": "_build_core_graph",
+          "line": 144,
+          "async": false,
+          "doc": "Build the StateGraph topology (deferred node imports)."
+        },
+        {
+          "name": "_postgres_dsn",
+          "line": 213,
+          "async": false,
+          "doc": "Return the configured PostgreSQL DSN or fail fast."
+        },
+        {
+          "name": "make_checkpointer",
+          "line": 227,
+          "async": false,
+          "doc": "Create the async PostgreSQL checkpointer context manager."
+        },
+        {
+          "name": "make_async_postgres_checkpointer",
+          "line": 236,
+          "async": false,
+          "doc": "Async context manager yielding ``(pool, checkpointer)``."
+        },
+        {
+          "name": "make_sync_checkpointer",
+          "line": 279,
+          "async": false,
+          "doc": "Reject the removed SQLite checkpointer compatibility path."
+        },
+        {
+          "name": "make_sync_postgres_checkpointer",
+          "line": 290,
+          "async": false,
+          "doc": "创建同步 PostgresSaver 用于生产环境 checkpoint 持久化。"
+        },
+        {
+          "name": "build_graph",
+          "line": 321,
+          "async": false,
+          "doc": "Build and compile the customer-service agent graph."
+        },
+        {
+          "name": "create_agent",
+          "line": 363,
+          "async": false,
+          "doc": "Convenience function (legacy)."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 365
+    },
+    "agent.http_helpers": {
+      "name": "agent.http_helpers",
+      "path": "agent/http_helpers.py",
+      "doc": "HTTP/SSE helpers backed by PostgreSQL for the live FastAPI service.",
+      "imports": [
+        "agent.response_sanitizer"
+      ],
+      "functions": [
+        {
+          "name": "sse_format",
+          "line": 14,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "sse_error",
+          "line": 18,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "idempotency_key_from_headers",
+          "line": 24,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_is_sqlite",
+          "line": 42,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_dict_rows",
+          "line": 46,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_table_exists",
+          "line": 52,
+          "async": false,
+          "doc": "Check tables for both the live PostgreSQL connection and test SQLite."
+        },
+        {
+          "name": "query_sessions",
+          "line": 67,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "query_session_detail",
+          "line": 148,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "query_analytics",
+          "line": 173,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "admin_auth_status",
+          "line": 229,
+          "async": false,
+          "doc": "管理端授权判定（纯函数）。"
+        },
+        {
+          "name": "_version_summary",
+          "line": 249,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "admin_prompt_action",
+          "line": 258,
+          "async": false,
+          "doc": "/api/admin/prompts 状态机分发（registry 注入，可 mock）。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 316
+    },
+    "agent.hybrid_rag": {
+      "name": "agent.hybrid_rag",
+      "path": "agent/hybrid_rag.py",
+      "doc": "Hybrid RAG — 双路召回 + RRF 融合 + 重排 + Parent-Child 分块（RAG 升级模块）",
+      "imports": [
+        "agent.json_parsing",
+        "agent.rag",
+        "agent.pgvector_hybrid",
+        "agent.vector_rag"
+      ],
+      "functions": [
+        {
+          "name": "_result_key",
+          "line": 62,
+          "async": false,
+          "doc": "结果去重主键：优先显式 id / parent_id+title，退化为 (title, source)。"
+        },
+        {
+          "name": "rrf_fuse",
+          "line": 69,
+          "async": false,
+          "doc": "Reciprocal Rank Fusion（纯函数，可独测）。"
+        },
+        {
+          "name": "chunk_document",
+          "line": 107,
+          "async": false,
+          "doc": "将文档切成 parent（~parent_size 字）与 child（~child_size 字）两级块。"
+        },
+        {
+          "name": "_is_bare_heading_span",
+          "line": 162,
+          "async": false,
+          "doc": "True when a span carries nothing usable below its heading line."
+        },
+        {
+          "name": "_markdown_section_spans",
+          "line": 176,
+          "async": false,
+          "doc": "Return ``(absolute_start, section_text)`` spans split at Markdown headings."
+        },
+        {
+          "name": "_merge_bare_heading_spans",
+          "line": 206,
+          "async": false,
+          "doc": "Fold bare-heading spans into the next sibling span (pure function)."
+        },
+        {
+          "name": "_split_spans",
+          "line": 233,
+          "async": false,
+          "doc": "按目标长度切分文本，尽量落在段落/句子边界。返回 [(start, chunk_text)]。"
+        },
+        {
+          "name": "_best_cut",
+          "line": 254,
+          "async": false,
+          "doc": "在窗口内找最佳切点（优先后半段的段落/换行/句末标点），无则硬切。"
+        },
+        {
+          "name": "map_children_to_parents",
+          "line": 271,
+          "async": false,
+          "doc": "child 命中映射回 parent 输出，同 parent 去重（分数取最大，保序）。纯函数。"
+        },
+        {
+          "name": "_load_synonyms",
+          "line": 354,
+          "async": false,
+          "doc": "加载同义词表（agent/synonyms.json），失败降级到内置表。"
+        },
+        {
+          "name": "_char_ngrams",
+          "line": 446,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "default_tfidf_search",
+          "line": 603,
+          "async": false,
+          "doc": "适配 agent/rag.py 的 retrieve()（jieba 守卫；不可用返回 []）。"
+        },
+        {
+          "name": "filter_by_metadata",
+          "line": 630,
+          "async": false,
+          "doc": "按 tenant_id/tags 过滤（纯函数）。结果无对应 metadata 字段时视为公共文档保留。"
+        },
+        {
+          "name": "_call_search",
+          "line": 648,
+          "async": false,
+          "doc": "调用注入的检索函数，按其签名透传 tenant_id/tags/top_k/kw_min_score（不支持则省略）。"
+        },
+        {
+          "name": "build_retriever_from_env",
+          "line": 789,
+          "async": false,
+          "doc": "根据 RAG_BACKEND 组装 HybridRetriever（接线细节见 RAG_UPGRADE.md）。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "QueryRewriter",
+          "line": 368,
+          "doc": "查询多变体生成。"
+        },
+        {
+          "name": "Reranker",
+          "line": 438,
+          "doc": "重排接口。实现 rerank(query, results, top_n) -> List[dict]。"
+        },
+        {
+          "name": "RuleReranker",
+          "line": 453,
+          "doc": "纯 stdlib 规则重排：关键词重叠度 + metadata 时间新鲜度 + 来源权重。"
+        },
+        {
+          "name": "CrossEncoderReranker",
+          "line": 534,
+          "doc": "CrossEncoder 重排（sentence_transformers 守卫导入）。"
+        },
+        {
+          "name": "HybridRetriever",
+          "line": 685,
+          "doc": "双路召回（dense + sparse）→ RRF 融合 → 重排 → Parent-Child 映射。"
+        }
+      ],
+      "routes": [],
+      "line_count": 819
+    },
+    "agent.json_parsing": {
+      "name": "agent.json_parsing",
+      "path": "agent/json_parsing.py",
+      "doc": "Small, dependency-free helpers for extracting structured JSON from LLM text.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_decoded_values",
+          "line": 13,
+          "async": false,
+          "doc": "Yield JSON values decoded from each plausible opening character in *text*."
+        },
+        {
+          "name": "parse_json_array",
+          "line": 28,
+          "async": false,
+          "doc": "Return the first useful JSON string array embedded in LLM output."
+        },
+        {
+          "name": "parse_json_object",
+          "line": 47,
+          "async": false,
+          "doc": "Return the first JSON object containing all ``required_keys``."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 56
+    },
+    "agent.knowledge_graph": {
+      "name": "agent.knowledge_graph",
+      "path": "agent/knowledge_graph.py",
+      "doc": "Small, conservative Graph-RAG augmentation layer.",
+      "imports": [
+        "agent.runtime_db"
+      ],
+      "functions": [
+        {
+          "name": "normalize_entity",
+          "line": 95,
+          "async": false,
+          "doc": "Normalize an entity name while preserving the canonical display form."
+        },
+        {
+          "name": "extract_entities",
+          "line": 113,
+          "async": false,
+          "doc": "Resolve known aliases with longest non-overlapping spans."
+        },
+        {
+          "name": "entity_id",
+          "line": 152,
+          "async": false,
+          "doc": "Return a deterministic entity key scoped to one tenant."
+        },
+        {
+          "name": "relation_id",
+          "line": 158,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "entity_aliases",
+          "line": 163,
+          "async": false,
+          "doc": "Return normalized, stable aliases kept with a graph entity."
+        },
+        {
+          "name": "build_document_graph_records",
+          "line": 169,
+          "async": false,
+          "doc": "Extract deterministic graph records from already-created child chunks."
+        },
+        {
+          "name": "sync_document_graph",
+          "line": 205,
+          "async": false,
+          "doc": "Replace one document's graph evidence while preserving shared facts."
+        },
+        {
+          "name": "_iter_text_segments",
+          "line": 289,
+          "async": false,
+          "doc": "Split a chunk into table rows or short clauses."
+        },
+        {
+          "name": "_segment_pairs",
+          "line": 308,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "extract_relations",
+          "line": 333,
+          "async": false,
+          "doc": "Extract conservative, sentence-local relations from one chunk."
+        },
+        {
+          "name": "merge_evidence",
+          "line": 360,
+          "async": false,
+          "doc": "Merge and deduplicate by source chunk, preserving graph provenance."
+        },
+        {
+          "name": "_rows_to_hits",
+          "line": 463,
+          "async": false,
+          "doc": "Normalize dict rows from ``runtime_db`` into grounded graph RAG hits."
+        },
+        {
+          "name": "augment_hits",
+          "line": 499,
+          "async": false,
+          "doc": ""
+        }
+      ],
+      "classes": [
+        {
+          "name": "PostgresKnowledgeGraph",
+          "line": 400,
+          "doc": "Read-only online graph expansion; unavailable DB cleanly returns []."
+        }
+      ],
+      "routes": [],
+      "line_count": 502
+    },
+    "agent.knowledge_sections": {
+      "name": "agent.knowledge_sections",
+      "path": "agent/knowledge_sections.py",
+      "doc": "knowledge_sections — 知识库章节解析与黄金小节推导（评测用，只读）。",
+      "imports": [],
+      "functions": [
+        {
+          "name": "normalize",
+          "line": 18,
+          "async": false,
+          "doc": "去空白、去标点（含 = ≥ ≤ > < 等符号），用于宽松匹配。"
+        },
+        {
+          "name": "_bigram_overlap_ratio",
+          "line": 29,
+          "async": false,
+          "doc": "needle 的二元组在 haystack 中的覆盖率（0~1）。"
+        },
+        {
+          "name": "parse_markdown_sections",
+          "line": 40,
+          "async": false,
+          "doc": "按 heading 切分 markdown；无 heading 的正文归入 (doc, intro) 一节。"
+        },
+        {
+          "name": "load_sections",
+          "line": 72,
+          "async": false,
+          "doc": "读取单个知识文件并解析章节。source 为文件名 stem。"
+        },
+        {
+          "name": "load_all_sections",
+          "line": 81,
+          "async": false,
+          "doc": "source -> [section...]"
+        },
+        {
+          "name": "derive_golden_sections",
+          "line": 90,
+          "async": false,
+          "doc": "由 golden_context_ids + key_points/reference_points 推导黄金章节标题。"
+        },
+        {
+          "name": "chunk_sections",
+          "line": 135,
+          "async": false,
+          "doc": "chunk 文本命中的章节标题（chunk 与章节文本有 ≥1 个有效 token 重叠）。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 150
+    },
+    "agent.llm_client": {
+      "name": "agent.llm_client",
+      "path": "agent/llm_client.py",
+      "doc": "OpenAI-compatible LLM client for mimo-v2.5",
+      "imports": [
+        "agent.mock_llm",
+        "agent.llm_gateway"
+      ],
+      "functions": [
+        {
+          "name": "_resolve_timeout",
+          "line": 39,
+          "async": false,
+          "doc": "Resolve LLM HTTP timeout from env or default (120s)."
+        },
+        {
+          "name": "get_llm_client",
+          "line": 565,
+          "async": false,
+          "doc": "Get singleton LLM client instance."
+        }
+      ],
+      "classes": [
+        {
+          "name": "LLMStreamInterruptedError",
+          "line": 52,
+          "doc": "A provider stream broke after content was already forwarded to the user."
+        },
+        {
+          "name": "LLMClient",
+          "line": 61,
+          "doc": "OpenAI-compatible LLM client (works with mimo-v2.5)."
+        }
+      ],
+      "routes": [],
+      "line_count": 580
+    },
+    "agent.llm_gateway": {
+      "name": "agent.llm_gateway",
+      "path": "agent/llm_gateway.py",
+      "doc": "LLM Gateway — 统一模型接入层（P1-B async 重写版）",
+      "imports": [
+        "agent.token_estimator",
+        "agent.mock_llm",
+        "agent.circuit_breaker",
+        "agent.metrics"
+      ],
+      "functions": [
+        {
+          "name": "validate_model_profile",
+          "line": 139,
+          "async": false,
+          "doc": "Validate a single model profile, return list of warnings."
+        },
+        {
+          "name": "validate_gateway_config",
+          "line": 163,
+          "async": false,
+          "doc": "Validate entire gateway configuration, return list of warnings."
+        },
+        {
+          "name": "get_model_price",
+          "line": 242,
+          "async": false,
+          "doc": "查价格表；未命中返回 None（调用方回退 ModelProfile 兜底单价）。"
+        },
+        {
+          "name": "compute_cost",
+          "line": 248,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_load_env_file",
+          "line": 292,
+          "async": false,
+          "doc": "Load local .env without overwriting exported variables."
+        },
+        {
+          "name": "load_model_registry",
+          "line": 307,
+          "async": false,
+          "doc": "Load model profiles from JSON; API keys are resolved from environment."
+        },
+        {
+          "name": "_default_model_profiles",
+          "line": 349,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "estimate_tokens",
+          "line": 413,
+          "async": false,
+          "doc": "Compatibility wrapper backed by the project-wide token estimator."
+        },
+        {
+          "name": "set_gateway_context",
+          "line": 733,
+          "async": false,
+          "doc": "Set request-scoped gateway metadata and return a reset token."
+        },
+        {
+          "name": "reset_gateway_context",
+          "line": 740,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_gateway_context",
+          "line": 745,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_llm_gateway",
+          "line": 1874,
+          "async": false,
+          "doc": "获取全局 LLM Gateway 实例。"
+        },
+        {
+          "name": "shutdown_llm_gateway",
+          "line": 1884,
+          "async": true,
+          "doc": "Close the process singleton during application shutdown, if it exists."
+        }
+      ],
+      "classes": [
+        {
+          "name": "GatewayError",
+          "line": 78,
+          "doc": "网关通用异常基类。"
+        },
+        {
+          "name": "ContextOverflowError",
+          "line": 82,
+          "doc": "400 上下文超限：不重试，由上层触发上下文压缩后重新调用。"
+        },
+        {
+          "name": "BudgetExceededError",
+          "line": 91,
+          "doc": "Token 预算耗尽。"
+        },
+        {
+          "name": "AllModelsFailedError",
+          "line": 100,
+          "doc": "Fallback 链全部失败。"
+        },
+        {
+          "name": "RateLimitExceeded",
+          "line": 104,
+          "doc": "网关级固定窗口限流触发。携带 retry_after 让调用方可退避重试。"
+        },
+        {
+          "name": "ModelProfile",
+          "line": 117,
+          "doc": "模型注册表条目"
+        },
+        {
+          "name": "GatewayRequest",
+          "line": 177,
+          "doc": "网关请求"
+        },
+        {
+          "name": "GatewayResponse",
+          "line": 195,
+          "doc": "网关响应"
+        },
+        {
+          "name": "CacheBackend",
+          "line": 424,
+          "doc": "可注入的缓存后端接口（async）。"
+        },
+        {
+          "name": "InMemoryCacheBackend",
+          "line": 434,
+          "doc": "内存 LRU：OrderedDict + get 时 move_to_end（修复旧版按写入时间淘汰的伪 LRU）。"
+        },
+        {
+          "name": "RedisCacheBackend",
+          "line": 467,
+          "doc": "Redis 后端（redis.asyncio，延迟导入 + 守卫）。"
+        },
+        {
+          "name": "ExactResponseCache",
+          "line": 498,
+          "doc": "SHA256 精确匹配响应缓存。"
+        },
+        {
+          "name": "BudgetBackend",
+          "line": 562,
+          "doc": "预算存储后端接口：按 key 原子累加，返回累加后的值。"
+        },
+        {
+          "name": "InMemoryBudgetBackend",
+          "line": 572,
+          "doc": ""
+        },
+        {
+          "name": "RedisBudgetBackend",
+          "line": 587,
+          "doc": "Redis 预算后端（redis.asyncio，延迟导入 + 守卫）。"
+        },
+        {
+          "name": "TokenBudgetManager",
+          "line": 617,
+          "doc": "Token 预算：key 含自然日（YYYY-MM-DD），跨日自动重置。"
+        },
+        {
+          "name": "RetryPolicy",
+          "line": 699,
+          "doc": ""
+        },
+        {
+          "name": "LLMGateway",
+          "line": 749,
+          "doc": "LLM Gateway — 统一模型接入层（async）。"
+        }
+      ],
+      "routes": [],
+      "line_count": 1891
+    },
+    "agent.logging_config": {
+      "name": "agent.logging_config",
+      "path": "agent/logging_config.py",
+      "doc": "Structured logging configuration.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "setup_logging",
+          "line": 41,
+          "async": false,
+          "doc": "Configure structured logging."
+        }
+      ],
+      "classes": [
+        {
+          "name": "JsonFormatter",
+          "line": 14,
+          "doc": "JSON log formatter for structured logging."
+        }
+      ],
+      "routes": [],
+      "line_count": 73
+    },
+    "agent.logging_setup": {
+      "name": "agent.logging_setup",
+      "path": "agent/logging_setup.py",
+      "doc": "agent/logging_setup.py — 结构化日志 (P3 可观测性栈)",
+      "imports": [],
+      "functions": [
+        {
+          "name": "bind_request_context",
+          "line": 41,
+          "async": false,
+          "doc": "绑定当前上下文的 request_id/session_id, 返回 tokens 供 clear 使用。"
+        },
+        {
+          "name": "clear_request_context",
+          "line": 48,
+          "async": false,
+          "doc": "请求结束时清理绑定。tokens 为 bind_request_context 的返回值。"
+        },
+        {
+          "name": "get_request_id",
+          "line": 61,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_session_id",
+          "line": 65,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_structlog_context_processor",
+          "line": 111,
+          "async": false,
+          "doc": "structlog processor: 注入 contextvar 中的 request_id/session_id。"
+        },
+        {
+          "name": "setup_logging",
+          "line": 118,
+          "async": false,
+          "doc": "配置全局结构化日志。app 启动时调用一次。"
+        },
+        {
+          "name": "shutdown_logging",
+          "line": 193,
+          "async": false,
+          "doc": "Stop the async log listener and flush queued records."
+        },
+        {
+          "name": "get_logger",
+          "line": 206,
+          "async": false,
+          "doc": "获取 logger: structlog 可用时返回 structlog logger, 否则 stdlib。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "JsonFormatter",
+          "line": 79,
+          "doc": "单行 JSON 日志: ts/level/logger/msg/request_id/session_id。"
+        }
+      ],
+      "routes": [],
+      "line_count": 218
+    },
+    "agent.memory": {
+      "name": "agent.memory",
+      "path": "agent/memory.py",
+      "doc": "PostgreSQL-backed users, sessions, conversation history and user profile memory.",
+      "imports": [
+        "agent.runtime_db",
+        "agent.auth"
+      ],
+      "functions": [
+        {
+          "name": "normalize_intent",
+          "line": 31,
+          "async": false,
+          "doc": "把任意意图值归一化为四类合法枚举，非法/空值回退为 consult。"
+        },
+        {
+          "name": "_ensure_schema",
+          "line": 38,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_get_connection",
+          "line": 48,
+          "async": false,
+          "doc": "Return a PostgreSQL connection with dict-like rows."
+        },
+        {
+          "name": "get_connection",
+          "line": 55,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "migrate",
+          "line": 67,
+          "async": false,
+          "doc": "Apply the idempotent PostgreSQL runtime schema."
+        },
+        {
+          "name": "_init_db",
+          "line": 83,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "create_user",
+          "line": 89,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_user",
+          "line": 110,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "authenticate_user",
+          "line": 119,
+          "async": false,
+          "doc": "Authenticate a user, with an optional production-safe password policy."
+        },
+        {
+          "name": "_touch_login",
+          "line": 151,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_session_owner",
+          "line": 162,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "touch_session",
+          "line": 170,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "list_user_sessions",
+          "line": 193,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "save_profile",
+          "line": 215,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_profile",
+          "line": 234,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_conversation_messages",
+          "line": 241,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "timeline_langchain_messages",
+          "line": 260,
+          "async": false,
+          "doc": "Load persisted conversation messages and remove adjacent checkpoint duplicates."
+        },
+        {
+          "name": "save_conversation",
+          "line": 284,
+          "async": false,
+          "doc": "Persist one completed turn and session metadata atomically in PostgreSQL."
+        },
+        {
+          "name": "get_user_context",
+          "line": 322,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "build_memory_context",
+          "line": 361,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "mark_resolved",
+          "line": 378,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "save_ticket",
+          "line": 385,
+          "async": false,
+          "doc": "Persist a ticket, retrying only a primary-key collision with a clean ID."
+        },
+        {
+          "name": "get_stats",
+          "line": 423,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_update_product_interests",
+          "line": 436,
+          "async": false,
+          "doc": ""
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 466
+    },
+    "agent.metrics": {
+      "name": "agent.metrics",
+      "path": "agent/metrics.py",
+      "doc": "agent/metrics.py — 统一指标层 (P3 可观测性栈)",
+      "imports": [
+        "agent.runtime_db"
+      ],
+      "functions": [
+        {
+          "name": "_escape_label_value",
+          "line": 69,
+          "async": false,
+          "doc": "按 Prometheus 文本格式规范转义 label 值。"
+        },
+        {
+          "name": "_format_labels",
+          "line": 79,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_format_value",
+          "line": 88,
+          "async": false,
+          "doc": ""
+        }
+      ],
+      "classes": [
+        {
+          "name": "_FallbackMetric",
+          "line": 97,
+          "doc": ""
+        },
+        {
+          "name": "FallbackCounter",
+          "line": 118,
+          "doc": ""
+        },
+        {
+          "name": "FallbackGauge",
+          "line": 146,
+          "doc": ""
+        },
+        {
+          "name": "FallbackHistogram",
+          "line": 177,
+          "doc": ""
+        },
+        {
+          "name": "FallbackRegistry",
+          "line": 225,
+          "doc": ""
+        },
+        {
+          "name": "Metrics",
+          "line": 245,
+          "doc": "统一指标门面。所有业务代码只与本类 (或模块级便捷函数) 交互。"
+        },
+        {
+          "name": "MetricsCollector",
+          "line": 603,
+          "doc": "Backward-compatible local collector for the pre-P3 test/API contract."
+        }
+      ],
+      "routes": [],
+      "line_count": 685
+    },
+    "agent.mock_llm": {
+      "name": "agent.mock_llm",
+      "path": "agent/mock_llm.py",
+      "doc": "Mock LLM / Embedding 层 —— 应用层压测专用（默认完全关闭）。",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_truthy",
+          "line": 65,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "mock_llm_enabled",
+          "line": 69,
+          "async": false,
+          "doc": "MOCK_LLM 是否打开（每次读环境变量，便于测试里临时切换）。"
+        },
+        {
+          "name": "mock_embedding_enabled",
+          "line": 74,
+          "async": false,
+          "doc": "MOCK_EMBEDDING 是否打开。MOCK_LLM 不隐含打开它（RAG 可单独压真实向量库）。"
+        },
+        {
+          "name": "_float_env",
+          "line": 79,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_int_env",
+          "line": 90,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "mock_delay_seconds",
+          "line": 94,
+          "async": false,
+          "doc": "普通生成的模拟耗时（秒）。"
+        },
+        {
+          "name": "mock_json_delay_seconds",
+          "line": 99,
+          "async": false,
+          "doc": "结构化输出（意图识别等短请求）的模拟耗时（秒）。"
+        },
+        {
+          "name": "mock_embedding_delay_seconds",
+          "line": 107,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "mock_sleep",
+          "line": 111,
+          "async": false,
+          "doc": "同步路径的模拟耗时。"
+        },
+        {
+          "name": "mock_sleep_async",
+          "line": 118,
+          "async": true,
+          "doc": "异步路径的模拟耗时（必须是 asyncio.sleep，否则压测测不出事件循环阻塞）。"
+        },
+        {
+          "name": "_last_user_text",
+          "line": 127,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "mock_reply_text",
+          "line": 144,
+          "async": false,
+          "doc": "确定性假回复：同样的输入永远得到同样的输出（压测结果可复现）。"
+        },
+        {
+          "name": "split_tokens",
+          "line": 156,
+          "async": false,
+          "doc": "把文本切成 n 段，模拟逐 token 输出（切片而非真分词，够压测用）。"
+        },
+        {
+          "name": "mock_chat",
+          "line": 167,
+          "async": false,
+          "doc": "同步 chat mock（time.sleep）。"
+        },
+        {
+          "name": "mock_chat_async",
+          "line": 173,
+          "async": true,
+          "doc": "异步 chat mock（asyncio.sleep）。"
+        },
+        {
+          "name": "mock_stream",
+          "line": 179,
+          "async": false,
+          "doc": "同步流式 mock：逐 token 吐出，间隔 = 总延迟 / token 数。"
+        },
+        {
+          "name": "mock_stream_async",
+          "line": 190,
+          "async": true,
+          "doc": "异步流式 mock：逐 token 吐出，间隔 = 总延迟 / token 数。"
+        },
+        {
+          "name": "_scene_of",
+          "line": 208,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "mock_json_payload",
+          "line": 225,
+          "async": false,
+          "doc": "按场景返回合法且字段齐全的假 JSON（确定性）。"
+        },
+        {
+          "name": "mock_chat_json",
+          "line": 246,
+          "async": false,
+          "doc": "同步 chat_json mock。"
+        },
+        {
+          "name": "mock_chat_json_async",
+          "line": 253,
+          "async": true,
+          "doc": "异步 chat_json mock。"
+        },
+        {
+          "name": "mock_json_text",
+          "line": 260,
+          "async": false,
+          "doc": "结构化输出的**字符串**形式（gateway 返回 content 字符串，由调用方解析）。"
+        },
+        {
+          "name": "fake_embedding",
+          "line": 268,
+          "async": false,
+          "doc": "确定性伪向量：同文本 → 同向量，且已 L2 归一化（余弦相似度可用）。"
+        },
+        {
+          "name": "fake_embeddings",
+          "line": 289,
+          "async": false,
+          "doc": "批量伪向量（带一次可配延迟，模拟 embedding 服务往返）。"
+        },
+        {
+          "name": "mock_status",
+          "line": 298,
+          "async": false,
+          "doc": "当前 mock 配置快照（可挂到 /api/health 或压测报告里，方便自证）。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 307
+    },
+    "agent.multi_agent": {
+      "name": "agent.multi_agent",
+      "path": "agent/multi_agent.py",
+      "doc": "Deterministic, auditable coordination for complex customer-service turns.",
+      "imports": [
+        "agent.domain.command_policy"
+      ],
+      "functions": [
+        {
+          "name": "_step",
+          "line": 48,
+          "async": false,
+          "doc": "Create a compact, JSON-safe and testable planning step."
+        },
+        {
+          "name": "_is_complex_request",
+          "line": 53,
+          "async": false,
+          "doc": "Return whether the bounded coordinator adds value for this turn."
+        },
+        {
+          "name": "_primary_specialist",
+          "line": 69,
+          "async": false,
+          "doc": "Map the deterministic domain intent to one accountable specialist."
+        },
+        {
+          "name": "_specialists_for",
+          "line": 82,
+          "async": false,
+          "doc": "Return de-duplicated specialists in a stable, explainable order."
+        },
+        {
+          "name": "_specialist_step",
+          "line": 95,
+          "async": false,
+          "doc": "Describe a responsibility, never an autonomous execution command."
+        },
+        {
+          "name": "_audit_metadata",
+          "line": 123,
+          "async": false,
+          "doc": "Provide reproducible audit metadata without retaining user message text."
+        },
+        {
+          "name": "_disabled_plan",
+          "line": 134,
+          "async": false,
+          "doc": "Return one stable shape for simple turns and shadow observations."
+        },
+        {
+          "name": "build_multi_agent_plan",
+          "line": 149,
+          "async": false,
+          "doc": "Build a bounded specialist plan without executing anything."
+        },
+        {
+          "name": "build_shadow_multi_agent_record",
+          "line": 222,
+          "async": false,
+          "doc": "Build a record-only plan suitable for shadow evaluation dashboards."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 233
+    },
+    "agent.nodes": {
+      "name": "agent.nodes",
+      "path": "agent/nodes.py",
+      "doc": "节点函数 - LangGraph 智能客服 Agent (本地 LLM via llama.cpp)",
+      "imports": [
+        "agent.domain.command_policy",
+        "agent.domain.intent_parser",
+        "agent.multi_agent",
+        "agent.token_estimator",
+        "agent.rag",
+        "agent.agentic_rag",
+        "agent.sentiment",
+        "agent.memory",
+        "agent.summary",
+        "agent.json_parsing",
+        "agent.llm_gateway",
+        "agent.context_compaction",
+        "agent.security.prompt_guard",
+        "agent.response_sanitizer",
+        "agent.context_assembler",
+        "agent.metrics",
+        "agent.user_memory",
+        "agent.task_queue",
+        "agent.recommendations"
+      ],
+      "functions": [
+        {
+          "name": "_active_stream_queue",
+          "line": 42,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_emit_stream_event",
+          "line": 47,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_emit_stream_progress",
+          "line": 58,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_is_history_recall_query",
+          "line": 71,
+          "async": false,
+          "doc": "判断用户是否在询问之前的对话内容（历史回忆类查询）。"
+        },
+        {
+          "name": "_time_node",
+          "line": 132,
+          "async": false,
+          "doc": "Context manager that tracks execution time per node."
+        },
+        {
+          "name": "get_node_timings",
+          "line": 157,
+          "async": false,
+          "doc": "Return aggregated timing stats for all nodes."
+        },
+        {
+          "name": "reset_node_timings",
+          "line": 170,
+          "async": false,
+          "doc": "Clear all timing data."
+        },
+        {
+          "name": "_call_llm",
+          "line": 248,
+          "async": false,
+          "doc": "Call the model gateway and forward every provider token in stream mode."
+        },
+        {
+          "name": "_call_llm_json",
+          "line": 285,
+          "async": false,
+          "doc": "Use the gateway for a structured node response, then decode one JSON object."
+        },
+        {
+          "name": "identify_intent",
+          "line": 332,
+          "async": false,
+          "doc": "意图识别节点 — 使用本地 LLM 进行意图分类 + 情感分析。"
+        },
+        {
+          "name": "_identify_intent_inner",
+          "line": 338,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "estimate_tokens",
+          "line": 408,
+          "async": false,
+          "doc": "兼容旧调用点，统一委托给 ``agent.token_estimator``。"
+        },
+        {
+          "name": "estimate_total_tokens",
+          "line": 417,
+          "async": false,
+          "doc": "估算整个请求的 Token 用量（与统一估算器保持一致）。"
+        },
+        {
+          "name": "_trim_messages",
+          "line": 437,
+          "async": false,
+          "doc": "Trim message list to prevent unbounded growth in checkpointer state."
+        },
+        {
+          "name": "_trim_messages_by_tokens",
+          "line": 459,
+          "async": false,
+          "doc": "按 Token 预算裁剪消息，从最旧的开始删。"
+        },
+        {
+          "name": "build_reply_context",
+          "line": 495,
+          "async": false,
+          "doc": "Build context for reply generation (shared between graph node and streaming API)."
+        },
+        {
+          "name": "generate_reply",
+          "line": 675,
+          "async": false,
+          "doc": "生成回复节点 — 使用本地 LLM + RAG 生成自然对话回复。"
+        },
+        {
+          "name": "_get_chat_ending_reply",
+          "line": 689,
+          "async": false,
+          "doc": "chat/ending 意图的快速回复路径。"
+        },
+        {
+          "name": "_generate_reply_inner",
+          "line": 738,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_extract_long_term_memory_async",
+          "line": 820,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_schedule_long_term_memory_extraction",
+          "line": 830,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_generate_and_save_ticket_async",
+          "line": 859,
+          "async": false,
+          "doc": "Create a ticket outside the customer-response path (best effort only)."
+        },
+        {
+          "name": "_schedule_ticket_summary",
+          "line": 882,
+          "async": false,
+          "doc": "Queue a ticket summary asynchronously (Redis Streams first, local fallback)."
+        },
+        {
+          "name": "check_satisfaction",
+          "line": 934,
+          "async": false,
+          "doc": "Ask for satisfaction without spending an extra model round trip."
+        },
+        {
+          "name": "_classify_satisfaction_rule",
+          "line": 956,
+          "async": false,
+          "doc": "Classify obvious feedback; return None for genuinely ambiguous text."
+        },
+        {
+          "name": "process_satisfaction",
+          "line": 971,
+          "async": false,
+          "doc": "Use rules first and the model only when feedback is ambiguous."
+        },
+        {
+          "name": "escalate_to_human",
+          "line": 997,
+          "async": false,
+          "doc": "转人工节点 — 使用 interrupt 挂起等待人工介入。"
+        },
+        {
+          "name": "generate_suggestions",
+          "line": 1031,
+          "async": false,
+          "doc": "基于当前对话上下文生成后续问题推荐。"
+        },
+        {
+          "name": "finalize",
+          "line": 1079,
+          "async": false,
+          "doc": "结束对话节点：使用固定安全结束语，并生成工单摘要。"
+        },
+        {
+          "name": "_build_gateway_request",
+          "line": 1124,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_acall_llm",
+          "line": 1143,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_acall_llm_json",
+          "line": 1175,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "aidentify_intent",
+          "line": 1190,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "agenerate_reply",
+          "line": 1242,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "aprocess_satisfaction",
+          "line": 1304,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "agenerate_suggestions",
+          "line": 1331,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "acheck_satisfaction",
+          "line": 1335,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "aescalate_to_human",
+          "line": 1339,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "afinalize",
+          "line": 1343,
+          "async": true,
+          "doc": ""
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 1356
+    },
+    "agent.observability": {
+      "name": "agent.observability",
+      "path": "agent/observability.py",
+      "doc": "agent/observability.py — Trace 持久化 + 滑动窗口告警 (P3 可观测性栈)",
+      "imports": [
+        "agent.runtime_db",
+        "agent.security.pii_redactor",
+        "agent.metrics"
+      ],
+      "functions": [
+        {
+          "name": "redact_pii",
+          "line": 69,
+          "async": false,
+          "doc": "PII 脱敏钩子: 脱敏失败/模块缺失时原样返回, 绝不阻断主流程。"
+        },
+        {
+          "name": "_deep_redact",
+          "line": 81,
+          "async": false,
+          "doc": "递归对结构中的所有字符串过 PII 脱敏钩子 (dict/list/tuple/str)。"
+        },
+        {
+          "name": "_summarize",
+          "line": 96,
+          "async": false,
+          "doc": "把任意值压成短摘要字符串 (用于变量摘要 / 返回摘要)。"
+        },
+        {
+          "name": "_hash",
+          "line": 109,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_append_trace_jsonl",
+          "line": 926,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_trace_writer",
+          "line": 1158,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "shutdown_trace_writer",
+          "line": 1167,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "get_trace_service",
+          "line": 1182,
+          "async": false,
+          "doc": "获取全局 TraceService 单例 (首次调用决定 db 路径)。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "PromptRecord",
+          "line": 115,
+          "doc": "Prompt 分区: 模板名 / 版本 / 变量摘要 / 渲染后消息结构。"
+        },
+        {
+          "name": "RetrievalChunk",
+          "line": 128,
+          "doc": "单个召回片段。"
+        },
+        {
+          "name": "RetrievalRecord",
+          "line": 141,
+          "doc": "检索分区: Query / 召回片段 / 分数 / 来源 / 权限过滤 / Rerank。"
+        },
+        {
+          "name": "MemoryHit",
+          "line": 160,
+          "doc": "命中的一条记忆。"
+        },
+        {
+          "name": "ToolRecord",
+          "line": 172,
+          "doc": "工具调用: 名称 / 参数 / 权限结果 / 耗时 / 返回摘要 / 错误。"
+        },
+        {
+          "name": "ModelRecord",
+          "line": 186,
+          "doc": "模型调用: 供应商 / 模型 / 采样参数 / 输入输出 Token / finish / TTFT。"
+        },
+        {
+          "name": "LatencyRecord",
+          "line": 202,
+          "doc": "延迟分区: 入口 / 检索 / 模型 TTFT / 工具 / 总耗时。"
+        },
+        {
+          "name": "CostRecord",
+          "line": 215,
+          "doc": "成本分区: 输入成本 / 输出成本 / 缓存命中 / 租户+场景归因。"
+        },
+        {
+          "name": "ResultRecord",
+          "line": 235,
+          "doc": "结果分区: 最终答案 / 结构化解析 / 用户反馈 / 评测分数。"
+        },
+        {
+          "name": "TraceEvent",
+          "line": 248,
+          "doc": "单个追踪事件 (向后兼容的事件流)。"
+        },
+        {
+          "name": "TraceSession",
+          "line": 268,
+          "doc": "一次请求的完整可回放追踪。"
+        },
+        {
+          "name": "TraceService",
+          "line": 551,
+          "doc": "Trace persistence service."
+        },
+        {
+          "name": "AlertRule",
+          "line": 766,
+          "doc": "单条告警规则。"
+        },
+        {
+          "name": "AlertService",
+          "line": 791,
+          "doc": "滑动窗口告警服务。"
+        },
+        {
+          "name": "AsyncTraceWriter",
+          "line": 942,
+          "doc": "Bounded in-memory queue + background batch writer."
+        }
+      ],
+      "routes": [],
+      "line_count": 1198
+    },
+    "agent.otel_setup": {
+      "name": "agent.otel_setup",
+      "path": "agent/otel_setup.py",
+      "doc": "agent/otel_setup.py — 可选 OpenTelemetry 接入 (P3 可观测性栈)",
+      "imports": [],
+      "functions": [
+        {
+          "name": "setup_otel",
+          "line": 28,
+          "async": false,
+          "doc": "初始化 OTel tracing。返回 tracer 或 None (no-op)。幂等。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 96
+    },
+    "agent.pgvector_hybrid": {
+      "name": "agent.pgvector_hybrid",
+      "path": "agent/pgvector_hybrid.py",
+      "doc": "pgvector 混合检索 — Postgres 侧实现（psycopg / pgvector / jieba 全守卫）",
+      "imports": [
+        "agent.bm25",
+        "agent.hybrid_rag",
+        "agent.knowledge_sections",
+        "agent.embedding_client",
+        "agent.vector_rag"
+      ],
+      "functions": [
+        {
+          "name": "_is_chinese_stopword",
+          "line": 268,
+          "async": false,
+          "doc": "判断是否为中文停用词（单字或常用虚词）。"
+        },
+        {
+          "name": "pretokenize",
+          "line": 280,
+          "async": false,
+          "doc": "中文预分词（jieba 优先，降级字符 bigram），供 simple 配置的 tsvector 用。"
+        },
+        {
+          "name": "build_tsquery",
+          "line": 296,
+          "async": false,
+          "doc": "query → tsquery 字符串（OR 连接核心词，配合 kw_min_score 阈值过滤低质量匹配）。"
+        },
+        {
+          "name": "_vec_literal",
+          "line": 318,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_bm25_tokens",
+          "line": 328,
+          "async": false,
+          "doc": "与 build_tsquery 一致的分词/清洗，供 BM25 计算词频和文档长度。"
+        },
+        {
+          "name": "_rrf_fuse_weighted",
+          "line": 338,
+          "async": false,
+          "doc": "向量 + BM25 关键词的加权 RRF 融合。"
+        },
+        {
+          "name": "_section_for_chunk",
+          "line": 1042,
+          "async": false,
+          "doc": "按字符偏移建 小节标题 映射：chunk_start -> section title。"
+        },
+        {
+          "name": "_default_embed_fn",
+          "line": 1074,
+          "async": false,
+          "doc": "默认 embedding：优先统一 EmbeddingClient（OPENAI_*），降级 vector_rag。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "PgHybridStore",
+          "line": 382,
+          "doc": "Postgres 混合检索存储。"
+        },
+        {
+          "name": "_SectionLookup",
+          "line": 1055,
+          "doc": "把 parse_markdown_sections 结果变成可查询的映射对象（支持 .get(offset)）。"
+        }
+      ],
+      "routes": [],
+      "line_count": 1095
+    },
+    "agent.pgvector_store": {
+      "name": "agent.pgvector_store",
+      "path": "agent/pgvector_store.py",
+      "doc": "PostgreSQL + pgvector repository for the knowledge-base retrieval path.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "enabled",
+          "line": 14,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_database_url",
+          "line": 18,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_dimension",
+          "line": 25,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_connection",
+          "line": 36,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_vector_literal",
+          "line": 45,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_chunk_key",
+          "line": 49,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "upsert_chunks",
+          "line": 53,
+          "async": false,
+          "doc": "Insert/update embedded knowledge chunks after validating vector size."
+        },
+        {
+          "name": "search",
+          "line": 85,
+          "async": false,
+          "doc": "Return nearest chunks by cosine distance from pgvector's persistent HNSW index."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 103
+    },
+    "agent.prompt_registry": {
+      "name": "agent.prompt_registry",
+      "path": "agent/prompt_registry.py",
+      "doc": "Versioned Prompt Registry — SQLite 持久化的版本化 prompt 注册表（P4 重写版）。",
+      "imports": [
+        "agent.runtime_db"
+      ],
+      "functions": [
+        {
+          "name": "_default_db_path",
+          "line": 91,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "extract_system_prompt_from_nodes",
+          "line": 550,
+          "async": false,
+          "doc": "用 ast 从 nodes.py 源码提取 _BASE_SYSTEM_PROMPT 字符串常量（不 import nodes，"
+        },
+        {
+          "name": "seed_default_prompts",
+          "line": 579,
+          "async": false,
+          "doc": "幂等注入 seed 数据：system_prompt(来自 nodes.py) + judge_prompt。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "PromptVersion",
+          "line": 100,
+          "doc": ""
+        },
+        {
+          "name": "_CompatRow",
+          "line": 115,
+          "doc": ""
+        },
+        {
+          "name": "_CursorCompat",
+          "line": 122,
+          "doc": ""
+        },
+        {
+          "name": "_SQLiteConnection",
+          "line": 138,
+          "doc": "SQLite fallback when PostgreSQL is unavailable."
+        },
+        {
+          "name": "_PostgresConnection",
+          "line": 196,
+          "doc": ""
+        },
+        {
+          "name": "PromptRegistry",
+          "line": 225,
+          "doc": "SQLite 版本化注册表（含灰度发布 + 一键回滚）。"
+        }
+      ],
+      "routes": [],
+      "line_count": 593
+    },
+    "agent.query_rewrite": {
+      "name": "agent.query_rewrite",
+      "path": "agent/query_rewrite.py",
+      "doc": "Rule-based multi-turn query rewriting for the Xiaomi/Redmi support corpus.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_dedupe",
+          "line": 29,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "rewrite_query_with_history",
+          "line": 43,
+          "async": false,
+          "doc": "Append recent support entities only for context-dependent questions."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 68
+    },
+    "agent.rag": {
+      "name": "agent.rag",
+      "path": "agent/rag.py",
+      "doc": "Enhanced RAG Module — BM25 + TF-IDF + Vector Hybrid Retrieval",
+      "imports": [
+        "agent.vector_rag"
+      ],
+      "functions": [
+        {
+          "name": "_expand_query",
+          "line": 65,
+          "async": false,
+          "doc": "Expand query with synonyms for better retrieval coverage."
+        },
+        {
+          "name": "_load_knowledge_base",
+          "line": 93,
+          "async": false,
+          "doc": "Load all markdown files from knowledge/ directory."
+        },
+        {
+          "name": "_parse_markdown",
+          "line": 118,
+          "async": false,
+          "doc": "Parse markdown into sections based on headings."
+        },
+        {
+          "name": "_tokenize_jieba",
+          "line": 151,
+          "async": false,
+          "doc": "Tokenize using jieba for proper Chinese word segmentation."
+        },
+        {
+          "name": "_tokenize_ngram",
+          "line": 168,
+          "async": false,
+          "doc": "Fallback n-gram tokenizer for terms jieba might miss."
+        },
+        {
+          "name": "_build_index",
+          "line": 188,
+          "async": false,
+          "doc": "Build BM25 inverted index + n-gram cache."
+        },
+        {
+          "name": "_bm25_score",
+          "line": 233,
+          "async": false,
+          "doc": "Compute BM25 score."
+        },
+        {
+          "name": "_tfidf_score",
+          "line": 266,
+          "async": false,
+          "doc": "Compute TF-IDF score with cached n-gram index (fast)."
+        },
+        {
+          "name": "_get_section",
+          "line": 295,
+          "async": false,
+          "doc": "Get section by global ID."
+        },
+        {
+          "name": "retrieve",
+          "line": 306,
+          "async": false,
+          "doc": "Retrieve most relevant sections using hybrid BM25 + TF-IDF + Vector (RRF fusion)."
+        },
+        {
+          "name": "_rrf_fusion",
+          "line": 385,
+          "async": false,
+          "doc": "Reciprocal Rank Fusion (RRF) for combining keyword and vector retrieval."
+        },
+        {
+          "name": "_apply_diversity",
+          "line": 430,
+          "async": false,
+          "doc": "Apply source diversity filtering to results."
+        },
+        {
+          "name": "build_context",
+          "line": 452,
+          "async": false,
+          "doc": "Build RAG context string."
+        },
+        {
+          "name": "reload",
+          "line": 477,
+          "async": false,
+          "doc": "Force reload knowledge base."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 484
+    },
+    "agent.rag_backend": {
+      "name": "agent.rag_backend",
+      "path": "agent/rag_backend.py",
+      "doc": "rag_backend — 运行时检索后端选择（env RAG_BACKEND=tfidf|hybrid|pgvector）",
+      "imports": [
+        "agent.hybrid_rag",
+        "agent.rag",
+        "agent.embedding_client",
+        "agent.remote_reranker",
+        "agent.pgvector_hybrid"
+      ],
+      "functions": [
+        {
+          "name": "should_skip_retrieval",
+          "line": 94,
+          "async": false,
+          "doc": "Return true for clear non-knowledge turns that should not receive RAG context."
+        },
+        {
+          "name": "_normalize_model_name",
+          "line": 140,
+          "async": false,
+          "doc": "从文本中提取标准化的机型名（小米 / Redmi + 字母前缀 + 数字 + 后缀）。"
+        },
+        {
+          "name": "_extract_param_fields",
+          "line": 170,
+          "async": false,
+          "doc": "从文本中提取用户查询涉及的参数领域（电池/屏幕/处理器/防水...）。"
+        },
+        {
+          "name": "_model_field_boost",
+          "line": 178,
+          "async": false,
+          "doc": "机型 + 参数领域匹配的排序加权（0.0 表示无任何关联）。"
+        },
+        {
+          "name": "is_out_of_domain_query",
+          "line": 263,
+          "async": false,
+          "doc": "判断查询是否属于手机/小米售后领域之外，应拒答（不触发检索）。"
+        },
+        {
+          "name": "_mobile_query_variants",
+          "line": 349,
+          "async": false,
+          "doc": "把用户口语问题改写成知识库常用措辞，返回多个变体（去重、保序）。"
+        },
+        {
+          "name": "_gate_lexical_overlap",
+          "line": 392,
+          "async": false,
+          "doc": "Lexical overlap used by the relevance gate, synonym-aware."
+        },
+        {
+          "name": "_prefer_catalog_hits",
+          "line": 424,
+          "async": false,
+          "doc": "泛\"你卖啥\"类查询优先 product-info 目录；售后/服务问保持服务文档。"
+        },
+        {
+          "name": "select_backend",
+          "line": 453,
+          "async": false,
+          "doc": "RAG_BACKEND 取值归一：hybrid/pgvector 原样，其余（含未设置/非法）→ tfidf。"
+        },
+        {
+          "name": "_emotion_rag_enabled",
+          "line": 463,
+          "async": false,
+          "doc": "读取 RAG_EMOTION_ENABLED 环境变量。默认开启，运维可通过 '0'|'false' 关闭 A/B 对照。"
+        },
+        {
+          "name": "_emotion_rag_strategy",
+          "line": 468,
+          "async": false,
+          "doc": "情绪 → RAG 检索参数映射。enabled=False 时返回 neutral baseline（A/B 对照）。"
+        },
+        {
+          "name": "reset_cache",
+          "line": 568,
+          "async": false,
+          "doc": "Clear cached retrievers, stores, parent mappings and rerankers."
+        },
+        {
+          "name": "_tfidf_retrieve",
+          "line": 580,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_get_hybrid_search_fn",
+          "line": 586,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_get_pg_search_fn",
+          "line": 600,
+          "async": false,
+          "doc": "pgvector 路：向量 SQL + BM25 关键词 → 加权 RRF → Cross-Encoder 重排 → parent 映射。"
+        },
+        {
+          "name": "_accepts_emotion",
+          "line": 847,
+          "async": false,
+          "doc": "Detect whether an injectable search fn accepts emotion kwargs."
+        },
+        {
+          "name": "_call_search",
+          "line": 865,
+          "async": false,
+          "doc": "Call a backend search fn, passing emotion only if it supports the kwarg."
+        },
+        {
+          "name": "retrieve_with_backend",
+          "line": 873,
+          "async": false,
+          "doc": "按 backend 检索；hybrid/pgvector 失败时 warning + 回落 TF-IDF。"
+        },
+        {
+          "name": "retrieve",
+          "line": 925,
+          "async": false,
+          "doc": "agentic_rag 的检索入口：env RAG_BACKEND 选择后端 + 优雅降级。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 929
+    },
+    "agent.rag_legacy": {
+      "name": "agent.rag_legacy",
+      "path": "agent/rag_legacy.py",
+      "doc": "RAG (Retrieval-Augmented Generation) Module",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_load_knowledge_base",
+          "line": 24,
+          "async": false,
+          "doc": "Load all markdown files from knowledge/ directory."
+        },
+        {
+          "name": "_parse_markdown",
+          "line": 47,
+          "async": false,
+          "doc": "Parse markdown into sections based on headings."
+        },
+        {
+          "name": "_tokenize",
+          "line": 83,
+          "async": false,
+          "doc": "Chinese + English tokenizer."
+        },
+        {
+          "name": "_compute_similarity",
+          "line": 122,
+          "async": false,
+          "doc": "Compute TF-IDF-like similarity between query and document."
+        },
+        {
+          "name": "retrieve",
+          "line": 157,
+          "async": false,
+          "doc": "Retrieve most relevant knowledge base sections for a query."
+        },
+        {
+          "name": "build_context",
+          "line": 203,
+          "async": false,
+          "doc": "Build RAG context string to inject into LLM system prompt."
+        },
+        {
+          "name": "reload",
+          "line": 237,
+          "async": false,
+          "doc": "Force reload knowledge base (for hot updates)."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 241
+    },
+    "agent.rate_limiter": {
+      "name": "agent.rate_limiter",
+      "path": "agent/rate_limiter.py",
+      "doc": "分层限流器（P1-B 重写版）— 全局 / IP / 用户 / 会话 四层令牌桶",
+      "imports": [],
+      "functions": [
+        {
+          "name": "tenant_bucket_config",
+          "line": 78,
+          "async": false,
+          "doc": "Optional per-tenant overrides: RATE_LIMIT_TENANT_<TENANT>_RATE/CAPACITY."
+        },
+        {
+          "name": "_env_float",
+          "line": 88,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_env_int",
+          "line": 99,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "rate_limit_config_from_env",
+          "line": 107,
+          "async": false,
+          "doc": "Build limiter settings from environment without changing safe defaults."
+        },
+        {
+          "name": "get_rate_limiter",
+          "line": 462,
+          "async": false,
+          "doc": "获取全局限流器实例。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "RateLimitExceeded",
+          "line": 37,
+          "doc": "统一限流异常：带触发层级与建议重试等待时间（秒）。"
+        },
+        {
+          "name": "BucketConfig",
+          "line": 57,
+          "doc": "令牌桶配置：rate 每秒补充令牌数，capacity 桶容量（突发上限）。"
+        },
+        {
+          "name": "LocalConservativeLimiter",
+          "line": 190,
+          "doc": "线程安全滑动窗口限流器 — Redis 不可用时的保守降级实现。"
+        },
+        {
+          "name": "RedisTokenBucketLimiter",
+          "line": 273,
+          "doc": "redis.asyncio + Lua 一次原子检查扣减四层令牌桶；Redis 故障时 fail-closed"
+        },
+        {
+          "name": "MultiLevelRateLimiter",
+          "line": 423,
+          "doc": "Synchronous compatibility adapter for the pre-P1 limiter API."
+        }
+      ],
+      "routes": [],
+      "line_count": 472
+    },
+    "agent.recommendations": {
+      "name": "agent.recommendations",
+      "path": "agent/recommendations.py",
+      "doc": "小米 / Redmi 手机客服的智能问题推荐引擎。",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_score_rag_recommendations",
+          "line": 193,
+          "async": false,
+          "doc": "从 RAG 结果中提取推荐问题并打分。"
+        },
+        {
+          "name": "_score_intent_emotion_recommendations",
+          "line": 281,
+          "async": false,
+          "doc": "基于意图和情绪生成推荐问题并打分。"
+        },
+        {
+          "name": "_fallback_recommendations",
+          "line": 393,
+          "async": false,
+          "doc": "当 RAG 和意图推荐都为空时，返回通用推荐。"
+        },
+        {
+          "name": "recommended_questions",
+          "line": 419,
+          "async": false,
+          "doc": "智能问题推荐主入口。"
+        },
+        {
+          "name": "recommended_questions_legacy",
+          "line": 593,
+          "async": false,
+          "doc": "旧接口：仅基于意图的简单排序推荐（向后兼容）。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 626
+    },
+    "agent.recommendations_llm": {
+      "name": "agent.recommendations_llm",
+      "path": "agent/recommendations_llm.py",
+      "doc": "LLM-based multi-agent question recommendation engine.",
+      "imports": [
+        "agent.llm_gateway"
+      ],
+      "functions": [
+        {
+          "name": "_intent_to_category",
+          "line": 91,
+          "async": false,
+          "doc": "将意图映射到推荐分类。"
+        },
+        {
+          "name": "_emotion_to_priority",
+          "line": 117,
+          "async": false,
+          "doc": "根据情绪调整推荐优先级。"
+        },
+        {
+          "name": "generate_recommendations_llm",
+          "line": 132,
+          "async": true,
+          "doc": "调用 LLM 生成个性化推荐问题。"
+        },
+        {
+          "name": "_generate_fallback_recommendations",
+          "line": 231,
+          "async": false,
+          "doc": "基于规则的兜底推荐。"
+        },
+        {
+          "name": "recommend_questions_intelligent",
+          "line": 281,
+          "async": true,
+          "doc": "智能问题推荐主入口（供 API 调用）。"
+        },
+        {
+          "name": "_category_icon",
+          "line": 340,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "recommend_questions_compat",
+          "line": 357,
+          "async": false,
+          "doc": "兼容旧同步接口（不调用 LLM，仅规则+兜底）。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 468
+    },
+    "agent.redis_cache": {
+      "name": "agent.redis_cache",
+      "path": "agent/redis_cache.py",
+      "doc": "Redis integration for customer service agent.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "get_redis",
+          "line": 402,
+          "async": false,
+          "doc": "Get or create the global Redis client."
+        }
+      ],
+      "classes": [
+        {
+          "name": "RedisClient",
+          "line": 33,
+          "doc": "Redis client with graceful fallback when Redis is unavailable."
+        }
+      ],
+      "routes": [],
+      "line_count": 409
+    },
+    "agent.refresh_tokens": {
+      "name": "agent.refresh_tokens",
+      "path": "agent/refresh_tokens.py",
+      "doc": "Refresh-token issuance, rotation, revocation, and PostgreSQL persistence.",
+      "imports": [
+        "agent.auth",
+        "agent.runtime_db"
+      ],
+      "functions": [
+        {
+          "name": "_utcnow",
+          "line": 30,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_new_id",
+          "line": 34,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_ip_hash",
+          "line": 38,
+          "async": false,
+          "doc": "Store a non-reversible, deployment-scoped audit value instead of an IP."
+        },
+        {
+          "name": "_metadata",
+          "line": 44,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "issue_refresh_token",
+          "line": 48,
+          "async": false,
+          "doc": "Create a browser session token and persist only its keyed hash."
+        },
+        {
+          "name": "rotate_refresh_token",
+          "line": 81,
+          "async": false,
+          "doc": "Atomically rotate a valid token. Reuse revokes its whole token family."
+        },
+        {
+          "name": "revoke_refresh_token",
+          "line": 151,
+          "async": false,
+          "doc": "Revoke the current browser session; raw tokens are never logged/stored."
+        },
+        {
+          "name": "revoke_user_tokens",
+          "line": 165,
+          "async": false,
+          "doc": "Revoke every refresh session for an account (for password reset/admin use)."
+        }
+      ],
+      "classes": [
+        {
+          "name": "RefreshGrant",
+          "line": 21,
+          "doc": "A newly issued raw refresh token and its authenticated identity."
+        }
+      ],
+      "routes": [],
+      "line_count": 174
+    },
+    "agent.remote_reranker": {
+      "name": "agent.remote_reranker",
+      "path": "agent/remote_reranker.py",
+      "doc": "Remote SiliconFlow reranker with a deterministic local fallback.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_transport",
+          "line": 17,
+          "async": false,
+          "doc": "POST JSON using the project's preferred HTTP client, with fallback."
+        }
+      ],
+      "classes": [
+        {
+          "name": "RemoteReranker",
+          "line": 31,
+          "doc": "SiliconFlow reranker implementing the shared ``Reranker`` contract."
+        }
+      ],
+      "routes": [],
+      "line_count": 114
+    },
+    "agent.resilience": {
+      "name": "agent.resilience",
+      "path": "agent/resilience.py",
+      "doc": "Resilience module — Phase B: Graceful Degradation + Fallback Chain",
+      "imports": [],
+      "functions": [
+        {
+          "name": "generate_degraded_response",
+          "line": 16,
+          "async": false,
+          "doc": "当所有模型不可用时，返回结构化的降级响应。"
+        },
+        {
+          "name": "retry_with_backoff",
+          "line": 38,
+          "async": false,
+          "doc": "带指数退避的重试机制。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "CircuitOpenError",
+          "line": 33,
+          "doc": "断路器打开时抛出 — 调用方应降级处理。"
+        }
+      ],
+      "routes": [],
+      "line_count": 69
+    },
+    "agent.response_sanitizer": {
+      "name": "agent.response_sanitizer",
+      "path": "agent/response_sanitizer.py",
+      "doc": "Strip internal RAG citation markers from user-facing replies.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_clean_spacing",
+          "line": 24,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "strip_citation_markers",
+          "line": 29,
+          "async": false,
+          "doc": "Remove bracketed numeric citation markers from a complete reply."
+        },
+        {
+          "name": "iter_filtered_tokens",
+          "line": 71,
+          "async": false,
+          "doc": "Yield citation-free chunks and flush any buffered tail at the end."
+        }
+      ],
+      "classes": [
+        {
+          "name": "StreamingCitationFilter",
+          "line": 37,
+          "doc": "Streaming-safe citation marker filter for SSE token chunks."
+        }
+      ],
+      "routes": [],
+      "line_count": 80
+    },
+    "agent.runner": {
+      "name": "agent.runner",
+      "path": "agent/runner.py",
+      "doc": "Async execution boundary for the customer-service LangGraph runtime.",
+      "imports": [
+        "agent.tracing",
+        "agent.token_estimator",
+        "agent.metrics",
+        "agent.llm_gateway",
+        "agent.graph",
+        "agent.nodes"
+      ],
+      "functions": [
+        {
+          "name": "_llm_model_name",
+          "line": 65,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_safe_trace_call",
+          "line": 70,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_record_trace_telemetry",
+          "line": 79,
+          "async": false,
+          "doc": "Consume internal node telemetry frames and store them in TraceSession."
+        },
+        {
+          "name": "sync_graph_max_workers",
+          "line": 157,
+          "async": false,
+          "doc": "Return the bounded synchronous graph worker count (default: 8)."
+        },
+        {
+          "name": "sync_graph_queue_wait_seconds",
+          "line": 168,
+          "async": false,
+          "doc": "Return how long a request may wait for a real graph-worker slot."
+        },
+        {
+          "name": "_get_sync_graph_runtime",
+          "line": 180,
+          "async": false,
+          "doc": "Lazily create the dedicated executor and its matching admission slots."
+        },
+        {
+          "name": "_submit_sync_graph",
+          "line": 193,
+          "async": true,
+          "doc": "Submit sync graph work only after acquiring a bounded, durable slot."
+        },
+        {
+          "name": "_shutdown_sync_graph_executor",
+          "line": 224,
+          "async": false,
+          "doc": "Stop accepting new sync graph work without claiming to kill running work."
+        },
+        {
+          "name": "graph_timeout_seconds",
+          "line": 239,
+          "async": false,
+          "doc": "Request-level timeout (env GRAPH_TIMEOUT_SECONDS, default 120s)."
+        },
+        {
+          "name": "build_initial_state",
+          "line": 247,
+          "async": false,
+          "doc": "Assemble langgraph initial state."
+        },
+        {
+          "name": "chunk_text",
+          "line": 316,
+          "async": false,
+          "doc": "Split text into fixed-length chunks (text guard for streaming fallback)."
+        },
+        {
+          "name": "coalesce_stream_tokens",
+          "line": 323,
+          "async": false,
+          "doc": "Group tiny provider deltas without waiting for completion."
+        },
+        {
+          "name": "classify_message",
+          "line": 347,
+          "async": false,
+          "doc": "Classify a user-facing message for the lightweight stream fallback."
+        },
+        {
+          "name": "_message_content",
+          "line": 359,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_is_ai_message",
+          "line": 365,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "parse_result",
+          "line": 374,
+          "async": false,
+          "doc": "Interpret the final graph result and return the HTTP/SSE contract."
+        },
+        {
+          "name": "_existing_message_count_sync",
+          "line": 455,
+          "async": false,
+          "doc": "Read checkpoint state synchronously; returns {'count': int, 'values': dict}."
+        },
+        {
+          "name": "_existing_message_count",
+          "line": 465,
+          "async": true,
+          "doc": "Read a checkpoint from either an async or sync graph implementation."
+        },
+        {
+          "name": "run",
+          "line": 485,
+          "async": true,
+          "doc": "Execute one round of conversation with sync and async graph support."
+        },
+        {
+          "name": "run_stream",
+          "line": 594,
+          "async": true,
+          "doc": "Stream progress/tokens from sync production graphs or async graph doubles."
+        },
+        {
+          "name": "_get_graph_sync",
+          "line": 1007,
+          "async": false,
+          "doc": "Get or create the sync graph singleton."
+        },
+        {
+          "name": "graph_async_enabled",
+          "line": 1017,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_get_graph_async",
+          "line": 1022,
+          "async": true,
+          "doc": "Get or create the native-async graph + pooled AsyncPostgresSaver."
+        },
+        {
+          "name": "_get_active_graph",
+          "line": 1047,
+          "async": true,
+          "doc": "Return the async graph when enabled, falling back to sync on failure."
+        },
+        {
+          "name": "prewarm",
+          "line": 1057,
+          "async": true,
+          "doc": "Lifespan startup: ensure graph is compiled and checkpointer ready."
+        },
+        {
+          "name": "shutdown",
+          "line": 1072,
+          "async": true,
+          "doc": "Close checkpointers/pools and clear graph singletons."
+        }
+      ],
+      "classes": [
+        {
+          "name": "_AsyncStreamQueueAdapter",
+          "line": 125,
+          "doc": "Adapt nodes' put_nowait(dict) calls to runner's (kind, payload) queue."
+        },
+        {
+          "name": "GraphCapacityExceeded",
+          "line": 135,
+          "doc": "The bounded synchronous graph executor could not admit a request in time."
+        }
+      ],
+      "routes": [],
+      "line_count": 1106
+    },
+    "agent.runtime_db": {
+      "name": "agent.runtime_db",
+      "path": "agent/runtime_db.py",
+      "doc": "Shared PostgreSQL runtime database helpers.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "database_url",
+          "line": 28,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_pool_int",
+          "line": 37,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_pool_timeout",
+          "line": 44,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_get_pool",
+          "line": 51,
+          "async": false,
+          "doc": "Return a process-local pool, creating it lazily."
+        },
+        {
+          "name": "connect",
+          "line": 92,
+          "async": false,
+          "doc": "Open a PostgreSQL connection with a bounded connect timeout."
+        },
+        {
+          "name": "close_pools",
+          "line": 113,
+          "async": false,
+          "doc": "Close all runtime pools during process shutdown."
+        },
+        {
+          "name": "pool_stats",
+          "line": 125,
+          "async": false,
+          "doc": "Expose small, non-sensitive pool diagnostics for local operations."
+        },
+        {
+          "name": "connection",
+          "line": 145,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "table_exists",
+          "line": 160,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "is_postgres_available",
+          "line": 165,
+          "async": false,
+          "doc": "Check whether any PostgreSQL DSN environment variable is set."
+        },
+        {
+          "name": "init_runtime_schema",
+          "line": 171,
+          "async": false,
+          "doc": "Apply idempotent PostgreSQL/pgvector runtime migrations."
+        },
+        {
+          "name": "json_value",
+          "line": 203,
+          "async": false,
+          "doc": "Normalize psycopg JSONB values and legacy JSON strings."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 213
+    },
+    "agent.security.pii_redactor": {
+      "name": "agent.security.pii_redactor",
+      "path": "agent/security/pii_redactor.py",
+      "doc": "PII (Personally Identifiable Information) detection and redaction.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_is_business_id",
+          "line": 47,
+          "async": false,
+          "doc": "判断 text[start:] 处的数字串是否为业务标识(订单号等)而非 PII。"
+        },
+        {
+          "name": "redact",
+          "line": 65,
+          "async": false,
+          "doc": "Detect and redact PII from text."
+        },
+        {
+          "name": "scan_and_log",
+          "line": 123,
+          "async": false,
+          "doc": "Scan text for PII and log warning if found. Returns True if PII detected."
+        }
+      ],
+      "classes": [
+        {
+          "name": "PIIFinding",
+          "line": 18,
+          "doc": ""
+        },
+        {
+          "name": "RedactionResult",
+          "line": 26,
+          "doc": ""
+        }
+      ],
+      "routes": [],
+      "line_count": 130
+    },
+    "agent.security.prompt_guard": {
+      "name": "agent.security.prompt_guard",
+      "path": "agent/security/prompt_guard.py",
+      "doc": "Prompt injection detection and defense.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "scan_input",
+          "line": 93,
+          "async": false,
+          "doc": "Scan user input for injection attempts."
+        },
+        {
+          "name": "reinforce_system_prompt",
+          "line": 145,
+          "async": false,
+          "doc": "Add anti-injection instructions to system prompt."
+        },
+        {
+          "name": "scan_output",
+          "line": 199,
+          "async": false,
+          "doc": "Check LLM output for suspicious behavior (leaking system prompt, etc.)."
+        }
+      ],
+      "classes": [
+        {
+          "name": "ScanResult",
+          "line": 33,
+          "doc": ""
+        }
+      ],
+      "routes": [],
+      "line_count": 234
+    },
+    "agent.self_improve": {
+      "name": "agent.self_improve",
+      "path": "agent/self_improve.py",
+      "doc": "Self-Improvement Loop — Agent 自我优化框架",
+      "imports": [
+        "agent.rag"
+      ],
+      "functions": [
+        {
+          "name": "structured_diff",
+          "line": 552,
+          "async": false,
+          "doc": "与父版本的结构化 diff：逐段(双换行分段)对比 + 统一 diff 行。"
+        },
+        {
+          "name": "feedback_rows_to_cases",
+          "line": 577,
+          "async": false,
+          "doc": "把 feedback_store.bad_cases 行适配成 PromptOptimizer/pattern 分析的 case 形状。"
+        },
+        {
+          "name": "analyze_feedback",
+          "line": 622,
+          "async": false,
+          "doc": "对反馈行做失败模式分析（与 failure_pattern_analysis 同形状）。"
+        },
+        {
+          "name": "run_improvement_cycle_programmatic",
+          "line": 643,
+          "async": false,
+          "doc": "P4 闭环第一段：反馈 → 分析 → 候选版本（candidate + 结构化 diff）。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "BadCase",
+          "line": 37,
+          "doc": "单个失败案例"
+        },
+        {
+          "name": "BadCaseCollector",
+          "line": 49,
+          "doc": "收集评估失败的案例，用于后续分析。"
+        },
+        {
+          "name": "PromptOptimizer",
+          "line": 166,
+          "doc": "基于 bad case 分析，自动优化 system prompt。"
+        },
+        {
+          "name": "KnowledgeGapDetector",
+          "line": 275,
+          "doc": "检测知识库中缺失的内容。"
+        },
+        {
+          "name": "SelfImprovementPipeline",
+          "line": 375,
+          "doc": "完整的自我优化流程。"
+        },
+        {
+          "name": "ExperimentTracker",
+          "line": 714,
+          "doc": "追踪多次优化实验的效果变化。"
+        }
+      ],
+      "routes": [],
+      "line_count": 797
+    },
+    "agent.sentiment": {
+      "name": "agent.sentiment",
+      "path": "agent/sentiment.py",
+      "doc": "Sentiment Analysis Module (Enhanced)",
+      "imports": [
+        "agent.llm_client"
+      ],
+      "functions": [
+        {
+          "name": "_keyword_sentiment",
+          "line": 78,
+          "async": false,
+          "doc": "关键词情绪快判：高置信单词立即生效，降低本地 LLM JSON 失败带来的误判。"
+        },
+        {
+          "name": "get_emotion_tracker",
+          "line": 215,
+          "async": false,
+          "doc": "Get the global emotion tracker instance."
+        },
+        {
+          "name": "_call_llm_json",
+          "line": 223,
+          "async": false,
+          "doc": "Call LLM through shared client."
+        },
+        {
+          "name": "analyze",
+          "line": 231,
+          "async": false,
+          "doc": "Analyze the sentiment of a user message with context awareness."
+        },
+        {
+          "name": "get_tone_adjustment",
+          "line": 302,
+          "async": false,
+          "doc": "Generate tone adjustment instructions based on detected emotion and trend."
+        },
+        {
+          "name": "get_rag_strategy",
+          "line": 356,
+          "async": false,
+          "doc": "Get RAG retrieval strategy based on emotion."
+        },
+        {
+          "name": "clear_cache",
+          "line": 402,
+          "async": false,
+          "doc": "Clear sentiment cache."
+        }
+      ],
+      "classes": [
+        {
+          "name": "EmotionTracker",
+          "line": 121,
+          "doc": "Tracks emotion trends across multiple conversation turns."
+        }
+      ],
+      "routes": [],
+      "line_count": 405
+    },
+    "agent.shadow_eval": {
+      "name": "agent.shadow_eval",
+      "path": "agent/shadow_eval.py",
+      "doc": "Shadow Eval — 候选 prompt 影子评测运行器（P4 闭环第二段）。",
+      "imports": [
+        "agent.runtime_db",
+        "agent.llm_client",
+        "agent.prompt_registry"
+      ],
+      "functions": [
+        {
+          "name": "default_golden_path",
+          "line": 55,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "load_golden_set",
+          "line": 63,
+          "async": false,
+          "doc": "读 eval/golden_set.jsonl；每行:"
+        },
+        {
+          "name": "_keyword_score",
+          "line": 87,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_format_score",
+          "line": 94,
+          "async": false,
+          "doc": "格式分：非空、长度合理、无明显泄漏标记。"
+        },
+        {
+          "name": "_refusal_detected",
+          "line": 107,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "rule_score",
+          "line": 111,
+          "async": false,
+          "doc": "规则分 = 关键词命中 / 拒答正确性 0.7 + 格式 0.3。"
+        },
+        {
+          "name": "pairwise_judge",
+          "line": 130,
+          "async": false,
+          "doc": "返回 'candidate' | 'baseline' | 'tie'。交换顺序评两次，结论一致才判胜负。"
+        }
+      ],
+      "classes": [
+        {
+          "name": "ShadowEvalRunner",
+          "line": 151,
+          "doc": "影子评测：candidate vs baseline，写 eval_report，推动状态机。"
+        }
+      ],
+      "routes": [],
+      "line_count": 327
+    },
+    "agent.state": {
+      "name": "agent.state",
+      "path": "agent/state.py",
+      "doc": "State 定义 - LangGraph 智能客服 Agent（唯一的 State 定义）",
+      "imports": [],
+      "functions": [],
+      "classes": [
+        {
+          "name": "CustomerServiceState",
+          "line": 29,
+          "doc": "整个图的数据总线 — 所有节点读写的字段并集（state.py ∪ 旧 graph.py）。"
+        }
+      ],
+      "routes": [],
+      "line_count": 99
+    },
+    "agent.summary": {
+      "name": "agent.summary",
+      "path": "agent/summary.py",
+      "doc": "Dialogue Summary Module",
+      "imports": [
+        "agent.llm_client"
+      ],
+      "functions": [
+        {
+          "name": "_call_llm_json",
+          "line": 45,
+          "async": false,
+          "doc": "Call LLM through shared client."
+        },
+        {
+          "name": "generate_summary",
+          "line": 53,
+          "async": false,
+          "doc": "Generate a service ticket summary from conversation messages."
+        },
+        {
+          "name": "format_ticket",
+          "line": 108,
+          "async": false,
+          "doc": "Format ticket as readable text."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 119
+    },
+    "agent.task_queue": {
+      "name": "agent.task_queue",
+      "path": "agent/task_queue.py",
+      "doc": "Redis Streams task queue for slow/derived agent work.",
+      "imports": [
+        "agent.metrics"
+      ],
+      "functions": [
+        {
+          "name": "task_queue_enabled",
+          "line": 29,
+          "async": false,
+          "doc": "Explicit rollout switch: enable via TASK_QUEUE_ENABLED=1."
+        },
+        {
+          "name": "redis_url",
+          "line": 39,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "stream_name",
+          "line": 45,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "dead_stream_name",
+          "line": 49,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "group_name",
+          "line": 53,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_status_key",
+          "line": 57,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_get_sync_client",
+          "line": 61,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "enqueue_task_sync",
+          "line": 71,
+          "async": false,
+          "doc": "Enqueue a job using a synchronous Redis client. Returns task_id or None."
+        },
+        {
+          "name": "enqueue_task",
+          "line": 108,
+          "async": true,
+          "doc": "Async enqueue used by FastAPI endpoints."
+        },
+        {
+          "name": "get_task_status_sync",
+          "line": 150,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_task_status",
+          "line": 159,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "set_task_status",
+          "line": 174,
+          "async": true,
+          "doc": ""
+        }
+      ],
+      "classes": [
+        {
+          "name": "StreamTaskConsumer",
+          "line": 201,
+          "doc": "Consumer-group reader with retry and dead-letter handling."
+        }
+      ],
+      "routes": [],
+      "line_count": 329
+    },
+    "agent.token_estimator": {
+      "name": "agent.token_estimator",
+      "path": "agent/token_estimator.py",
+      "doc": "Unified token estimator — the ONLY token estimation entry point for the project.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_retry_seconds",
+          "line": 66,
+          "async": false,
+          "doc": "Return a bounded retry cooldown without making config parsing fatal."
+        },
+        {
+          "name": "_get_encoder",
+          "line": 74,
+          "async": false,
+          "doc": "Lazily obtain ``tiktoken`` and periodically retry a failed acquisition."
+        },
+        {
+          "name": "_heuristic_estimate",
+          "line": 94,
+          "async": false,
+          "doc": "Stdlib heuristic: cjk*0.7 + ascii_words*1.3 + other*0.3, ceil'ed."
+        },
+        {
+          "name": "estimate_tokens",
+          "line": 112,
+          "async": false,
+          "doc": "Estimate token count of a text. Prefers tiktoken, degrades gracefully."
+        },
+        {
+          "name": "_content_of",
+          "line": 128,
+          "async": false,
+          "doc": "Extract textual content from a dict / LangChain message / raw string."
+        },
+        {
+          "name": "estimate_messages_tokens",
+          "line": 149,
+          "async": false,
+          "doc": "Estimate total tokens of a message list (content + per-message overhead)."
+        }
+      ],
+      "classes": [
+        {
+          "name": "TokenEstimator",
+          "line": 157,
+          "doc": "Compatibility shim for legacy references (context_monitor-style API)."
+        }
+      ],
+      "routes": [],
+      "line_count": 179
+    },
+    "agent.tokenizer": {
+      "name": "agent.tokenizer",
+      "path": "agent/tokenizer.py",
+      "doc": "项目统一中文分词与规范化工具。",
+      "imports": [],
+      "functions": [
+        {
+          "name": "normalize_text",
+          "line": 44,
+          "async": false,
+          "doc": "统一 Unicode、大小写和常见全角字符，避免 ``Wi Fi`` 等格式噪声。"
+        },
+        {
+          "name": "_fallback_tokens",
+          "line": 51,
+          "async": false,
+          "doc": "jieba 不可用时的确定性降级：英文/数字成词，中文按字保底。"
+        },
+        {
+          "name": "_dedupe",
+          "line": 71,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "tokenize",
+          "line": 82,
+          "async": false,
+          "doc": "返回统一 token 列表。"
+        },
+        {
+          "name": "tokenize_for_retrieval",
+          "line": 114,
+          "async": false,
+          "doc": "检索词法分词入口，与 ``tokenize`` 保持同一口径。"
+        },
+        {
+          "name": "tokenize_for_metrics",
+          "line": 119,
+          "async": false,
+          "doc": "评测 token 入口，显式命名以防指标模块再次引入私有正则。"
+        },
+        {
+          "name": "contains_tokens",
+          "line": 136,
+          "async": false,
+          "doc": "判断关键词 token 是否全部出现在文本中，并兼容空格/标点差异。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 153
+    },
+    "agent.tool_registry": {
+      "name": "agent.tool_registry",
+      "path": "agent/tool_registry.py",
+      "doc": "Tool permission registry used by agent integrations before invoking side effects.",
+      "imports": [],
+      "functions": [],
+      "classes": [
+        {
+          "name": "ToolRiskLevel",
+          "line": 12,
+          "doc": ""
+        },
+        {
+          "name": "ToolCallContext",
+          "line": 19,
+          "doc": ""
+        },
+        {
+          "name": "RegisteredTool",
+          "line": 26,
+          "doc": ""
+        },
+        {
+          "name": "ToolRegistry",
+          "line": 32,
+          "doc": ""
+        }
+      ],
+      "routes": [],
+      "line_count": 55
+    },
+    "agent.trace_replay": {
+      "name": "agent.trace_replay",
+      "path": "agent/trace_replay.py",
+      "doc": "agent/trace_replay.py — Trace 回放能力 (\"没有回放就没有优化\")。",
+      "imports": [
+        "agent.observability"
+      ],
+      "functions": [
+        {
+          "name": "_service",
+          "line": 34,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_parse",
+          "line": 38,
+          "async": false,
+          "doc": "把 DB 行的 trace_json 解析成完整 trace dict。"
+        },
+        {
+          "name": "load_trace",
+          "line": 68,
+          "async": false,
+          "doc": "读回完整 trace (含全部结构化分区)。找不到返回 None。"
+        },
+        {
+          "name": "build_timeline",
+          "line": 75,
+          "async": false,
+          "doc": "从 trace 结构组装有序 span 列表: name / kind / duration_ms / input / output。"
+        },
+        {
+          "name": "format_timeline",
+          "line": 132,
+          "async": false,
+          "doc": "把时间线渲染成可读文本 (供 CLI / inspect 打印)。"
+        },
+        {
+          "name": "_short",
+          "line": 172,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "rerun_retrieval",
+          "line": 182,
+          "async": false,
+          "doc": "用 trace 记录的 query 重新走一遍检索, 返回 recorded vs current 对比。"
+        },
+        {
+          "name": "diff_traces",
+          "line": 227,
+          "async": false,
+          "doc": "对比两个 trace 的关键字段, 返回差异 dict。"
+        },
+        {
+          "name": "replay",
+          "line": 275,
+          "async": false,
+          "doc": "回放一次请求。"
+        },
+        {
+          "name": "list_traces",
+          "line": 316,
+          "async": false,
+          "doc": "按过滤条件列出 trace 摘要 (供\"捞出所有差评/失败请求回放分析\")。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 375
+    },
+    "agent.tracing": {
+      "name": "agent.tracing",
+      "path": "agent/tracing.py",
+      "doc": "轻量、守卫式的 OpenTelemetry 辅助层。",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_get_tracer",
+          "line": 21,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_tracer",
+          "line": 36,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "capture_otel_context",
+          "line": 40,
+          "async": false,
+          "doc": "在当前（请求）线程捕获 OTel context，供工作线程恢复父子关系。"
+        },
+        {
+          "name": "conversation_turn",
+          "line": 51,
+          "async": false,
+          "doc": "一轮对话的根 span（conversation_turn）。"
+        },
+        {
+          "name": "trace_span",
+          "line": 76,
+          "async": false,
+          "doc": "通用子 span 上下文管理器；otel 不可用时 no-op。"
+        },
+        {
+          "name": "wrap_node",
+          "line": 97,
+          "async": false,
+          "doc": "把图节点函数包成一个 child span，span 名即节点名。"
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 141
+    },
+    "agent.user_memory": {
+      "name": "agent.user_memory",
+      "path": "agent/user_memory.py",
+      "doc": "agent/user_memory.py — 用户级长期向量记忆（user_id 硬隔离）",
+      "imports": [
+        "agent.pgvector_hybrid",
+        "agent.embedding_client"
+      ],
+      "functions": [
+        {
+          "name": "redact_pii",
+          "line": 83,
+          "async": false,
+          "doc": "写入前 PII 脱敏（手机号 / 邮箱 / 身份证 / 银行卡）。"
+        },
+        {
+          "name": "is_hypothetical",
+          "line": 93,
+          "async": false,
+          "doc": "判断是否为假设/不确定陈述（这类不写入长期记忆）。"
+        },
+        {
+          "name": "dedup_key",
+          "line": 104,
+          "async": false,
+          "doc": "Return a stable idempotency key for a source message scope."
+        },
+        {
+          "name": "extract_from_message",
+          "line": 119,
+          "async": false,
+          "doc": "从单条用户消息中快速抽取值得记住的信息并入库。"
+        },
+        {
+          "name": "cosine",
+          "line": 149,
+          "async": false,
+          "doc": "余弦相似度（纯 stdlib）。零向量或维度不匹配返回 0。"
+        },
+        {
+          "name": "decay",
+          "line": 161,
+          "async": false,
+          "doc": "时间衰减因子 e^(-λ·Δt)，Δt 为条目年龄秒数。"
+        },
+        {
+          "name": "score_memory",
+          "line": 168,
+          "async": false,
+          "doc": "综合打分 = relevance × importance × decay(e^-λt)。"
+        },
+        {
+          "name": "_now_ts",
+          "line": 174,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_iso",
+          "line": 178,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_parse_ts",
+          "line": 183,
+          "async": false,
+          "doc": "ISO 字符串 / 数字 → epoch 秒。解析失败返回 0。"
+        },
+        {
+          "name": "rule_extract",
+          "line": 204,
+          "async": false,
+          "doc": "规则降级：从对话文本按行抽取候选记忆（LLM 不可用时）。"
+        },
+        {
+          "name": "_normalize_items",
+          "line": 228,
+          "async": false,
+          "doc": "把 llm_fn 的返回（list[dict] 或 JSON 串）归一化为标准条目列表。"
+        },
+        {
+          "name": "_iter_role_content",
+          "line": 961,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_format_dialogue",
+          "line": 974,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_memory_store",
+          "line": 987,
+          "async": false,
+          "doc": ""
+        }
+      ],
+      "classes": [
+        {
+          "name": "MemoryStore",
+          "line": 264,
+          "doc": "用户级长期记忆存储。"
+        }
+      ],
+      "routes": [],
+      "line_count": 1005
+    },
+    "agent.vector_rag": {
+      "name": "agent.vector_rag",
+      "path": "agent/vector_rag.py",
+      "doc": "Real Vector RAG — 真正的语义向量检索",
+      "imports": [
+        "agent.embedding_client"
+      ],
+      "functions": [
+        {
+          "name": "_get_api_key",
+          "line": 37,
+          "async": false,
+          "doc": "Get API key: EMBEDDING_API_KEY → OPENAI_API_KEY → OpenClaw config."
+        },
+        {
+          "name": "_get_base_url",
+          "line": 77,
+          "async": false,
+          "doc": "Get embedding base URL: EMBEDDING_BASE_URL → OPENAI_BASE_URL → OpenRouter."
+        },
+        {
+          "name": "_get_model",
+          "line": 84,
+          "async": false,
+          "doc": "Get embedding model: EMBEDDING_MODEL → OpenRouter default."
+        },
+        {
+          "name": "_get_embedding",
+          "line": 90,
+          "async": false,
+          "doc": "Get embedding vector from OpenRouter API."
+        },
+        {
+          "name": "_cosine_similarity",
+          "line": 214,
+          "async": false,
+          "doc": "Compute cosine similarity between two vectors."
+        },
+        {
+          "name": "_load_knowledge_base",
+          "line": 229,
+          "async": false,
+          "doc": "Load and parse knowledge base markdown files."
+        },
+        {
+          "name": "_parse_markdown",
+          "line": 255,
+          "async": false,
+          "doc": "Parse markdown into sections."
+        },
+        {
+          "name": "build_index",
+          "line": 286,
+          "async": false,
+          "doc": "Build vector index from knowledge base."
+        },
+        {
+          "name": "vector_retrieve",
+          "line": 364,
+          "async": false,
+          "doc": "Retrieve relevant sections using semantic similarity."
+        },
+        {
+          "name": "rebuild_index",
+          "line": 391,
+          "async": false,
+          "doc": "Force rebuild the vector index."
+        }
+      ],
+      "classes": [
+        {
+          "name": "SimpleVectorStore",
+          "line": 153,
+          "doc": "Simple in-memory vector store with cosine similarity search."
+        }
+      ],
+      "routes": [],
+      "line_count": 416
+    },
+    "agent.voice": {
+      "name": "agent.voice",
+      "path": "agent/voice.py",
+      "doc": "Voice Pipeline — ASR + VAD + TTS for multimodal customer service.",
+      "imports": [],
+      "functions": [
+        {
+          "name": "_siliconflow_api_key",
+          "line": 213,
+          "async": false,
+          "doc": "Resolve the SiliconFlow key without logging or exposing it."
+        },
+        {
+          "name": "_siliconflow_base_url",
+          "line": 222,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_siliconflow_timeout",
+          "line": 231,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_resolve_siliconflow_voice",
+          "line": 238,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_asr_engine",
+          "line": 612,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_vad_engine",
+          "line": 622,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_tts_engine",
+          "line": 626,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "get_voice_manager",
+          "line": 801,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_normalize_voice_message_type",
+          "line": 808,
+          "async": false,
+          "doc": "Normalize the bounded voice WebSocket protocol without inspecting payload data."
+        },
+        {
+          "name": "_clean_voice_config",
+          "line": 818,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "handle_voice_websocket",
+          "line": 839,
+          "async": true,
+          "doc": "Authenticated WebSocket voice protocol with bounded untrusted input."
+        },
+        {
+          "name": "is_disconnected",
+          "line": 938,
+          "async": true,
+          "doc": ""
+        }
+      ],
+      "classes": [
+        {
+          "name": "VoiceSession",
+          "line": 85,
+          "doc": ""
+        },
+        {
+          "name": "ASRResult",
+          "line": 100,
+          "doc": ""
+        },
+        {
+          "name": "TTSResult",
+          "line": 108,
+          "doc": ""
+        },
+        {
+          "name": "ASREngine",
+          "line": 120,
+          "doc": "Base ASR engine interface."
+        },
+        {
+          "name": "FunASREngine",
+          "line": 134,
+          "doc": "FunASR streaming ASR with hotword support."
+        },
+        {
+          "name": "SiliconFlowASREngine",
+          "line": 253,
+          "doc": "SiliconFlow hosted ASR (SenseVoiceSmall) via OpenAI-compatible HTTP API."
+        },
+        {
+          "name": "MockASREngine",
+          "line": 317,
+          "doc": "Mock ASR for testing without GPU."
+        },
+        {
+          "name": "VADEngine",
+          "line": 335,
+          "doc": "Voice Activity Detection interface."
+        },
+        {
+          "name": "TTSEngine",
+          "line": 401,
+          "doc": "Base TTS engine interface."
+        },
+        {
+          "name": "CosyVoiceEngine",
+          "line": 421,
+          "doc": "CosyVoice streaming TTS."
+        },
+        {
+          "name": "EdgeTTSEngine",
+          "line": 486,
+          "doc": "Microsoft Edge TTS (cloud, no GPU needed)."
+        },
+        {
+          "name": "SiliconFlowTTSEngine",
+          "line": 517,
+          "doc": "SiliconFlow hosted CosyVoice2 TTS via OpenAI-compatible HTTP API."
+        },
+        {
+          "name": "MockTTSEngine",
+          "line": 589,
+          "doc": "Mock TTS for testing."
+        },
+        {
+          "name": "VoiceSessionManager",
+          "line": 642,
+          "doc": "Own voice sessions and one cancellable producer task per session."
+        }
+      ],
+      "routes": [],
+      "line_count": 939
+    },
+    "agent.worker": {
+      "name": "agent.worker",
+      "path": "agent/worker.py",
+      "doc": "Independent Agent Worker consuming Redis Streams tasks.",
+      "imports": [
+        "agent.user_memory",
+        "agent.summary",
+        "agent.memory",
+        "agent.runner",
+        "agent.task_queue"
+      ],
+      "functions": [
+        {
+          "name": "_serialize_content",
+          "line": 38,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_deserialize_messages",
+          "line": 52,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_handle_memory_extract",
+          "line": 65,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_run_ticket_summary",
+          "line": 80,
+          "async": false,
+          "doc": ""
+        },
+        {
+          "name": "_handle_ticket_summary",
+          "line": 99,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "_handle_agent_task",
+          "line": 103,
+          "async": true,
+          "doc": "Run a full agent turn in the dedicated worker process."
+        },
+        {
+          "name": "handle_job",
+          "line": 133,
+          "async": true,
+          "doc": ""
+        },
+        {
+          "name": "run_worker",
+          "line": 141,
+          "async": true,
+          "doc": "Consume tasks until SIGINT/SIGTERM. Returns number of processed entries."
+        }
+      ],
+      "classes": [],
+      "routes": [],
+      "line_count": 177
+    }
+  },
+  "layers": {
+    "入口/API": [
+      "app_fastapi"
+    ],
+    "执行编排": [
+      "agent.context_assembler",
+      "agent.context_compaction",
+      "agent.graph",
+      "agent.multi_agent",
+      "agent.runner",
+      "agent.state",
+      "agent.summary"
+    ],
+    "Agent 节点": [
+      "agent.nodes"
+    ],
+    "检索/RAG": [
+      "agent.agentic_rag",
+      "agent.bm25",
+      "agent.embedding_client",
+      "agent.hybrid_rag",
+      "agent.knowledge_graph",
+      "agent.knowledge_sections",
+      "agent.pgvector_hybrid",
+      "agent.pgvector_store",
+      "agent.query_rewrite",
+      "agent.rag",
+      "agent.rag_backend",
+      "agent.rag_legacy",
+      "agent.remote_reranker",
+      "agent.vector_rag"
+    ],
+    "模型网关": [
+      "agent.circuit_breaker",
+      "agent.llm_client",
+      "agent.llm_gateway",
+      "agent.mock_llm",
+      "agent.resilience"
+    ],
+    "记忆/业务": [
+      "agent.feedback_store",
+      "agent.memory",
+      "agent.recommendations",
+      "agent.recommendations_llm",
+      "agent.sentiment",
+      "agent.user_memory"
+    ],
+    "基础设施": [
+      "agent.auth",
+      "agent.background_queue",
+      "agent.http_helpers",
+      "agent.rate_limiter",
+      "agent.redis_cache",
+      "agent.refresh_tokens",
+      "agent.runtime_db",
+      "agent.task_queue",
+      "agent.worker"
+    ],
+    "观测性": [
+      "agent.eval",
+      "agent.eval_enhanced",
+      "agent.logging_config",
+      "agent.logging_setup",
+      "agent.metrics",
+      "agent.observability",
+      "agent.otel_setup",
+      "agent.shadow_eval",
+      "agent.trace_replay",
+      "agent.tracing"
+    ],
+    "工具/领域": [
+      "agent.domain.command_policy",
+      "agent.domain.intent_parser",
+      "agent.prompt_registry",
+      "agent.token_estimator",
+      "agent.tokenizer",
+      "agent.tool_registry",
+      "agent.voice"
+    ],
+    "其他": [
+      "agent._html_strings",
+      "agent.context_monitor",
+      "agent.domain.domain_schema",
+      "agent.json_parsing",
+      "agent.response_sanitizer",
+      "agent.security.pii_redactor",
+      "agent.security.prompt_guard",
+      "agent.self_improve"
+    ]
+  },
+  "module_graph_stats": {
+    "mode": "core_overview",
+    "included_modules": [
+      "app_fastapi",
+      "agent.runner",
+      "agent.graph",
+      "agent.nodes",
+      "agent.agentic_rag",
+      "agent.rag_backend",
+      "agent.pgvector_hybrid",
+      "agent.llm_gateway",
+      "agent.memory",
+      "agent.observability",
+      "agent.rate_limiter"
+    ],
+    "edges": [
+      {
+        "from": "agent.agentic_rag",
+        "to": "agent.rag_backend"
+      },
+      {
+        "from": "agent.graph",
+        "to": "agent.nodes"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.agentic_rag"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.llm_gateway"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.memory"
+      },
+      {
+        "from": "agent.rag_backend",
+        "to": "agent.pgvector_hybrid"
+      },
+      {
+        "from": "agent.runner",
+        "to": "agent.graph"
+      },
+      {
+        "from": "agent.runner",
+        "to": "agent.llm_gateway"
+      },
+      {
+        "from": "agent.runner",
+        "to": "agent.nodes"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.llm_gateway"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.memory"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.observability"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.rate_limiter"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.runner"
+      }
+    ]
+  },
+  "module_graph_full_stats": {
+    "mode": "core_modules_full",
+    "included_modules": [
+      "app_fastapi",
+      "agent.runner",
+      "agent.graph",
+      "agent.state",
+      "agent.nodes",
+      "agent.context_assembler",
+      "agent.context_compaction",
+      "agent.agentic_rag",
+      "agent.rag_backend",
+      "agent.pgvector_hybrid",
+      "agent.knowledge_graph",
+      "agent.llm_gateway",
+      "agent.llm_client",
+      "agent.memory",
+      "agent.user_memory",
+      "agent.observability",
+      "agent.metrics",
+      "agent.rate_limiter",
+      "agent.task_queue",
+      "agent.worker",
+      "agent.runtime_db",
+      "agent.tracing",
+      "agent.tool_registry",
+      "agent.domain.intent_parser",
+      "agent.domain.command_policy",
+      "agent.recommendations",
+      "agent.recommendations_llm",
+      "agent.sentiment",
+      "agent.summary",
+      "agent.redis_cache",
+      "agent.background_queue",
+      "agent.auth"
+    ],
+    "edges": [
+      {
+        "from": "agent.agentic_rag",
+        "to": "agent.knowledge_graph"
+      },
+      {
+        "from": "agent.agentic_rag",
+        "to": "agent.llm_client"
+      },
+      {
+        "from": "agent.agentic_rag",
+        "to": "agent.rag_backend"
+      },
+      {
+        "from": "agent.context_compaction",
+        "to": "agent.llm_client"
+      },
+      {
+        "from": "agent.context_compaction",
+        "to": "agent.llm_gateway"
+      },
+      {
+        "from": "agent.graph",
+        "to": "agent.nodes"
+      },
+      {
+        "from": "agent.graph",
+        "to": "agent.state"
+      },
+      {
+        "from": "agent.graph",
+        "to": "agent.tracing"
+      },
+      {
+        "from": "agent.knowledge_graph",
+        "to": "agent.runtime_db"
+      },
+      {
+        "from": "agent.llm_client",
+        "to": "agent.llm_gateway"
+      },
+      {
+        "from": "agent.llm_gateway",
+        "to": "agent.metrics"
+      },
+      {
+        "from": "agent.memory",
+        "to": "agent.auth"
+      },
+      {
+        "from": "agent.memory",
+        "to": "agent.runtime_db"
+      },
+      {
+        "from": "agent.metrics",
+        "to": "agent.runtime_db"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.agentic_rag"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.context_assembler"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.context_compaction"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.domain.command_policy"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.domain.intent_parser"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.llm_gateway"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.memory"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.metrics"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.recommendations"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.sentiment"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.summary"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.task_queue"
+      },
+      {
+        "from": "agent.nodes",
+        "to": "agent.user_memory"
+      },
+      {
+        "from": "agent.observability",
+        "to": "agent.metrics"
+      },
+      {
+        "from": "agent.observability",
+        "to": "agent.runtime_db"
+      },
+      {
+        "from": "agent.rag_backend",
+        "to": "agent.pgvector_hybrid"
+      },
+      {
+        "from": "agent.recommendations_llm",
+        "to": "agent.llm_gateway"
+      },
+      {
+        "from": "agent.runner",
+        "to": "agent.graph"
+      },
+      {
+        "from": "agent.runner",
+        "to": "agent.llm_gateway"
+      },
+      {
+        "from": "agent.runner",
+        "to": "agent.metrics"
+      },
+      {
+        "from": "agent.runner",
+        "to": "agent.nodes"
+      },
+      {
+        "from": "agent.runner",
+        "to": "agent.tracing"
+      },
+      {
+        "from": "agent.sentiment",
+        "to": "agent.llm_client"
+      },
+      {
+        "from": "agent.summary",
+        "to": "agent.llm_client"
+      },
+      {
+        "from": "agent.task_queue",
+        "to": "agent.metrics"
+      },
+      {
+        "from": "agent.user_memory",
+        "to": "agent.pgvector_hybrid"
+      },
+      {
+        "from": "agent.worker",
+        "to": "agent.memory"
+      },
+      {
+        "from": "agent.worker",
+        "to": "agent.runner"
+      },
+      {
+        "from": "agent.worker",
+        "to": "agent.summary"
+      },
+      {
+        "from": "agent.worker",
+        "to": "agent.task_queue"
+      },
+      {
+        "from": "agent.worker",
+        "to": "agent.user_memory"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.auth"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.background_queue"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.context_compaction"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.llm_gateway"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.memory"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.metrics"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.observability"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.rate_limiter"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.recommendations"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.recommendations_llm"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.runner"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.runtime_db"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.task_queue"
+      },
+      {
+        "from": "app_fastapi",
+        "to": "agent.user_memory"
+      }
+    ],
+    "fan_in_top": [
+      [
+        "agent.runtime_db",
+        9
+      ],
+      [
+        "agent.rag",
+        7
+      ],
+      [
+        "agent.llm_gateway",
+        6
+      ],
+      [
+        "agent.llm_client",
+        6
+      ],
+      [
+        "agent.token_estimator",
+        6
+      ],
+      [
+        "agent.metrics",
+        6
+      ],
+      [
+        "agent.embedding_client",
+        4
+      ],
+      [
+        "agent.json_parsing",
+        4
+      ],
+      [
+        "agent.vector_rag",
+        4
+      ],
+      [
+        "agent.mock_llm",
+        3
+      ],
+      [
+        "agent.pgvector_hybrid",
+        3
+      ],
+      [
+        "agent.auth",
+        3
+      ]
+    ],
+    "fan_out_top": [
+      [
+        "app_fastapi",
+        24
+      ],
+      [
+        "agent.nodes",
+        19
+      ],
+      [
+        "agent.agentic_rag",
+        6
+      ],
+      [
+        "agent.runner",
+        6
+      ],
+      [
+        "agent.pgvector_hybrid",
+        5
+      ],
+      [
+        "agent.rag_backend",
+        5
+      ],
+      [
+        "agent.worker",
+        5
+      ],
+      [
+        "agent.eval_enhanced",
+        4
+      ],
+      [
+        "agent.hybrid_rag",
+        4
+      ],
+      [
+        "agent.llm_gateway",
+        4
+      ],
+      [
+        "agent.context_compaction",
+        3
+      ],
+      [
+        "agent.graph",
+        3
+      ]
+    ],
+    "cycles": [
+      [
+        "agent.hybrid_rag",
+        "agent.pgvector_hybrid"
+      ]
+    ],
+    "all_module_count": 68,
+    "parse_errors": []
+  },
+  "layer_graph_stats": {
+    "mode": "layers_overview",
+    "nodes": [
+      "入口/API",
+      "执行编排",
+      "Agent 节点",
+      "检索/RAG",
+      "模型网关",
+      "记忆/业务",
+      "基础设施",
+      "观测性"
+    ],
+    "edges": [
+      {
+        "from": "入口/API",
+        "to": "执行编排",
+        "count": 2
+      },
+      {
+        "from": "入口/API",
+        "to": "基础设施",
+        "count": 7
+      },
+      {
+        "from": "入口/API",
+        "to": "观测性",
+        "count": 4
+      },
+      {
+        "from": "执行编排",
+        "to": "Agent 节点",
+        "count": 2
+      },
+      {
+        "from": "执行编排",
+        "to": "观测性",
+        "count": 3
+      },
+      {
+        "from": "Agent 节点",
+        "to": "检索/RAG",
+        "count": 2
+      },
+      {
+        "from": "Agent 节点",
+        "to": "模型网关",
+        "count": 1
+      },
+      {
+        "from": "Agent 节点",
+        "to": "记忆/业务",
+        "count": 4
+      },
+      {
+        "from": "Agent 节点",
+        "to": "基础设施",
+        "count": 1
+      },
+      {
+        "from": "检索/RAG",
+        "to": "模型网关",
+        "count": 2
+      },
+      {
+        "from": "记忆/业务",
+        "to": "检索/RAG",
+        "count": 2
+      },
+      {
+        "from": "记忆/业务",
+        "to": "模型网关",
+        "count": 2
+      },
+      {
+        "from": "观测性",
+        "to": "基础设施",
+        "count": 3
+      }
+    ],
+    "full_edge_count": 42,
+    "omitted_edge_count": 29
+  },
+  "layer_graph_full_stats": {
+    "mode": "layers_full",
+    "nodes": [
+      "入口/API",
+      "执行编排",
+      "Agent 节点",
+      "检索/RAG",
+      "模型网关",
+      "记忆/业务",
+      "基础设施",
+      "观测性",
+      "工具/领域",
+      "其他"
+    ],
+    "edges": [
+      {
+        "from": "Agent 节点",
+        "to": "其他",
+        "count": 3
+      },
+      {
+        "from": "Agent 节点",
+        "to": "基础设施",
+        "count": 1
+      },
+      {
+        "from": "Agent 节点",
+        "to": "工具/领域",
+        "count": 3
+      },
+      {
+        "from": "Agent 节点",
+        "to": "执行编排",
+        "count": 4
+      },
+      {
+        "from": "Agent 节点",
+        "to": "检索/RAG",
+        "count": 2
+      },
+      {
+        "from": "Agent 节点",
+        "to": "模型网关",
+        "count": 1
+      },
+      {
+        "from": "Agent 节点",
+        "to": "观测性",
+        "count": 1
+      },
+      {
+        "from": "Agent 节点",
+        "to": "记忆/业务",
+        "count": 4
+      },
+      {
+        "from": "入口/API",
+        "to": "其他",
+        "count": 2
+      },
+      {
+        "from": "入口/API",
+        "to": "基础设施",
+        "count": 7
+      },
+      {
+        "from": "入口/API",
+        "to": "工具/领域",
+        "count": 2
+      },
+      {
+        "from": "入口/API",
+        "to": "执行编排",
+        "count": 2
+      },
+      {
+        "from": "入口/API",
+        "to": "检索/RAG",
+        "count": 1
+      },
+      {
+        "from": "入口/API",
+        "to": "模型网关",
+        "count": 1
+      },
+      {
+        "from": "入口/API",
+        "to": "观测性",
+        "count": 4
+      },
+      {
+        "from": "入口/API",
+        "to": "记忆/业务",
+        "count": 5
+      },
+      {
+        "from": "其他",
+        "to": "工具/领域",
+        "count": 1
+      },
+      {
+        "from": "其他",
+        "to": "检索/RAG",
+        "count": 1
+      },
+      {
+        "from": "基础设施",
+        "to": "其他",
+        "count": 1
+      },
+      {
+        "from": "基础设施",
+        "to": "执行编排",
+        "count": 2
+      },
+      {
+        "from": "基础设施",
+        "to": "观测性",
+        "count": 1
+      },
+      {
+        "from": "基础设施",
+        "to": "记忆/业务",
+        "count": 2
+      },
+      {
+        "from": "工具/领域",
+        "to": "其他",
+        "count": 2
+      },
+      {
+        "from": "工具/领域",
+        "to": "基础设施",
+        "count": 1
+      },
+      {
+        "from": "执行编排",
+        "to": "Agent 节点",
+        "count": 2
+      },
+      {
+        "from": "执行编排",
+        "to": "工具/领域",
+        "count": 5
+      },
+      {
+        "from": "执行编排",
+        "to": "模型网关",
+        "count": 4
+      },
+      {
+        "from": "执行编排",
+        "to": "观测性",
+        "count": 3
+      },
+      {
+        "from": "检索/RAG",
+        "to": "其他",
+        "count": 2
+      },
+      {
+        "from": "检索/RAG",
+        "to": "基础设施",
+        "count": 1
+      },
+      {
+        "from": "检索/RAG",
+        "to": "模型网关",
+        "count": 2
+      },
+      {
+        "from": "模型网关",
+        "to": "工具/领域",
+        "count": 1
+      },
+      {
+        "from": "模型网关",
+        "to": "观测性",
+        "count": 1
+      },
+      {
+        "from": "观测性",
+        "to": "其他",
+        "count": 2
+      },
+      {
+        "from": "观测性",
+        "to": "基础设施",
+        "count": 3
+      },
+      {
+        "from": "观测性",
+        "to": "工具/领域",
+        "count": 1
+      },
+      {
+        "from": "观测性",
+        "to": "检索/RAG",
+        "count": 2
+      },
+      {
+        "from": "观测性",
+        "to": "模型网关",
+        "count": 2
+      },
+      {
+        "from": "记忆/业务",
+        "to": "其他",
+        "count": 1
+      },
+      {
+        "from": "记忆/业务",
+        "to": "基础设施",
+        "count": 3
+      },
+      {
+        "from": "记忆/业务",
+        "to": "检索/RAG",
+        "count": 2
+      },
+      {
+        "from": "记忆/业务",
+        "to": "模型网关",
+        "count": 2
+      }
+    ]
+  },
+  "routes": [
+    {
+      "method": "MIDDLEWARE",
+      "path": "http",
+      "handler": "observe_request",
+      "line": 682,
+      "async": true
+    },
+    {
+      "method": "MIDDLEWARE",
+      "path": "http",
+      "handler": "authenticate_request",
+      "line": 723,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/recommendations",
+      "handler": "recommendations",
+      "line": 894,
+      "async": true
+    },
+    {
+      "method": "WEBSOCKET",
+      "path": "/api/voice/ws/{session_id}",
+      "handler": "voice_websocket",
+      "line": 999,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/",
+      "handler": "index",
+      "line": 1034,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/index.html",
+      "handler": "index",
+      "line": 1034,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/analytics",
+      "handler": "analytics_page",
+      "line": 1048,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/assets/{file_path:path}",
+      "handler": "vue_assets",
+      "line": 1056,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/{file_path:path}",
+      "handler": "static_file",
+      "line": 1066,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "handler": "healthz",
+      "line": 1079,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/readyz",
+      "handler": "ready",
+      "line": 1168,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/ready",
+      "handler": "ready",
+      "line": 1168,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "handler": "health",
+      "line": 1214,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/metrics",
+      "handler": "metrics_endpoint",
+      "line": 1303,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/chat",
+      "handler": "chat",
+      "line": 1404,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/tasks",
+      "handler": "create_task",
+      "line": 1567,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/tasks/{task_id}",
+      "handler": "read_task",
+      "line": 1600,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/rating",
+      "handler": "rating",
+      "line": 1629,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/reaction",
+      "handler": "reaction",
+      "line": 1647,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/feedback",
+      "handler": "feedback",
+      "line": 1665,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions",
+      "handler": "sessions",
+      "line": 1687,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/session/{session_id}",
+      "handler": "session_detail",
+      "line": 1712,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/analytics",
+      "handler": "analytics",
+      "line": 1728,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/memory",
+      "handler": "memory_list",
+      "line": 1741,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/memory/backfill",
+      "handler": "memory_backfill",
+      "line": 1784,
+      "async": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/memory/{memory_id}",
+      "handler": "memory_delete",
+      "line": 1799,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/export/{session_id}",
+      "handler": "export_session",
+      "line": 1816,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/session",
+      "handler": "auth_session",
+      "line": 1828,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/token",
+      "handler": "token_exchange",
+      "line": 1836,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/register",
+      "handler": "auth_register",
+      "line": 1860,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "handler": "auth_login",
+      "line": 1909,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/refresh",
+      "handler": "auth_refresh",
+      "line": 1970,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/logout",
+      "handler": "auth_logout",
+      "line": 2012,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "handler": "auth_me",
+      "line": 2026,
+      "async": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/prompts",
+      "handler": "admin_prompts_list",
+      "line": 2054,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/prompts/approve",
+      "handler": "admin_prompts_approve",
+      "line": 2062,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/prompts/promote",
+      "handler": "admin_prompts_promote",
+      "line": 2071,
+      "async": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/prompts/rollback",
+      "handler": "admin_prompts_rollback",
+      "line": 2079,
+      "async": true
+    }
+  ],
+  "async_nodes": [
+    {
+      "node": "identify_intent",
+      "function": "aidentify_intent",
+      "line": 1190,
+      "role": "意图分类、领域意图/槽位抽取、命令计划、情感识别",
+      "chain": "`_acall_llm_json` → `LLMGateway.chat(scene=intent_classification)`；`parse_intent` / `build_command_plan` / `build_multi_agent_plan`；`sentiment_analyze` 走 `asyncio.to_thread`",
+      "reads": "无业务库读取；情感结果走进程内 `_sentiment_cache`",
+      "writes": "无业务库写入；返回值写回 LangGraph state/checkpoint",
+      "direct_calls": [
+        "reversed",
+        "parse_intent",
+        "build_command_plan",
+        "build_multi_agent_plan",
+        "_acall_llm_json",
+        "sentiment_analyze",
+        "record_node_duration"
+      ],
+      "transitive_refs": [
+        "agent.domain.intent_parser.parse_intent",
+        "agent.domain.domain_schema.IntentResult",
+        "agent.domain.command_policy.build_command_plan",
+        "agent.domain.domain_schema.CommandPlan",
+        "agent.domain.command_policy.missing_required_slots",
+        "agent.multi_agent.build_multi_agent_plan",
+        "agent.multi_agent._specialists_for",
+        "agent.multi_agent._primary_specialist",
+        "agent.multi_agent._is_complex_request",
+        "agent.multi_agent._disabled_plan",
+        "agent.multi_agent._audit_metadata",
+        "agent.multi_agent._step",
+        "agent.multi_agent._specialist_step",
+        "agent.nodes._acall_llm_json",
+        "agent.nodes._build_gateway_request",
+        "agent.llm_gateway.get_gateway_context",
+        "agent.llm_gateway.GatewayRequest",
+        "agent.json_parsing.parse_json_object",
+        "agent.json_parsing._decoded_values",
+        "agent.llm_gateway.get_llm_gateway",
+        "agent.llm_gateway.LLMGateway",
+        "agent.sentiment.analyze",
+        "agent.sentiment._keyword_sentiment",
+        "agent.sentiment._call_llm_json",
+        "agent.llm_client.get_llm_client",
+        "agent.metrics.record_node_duration"
+      ]
+    },
+    {
+      "node": "generate_reply",
+      "function": "agenerate_reply",
+      "line": 1242,
+      "role": "构建上下文、执行 Agentic RAG、流式生成回复、落库对话",
+      "chain": "`build_reply_context`（to_thread）→ `get_compactor` / `agentic_rag` / `ContextAssembler`；`_acall_llm` → `LLMGateway.stream(scene=chat)`；`save_conversation`；`_schedule_long_term_memory_extraction`",
+      "reads": "PostgreSQL：会话历史/用户画像（`build_memory_context`）；RAG 存储（pgvector hybrid + 可选知识图谱）",
+      "writes": "PostgreSQL：`conversation_history`、`sessions`、`user_preferences`；异步长期记忆 `user_memory.MemoryStore`；LangGraph checkpoint",
+      "direct_calls": [
+        "strip_citation_markers",
+        "AIMessage",
+        "build_reply_context",
+        "_acall_llm",
+        "_schedule_long_term_memory_extraction",
+        "record_node_duration",
+        "_get_chat_ending_reply",
+        "save_conversation",
+        "dumps",
+        "__import__"
+      ],
+      "transitive_refs": [
+        "agent.response_sanitizer.strip_citation_markers",
+        "agent.response_sanitizer._clean_spacing",
+        "agent.nodes.build_reply_context",
+        "agent.nodes._emit_stream_progress",
+        "agent.nodes._emit_stream_event",
+        "agent.context_compaction.get_compactor",
+        "agent.context_compaction.ContextCompactor",
+        "agent.context_assembler.ContextAssembler",
+        "agent.context_assembler.ContextPiece",
+        "agent.context_assembler.ContextBundle",
+        "agent.context_assembler._default_prompt_registry",
+        "agent.context_assembler.TokenBudgetAllocator",
+        "agent.context_assembler._message_content",
+        "agent.context_assembler._message_role",
+        "agent.sentiment.get_tone_adjustment",
+        "agent.nodes.estimate_total_tokens",
+        "agent.token_estimator.estimate_tokens",
+        "agent.token_estimator.estimate_messages_tokens",
+        "agent.agentic_rag.agentic_rag",
+        "agent.agentic_rag._retrieve_queries",
+        "agent.llm_client.get_llm_client",
+        "agent.rag_backend.is_out_of_domain_query",
+        "agent.agentic_rag._has_requested_entity_evidence",
+        "agent.agentic_rag._format_results",
+        "agent.agentic_rag._evaluate",
+        "agent.agentic_rag._lowconf_rewrite_enabled",
+        "agent.agentic_rag._is_low_confidence",
+        "agent.agentic_rag._build_context_string",
+        "agent.agentic_rag._rewrite_query",
+        "agent.query_rewrite.rewrite_query_with_history",
+        "agent.agentic_rag._is_better_retrieval",
+        "agent.nodes._trim_messages_by_tokens",
+        "agent.memory.build_memory_context",
+        "agent.memory.get_user_context",
+        "agent.metrics.record_rag_query",
+        "agent.nodes._acall_llm",
+        "agent.llm_gateway.get_gateway_context",
+        "agent.nodes._build_gateway_request",
+        "agent.llm_gateway.GatewayRequest",
+        "agent.llm_gateway.get_llm_gateway",
+        "agent.llm_gateway.LLMGateway",
+        "agent.response_sanitizer.StreamingCitationFilter",
+        "agent.nodes._active_stream_queue",
+        "agent.nodes._schedule_long_term_memory_extraction",
+        "agent.task_queue.task_queue_enabled",
+        "agent.task_queue.enqueue_task_sync",
+        "agent.task_queue._get_sync_client",
+        "agent.task_queue._status_key",
+        "agent.task_queue.stream_name",
+        "agent.metrics.record_node_duration",
+        "agent.nodes._get_chat_ending_reply",
+        "agent.memory.save_conversation",
+        "agent.memory.normalize_intent",
+        "agent.memory.get_connection",
+        "agent.memory._update_product_interests"
+      ]
+    },
+    {
+      "node": "generate_suggestions",
+      "function": "agenerate_suggestions",
+      "line": 1331,
+      "role": "基于 RAG 来源、意图、情绪生成后续问题推荐",
+      "chain": "`recommendations.recommended_questions`（规则评分）",
+      "reads": "不读业务库；读取 state 中的 `rag_results` / `intent` / `emotion`",
+      "writes": "无业务库写入；`suggestions` 写回 state/checkpoint",
+      "direct_calls": [
+        "generate_suggestions"
+      ],
+      "transitive_refs": [
+        "agent.nodes.generate_suggestions",
+        "agent.recommendations.recommended_questions",
+        "agent.recommendations._score_rag_recommendations",
+        "agent.recommendations._score_intent_emotion_recommendations",
+        "agent.recommendations._fallback_recommendations"
+      ]
+    },
+    {
+      "node": "check_satisfaction",
+      "function": "acheck_satisfaction",
+      "line": 1335,
+      "role": "输出满意度询问话术，不额外调用模型",
+      "chain": "纯函数，无工具/LLM 调用",
+      "reads": "不读业务库",
+      "writes": "无业务库写入；返回 AIMessage 进入 state/checkpoint",
+      "direct_calls": [
+        "check_satisfaction"
+      ],
+      "transitive_refs": [
+        "agent.nodes.check_satisfaction"
+      ]
+    },
+    {
+      "node": "process_satisfaction",
+      "function": "aprocess_satisfaction",
+      "line": 1304,
+      "role": "规则优先判断满意度，歧义时才调用 LLM 判定",
+      "chain": "`_classify_satisfaction_rule`；未命中时 `_acall_llm_json(scene=satisfaction_classification)`",
+      "reads": "不读业务库",
+      "writes": "无业务库写入；`satisfaction` / `retry_count` 写回 state/checkpoint",
+      "direct_calls": [
+        "next",
+        "_classify_satisfaction_rule",
+        "record_node_duration",
+        "_acall_llm_json",
+        "reversed"
+      ],
+      "transitive_refs": [
+        "agent.nodes._classify_satisfaction_rule",
+        "agent.metrics.record_node_duration",
+        "agent.nodes._acall_llm_json",
+        "agent.nodes._build_gateway_request",
+        "agent.llm_gateway.get_gateway_context",
+        "agent.llm_gateway.GatewayRequest",
+        "agent.json_parsing.parse_json_object",
+        "agent.json_parsing._decoded_values",
+        "agent.llm_gateway.get_llm_gateway",
+        "agent.llm_gateway.LLMGateway"
+      ]
+    },
+    {
+      "node": "escalate_to_human",
+      "function": "aescalate_to_human",
+      "line": 1339,
+      "role": "调用 LangGraph `interrupt` 挂起并转人工",
+      "chain": "`langgraph.types.interrupt`",
+      "reads": "不读业务库",
+      "writes": "无直接业务写入；由 LangGraph checkpointer 持久化 interrupt 状态",
+      "direct_calls": [
+        "escalate_to_human"
+      ],
+      "transitive_refs": [
+        "agent.nodes.escalate_to_human"
+      ]
+    },
+    {
+      "node": "finalize",
+      "function": "afinalize",
+      "line": 1343,
+      "role": "生成结束语、按满意度标记会话、派生工单摘要",
+      "chain": "`mark_resolved`；`_schedule_ticket_summary` → Redis `task_queue`（`ticket_summary`）或本地线程池兜底 → `summary.generate_summary` + `memory.save_ticket`",
+      "reads": "state 中的 messages / suggestions / satisfaction / escalate",
+      "writes": "PostgreSQL：`conversation_history.resolved`（仅满意时 UPDATE）、`tickets`（异步工单）；Redis Stream 任务队列",
+      "direct_calls": [
+        "finalize"
+      ],
+      "transitive_refs": [
+        "agent.nodes.finalize",
+        "agent.nodes._schedule_ticket_summary",
+        "agent.task_queue.task_queue_enabled",
+        "agent.task_queue.enqueue_task_sync",
+        "agent.llm_gateway.get_gateway_context",
+        "agent.memory.mark_resolved",
+        "agent.memory.get_connection"
+      ]
+    }
+  ],
+  "parse_errors": []
+}

@@ -1,0 +1,21 @@
+flowchart TD
+  START(["START"]) --> identify_intent["identify_intent<br/>意图/槽位/情感"]
+  identify_intent --> generate_reply["generate_reply<br/>上下文 + RAG + LLM 流式"]
+  generate_reply --> generate_suggestions["generate_suggestions<br/>规则推荐"]
+  generate_suggestions -->|"ending = true"| check_satisfaction["check_satisfaction<br/>询问满意度"]
+  generate_suggestions -->|"retry_count > 0"| finalize["finalize<br/>结束语/工单/标记已解决"]
+  generate_suggestions -->|"否则"| END_NODE(["END"])
+  check_satisfaction --> process_satisfaction["process_satisfaction<br/>规则+LLM 判定满意度"]
+  process_satisfaction -->|"satisfied = true"| finalize
+  process_satisfaction -->|"不满意且 retry < MAX"| generate_reply
+  process_satisfaction -->|"retry >= 2 或强负面情绪"| escalate_to_human["escalate_to_human<br/>interrupt 挂起"]
+  process_satisfaction -->|"无法判定/重试耗尽"| finalize
+  escalate_to_human --> finalize
+  finalize --> END_NODE
+
+  classDef entry fill:#fde2e1,stroke:#b91c1c,color:#111827;
+  classDef core fill:#fff1d6,stroke:#b45309,color:#111827;
+  classDef branch fill:#ede9fe,stroke:#6d28d9,color:#111827;
+  class START,END_NODE entry;
+  class identify_intent,generate_reply,generate_suggestions core;
+  class check_satisfaction,process_satisfaction,escalate_to_human,finalize branch;

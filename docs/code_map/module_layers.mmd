@@ -1,0 +1,37 @@
+flowchart TB
+  API["1 入口 / API<br/>app_fastapi.py"]
+  ORCH["2 执行编排<br/>runner · graph"]
+  NODES["3 Agent 节点<br/>nodes.py"]
+  subgraph CAP["4 核心能力"]
+    direction LR
+    RAG["检索 / RAG<br/>agentic_rag · rag_backend · pgvector"]
+    LLM["模型网关<br/>llm_gateway"]
+    MEM["记忆 / 业务<br/>memory · user_memory"]
+  end
+  INFRA["5 基础设施<br/>rate_limiter · task_queue · runtime_db"]
+  OBS["6 观测性<br/>observability · metrics · tracing"]
+  API --> ORCH
+  API --> INFRA
+  API --> OBS
+  ORCH --> NODES
+  ORCH --> OBS
+  NODES --> RAG
+  NODES --> LLM
+  NODES --> MEM
+  NODES --> INFRA
+  RAG --> LLM
+  MEM --> RAG
+  MEM --> LLM
+  OBS --> INFRA
+  classDef apiLayer fill:#fde2e1,stroke:#6b7280,color:#111827;
+  classDef orchLayer fill:#fff1d6,stroke:#6b7280,color:#111827;
+  classDef nodeLayer fill:#fff9c4,stroke:#6b7280,color:#111827;
+  classDef capLayer fill:#dcfce7,stroke:#6b7280,color:#111827;
+  classDef infraLayer fill:#e0f2fe,stroke:#6b7280,color:#111827;
+  classDef obsLayer fill:#fce7f3,stroke:#6b7280,color:#111827;
+  class API apiLayer;
+  class ORCH orchLayer;
+  class NODES nodeLayer;
+  class RAG,LLM,MEM capLayer;
+  class INFRA infraLayer;
+  class OBS obsLayer;

@@ -1,0 +1,42 @@
+flowchart TB
+  subgraph core_layer_0["入口/API"]
+    m_app_fastapi["app_fastapi"]
+  end
+  subgraph core_layer_1["执行编排"]
+    m_agent_runner["agent.runner"]
+    m_agent_graph["agent.graph"]
+  end
+  subgraph core_layer_2["Agent 节点"]
+    m_agent_nodes["agent.nodes"]
+  end
+  subgraph core_layer_3["检索/RAG"]
+    m_agent_agentic_rag["agent.agentic_rag"]
+    m_agent_rag_backend["agent.rag_backend"]
+    m_agent_pgvector_hybrid["agent.pgvector_hybrid"]
+  end
+  subgraph core_layer_4["模型网关"]
+    m_agent_llm_gateway["agent.llm_gateway"]
+  end
+  subgraph core_layer_5["记忆/业务"]
+    m_agent_memory["agent.memory"]
+  end
+  subgraph core_layer_7["观测性"]
+    m_agent_observability["agent.observability"]
+  end
+  subgraph core_layer_6["基础设施"]
+    m_agent_rate_limiter["agent.rate_limiter"]
+  end
+  m_agent_agentic_rag --> m_agent_rag_backend
+  m_agent_graph --> m_agent_nodes
+  m_agent_nodes --> m_agent_agentic_rag
+  m_agent_nodes --> m_agent_llm_gateway
+  m_agent_nodes --> m_agent_memory
+  m_agent_rag_backend --> m_agent_pgvector_hybrid
+  m_agent_runner --> m_agent_graph
+  m_agent_runner --> m_agent_llm_gateway
+  m_agent_runner --> m_agent_nodes
+  m_app_fastapi --> m_agent_llm_gateway
+  m_app_fastapi --> m_agent_memory
+  m_app_fastapi --> m_agent_observability
+  m_app_fastapi --> m_agent_rate_limiter
+  m_app_fastapi --> m_agent_runner

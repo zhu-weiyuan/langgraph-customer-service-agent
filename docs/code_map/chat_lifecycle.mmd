@@ -1,0 +1,72 @@
+sequenceDiagram
+autonumber
+participant C as Client
+participant MW as HTTP Middleware
+participant API as FastAPI chat()
+participant RL as Redis RateLimiter
+participant TR as TraceSession
+participant R as agent.runner
+participant G as Async StateGraph
+participant N as Async Nodes
+participant RAG as Agentic RAG
+participant LLM as LLMGateway
+participant MEM as PostgreSQL / Redis
+participant TW as AsyncTraceWriter
+
+C->>MW: POST /api/chat
+MW->>MW: observe_request bind request_id + HTTP metrics
+MW->>MW: authenticate_request resolve user / tenant
+MW->>API: chat(request, ChatRequest)
+API->>API: _guard_chat empty / length / prompt scan
+API->>API: resolve session_id, memory_user_id, tenant_id
+API->>MEM: _owns_session via asyncio.to_thread
+API->>RL: await limiter.acquire five buckets via Lua
+alt Redis unavailable
+  RL->>RL: fail-closed local 50 percent limiter
+end
+API->>API: idempotency_key_from_headers (passed to Gateway; process-local)
+API->>TR: TraceSession add request_start
+API->>API: _enqueue_implicit_signal bounded queue
+alt payload.stream = false
+  API->>RL: async with limiter.concurrency
+  API->>R: _run_with_overflow_retry then runner.run
+  R->>G: graph.ainvoke(state, config=thread_id)
+else payload.stream = true
+  API-->>C: StreamingResponse _chat_sse
+  API->>RL: async with limiter.concurrency
+  API->>R: runner.run_stream
+  R-->>API: progress analyzing frame
+  API-->>C: data: progress analyzing
+  R->>G: graph.astream(stream_mode=[messages, updates])
+end
+
+G->>N: aidentify_intent
+N->>LLM: _acall_llm_json scene=intent_classification
+LLM->>LLM: idempotency check -> gateway rate limit -> _route -> cache -> budget
+LLM-->>N: JSON intent
+N->>MEM: sentiment_analyze via asyncio.to_thread
+N-->>G: intent, slots, emotion, command plan
+
+G->>N: agenerate_reply
+N->>RAG: build_reply_context via asyncio.to_thread
+RAG->>RAG: get_compactor.maybe_compact -> ContextAssembler
+RAG->>MEM: agentic_rag -> pgvector hybrid retrieve + rerank
+RAG->>MEM: optional PostgresKnowledgeGraph.expand
+RAG-->>N: context_messages + system_prompt + rag_info
+N->>LLM: _acall_llm -> gateway.stream scene=chat
+LLM-->>N: token / done events
+N-->>R: token / telemetry via stream queue adapter
+R-->>API: SSE frame progress / token
+API-->>C: data: frame
+N->>MEM: save_conversation INSERT history, UPSERT sessions
+N->>MEM: schedule long-term memory extraction via asyncio.to_thread
+N-->>G: AIMessage + bot_reply + rag_results
+
+G->>N: agenerate_suggestions rules
+G-->>R: final state updates
+R-->>API: done frame with parsed result
+API->>TW: finally await get_trace_writer().submit(trace) O(1) enqueue
+TW->>MEM: background batch write Redis Stream / JSONL
+API-->>C: SSE done event / JSON response
+Note over LLM: idempotency store is process-local OrderedDict.<br/>Exact response cache is Redis when LLM_CACHE_BACKEND=redis.
+Note over R,TW: /api/tasks is a separate Redis Streams + Agent Worker path.
