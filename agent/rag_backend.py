@@ -5,7 +5,7 @@ rag_backend — 运行时检索后端选择（env RAG_BACKEND=tfidf|hybrid|pgvec
 agentic_rag 通过本模块调用检索：
   * 未设置 / tfidf：完全保持现状（rag.retrieve，含其内部 vector 融合行为）。
   * hybrid：hybrid_rag.build_retriever_from_env()（进程内双路 + RRF + 重排）。
-  * pgvector：PgHybridStore.hybrid_search（单 SQL 双路 CTE + RRF），查询嵌入走
+  * pgvector：PgHybridStore.hybrid_search（向量 SQL + 应用层 BM25 + 加权 RRF），查询嵌入走
     EmbeddingClient；此模式下不会触发 vector_rag 的全量索引 eager build。
   * 优雅降级：hybrid/pgvector 运行期失败（PG 挂 / psycopg 缺失 / 网络错误）
     → log warning，本次请求回落 TF-IDF（use_vector=False，避免 401 刷屏）。
@@ -66,7 +66,7 @@ _RAG_SMALLTALK_PHRASES = (
 
 _RAG_BUSINESS_HINTS = (
     '订单', '退货', '退款', '换货', '换新', '发货', '物流',
-    '保修', '维修', '售后', '音箱', '网关', '智能灯', '会员',
+    '保修', '维修', '售后', '会员',
     '发票', '账号', '登录', '故障', '设备', 'wifi', '蓝牙',
     '错误', '支付', 'api', '产品', 'app', '价格', '安装',
     '电池', '屏幕', '处理器', '防水', '充电', '摄像头', '像素',
@@ -226,7 +226,7 @@ def _model_field_boost(query: str, item: Dict[str, Any]) -> float:
 _OOD_STRONG_TERMS = (
     "股票", "炒股", "投资建议", "基金", "理财", "比特币", "加密货币",
     "订机票", "机票", "订酒店", "酒店", "火车票", "高铁票", "旅游行程",
-    "汽车", "买房", "购房", "AGV", "agv", "智能音箱", "音箱",
+    "汽车", "买房", "购房",
     "招聘", "求职", "驾照", "法律", "劳动法", "合同", "编程", "Python", "python", "爬虫",
     "写代码", "写程序", "帮我写",
     "写投诉信", "投诉信",
@@ -598,7 +598,7 @@ def _get_hybrid_search_fn() -> Callable[[str, int], List[dict]]:
 
 
 def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
-    """pgvector 路：hybrid_search（DB 内 RRF）→ Cross-Encoder 重排 → parent 映射。
+    """pgvector 路：向量 SQL + BM25 关键词 → 加权 RRF → Cross-Encoder 重排 → parent 映射。
 
     查询嵌入由 PgHybridStore.from_env 注入的 EmbeddingClient 完成；
     不 import vector_rag，因此其 eager 索引构建不会触发。

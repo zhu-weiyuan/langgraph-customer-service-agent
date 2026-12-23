@@ -6,7 +6,8 @@ pgvector 混合检索 — Postgres 侧实现（psycopg / pgvector / jieba 全守
   * 建表 SQL：chunks 表含 parent_id / tenant_id / tags / created_at /
     index_version、vector 列、tsvector 生成列 + GIN 索引；
     zhparser 可用则用 zhparser 分词配置，否则 simple + 应用层预分词。
-  * 单条 SQL 内完成 向量 + tsquery 双路 CTE + RRF 融合。
+  * 单条 SQL 完成向量召回；关键词分支使用应用层 BM25（当前库没有 BM25 扩展），
+    两路在 Python 中按加权 RRF 融合。
   * upsert 文档 API（配合 hybrid_rag.chunk_document 的 parent-child 分块）。
   * 迁移文件见 migrations/001_hybrid_rag.sql（与本模块 SQL 保持一致）。
 
@@ -22,6 +23,8 @@ import re
 import time
 import logging
 from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from .bm25 import BM25Index
 
 # ── 三方守卫导入 ─────────────────────────────────────────────
 
@@ -110,6 +113,8 @@ CREATE INDEX IF NOT EXISTS idx_rag_chunks_vec    ON rag_chunks
     USING hnsw (embedding vector_cosine_ops);
 """
 
+# 以下 SQL 为旧版 ts_rank 双路 CTE 实现，保留用于迁移对照与历史测试；
+# 运行时 hybrid_search / versioned_hybrid_search 已改为「向量 SQL + Python BM25 + 加权 RRF」。
 # 单条 SQL：向量路 + 全文路 双 CTE + 加权 RRF 融合（k 可传参）
 # 关键词分支加最低分阈值 (kw_min_score)，避免低质量关键词结果稀释向量结果
 # 向量分支用更小的 k_vec 给予更高权重，关键词分支用较大的 k_kw 降低权重
@@ -165,6 +170,18 @@ SELECT chunk_id, parent_id, title, source, section, content, created_at,
        1 - (embedding <=> %(qvec)s::vector) AS score
 FROM rag_chunks
 WHERE embedding IS NOT NULL AND is_parent = FALSE
+  AND (%(tenant_id)s::text IS NULL OR tenant_id IS NULL OR tenant_id = %(tenant_id)s)
+  AND (%(tags)s::text[] IS NULL OR tags = '{}' OR tags && %(tags)s::text[])
+ORDER BY embedding <=> %(qvec)s::vector
+LIMIT %(top_k)s;
+"""
+
+VERSIONED_VECTOR_ONLY_SQL = """
+SELECT chunk_id, parent_id, title, source, section, content, created_at,
+       1 - (embedding <=> %(qvec)s::vector) AS score
+FROM rag_chunks_v2
+WHERE index_version = %(index_version)s
+  AND embedding IS NOT NULL AND is_parent = FALSE
   AND (%(tenant_id)s::text IS NULL OR tenant_id IS NULL OR tenant_id = %(tenant_id)s)
   AND (%(tags)s::text[] IS NULL OR tags = '{}' OR tags && %(tags)s::text[])
 ORDER BY embedding <=> %(qvec)s::vector
@@ -302,6 +319,64 @@ def _vec_literal(vec: Sequence[float]) -> str:
     return "[" + ",".join(f"{float(x):.7g}" for x in vec) + "]"
 
 
+# ── 纯函数：BM25 分词 + 加权 RRF 融合（无 DB 也可测）──────────
+
+RRF_K_VEC = 20
+RRF_K_KW = 60
+
+
+def _bm25_tokens(text: str) -> List[str]:
+    """与 build_tsquery 一致的分词/清洗，供 BM25 计算词频和文档长度。"""
+    out: List[str] = []
+    for raw in pretokenize(text).split():
+        token = re.sub(r"[^0-9a-zA-Z一-鿿]", "", raw)
+        if token and not _is_chinese_stopword(token):
+            out.append(token)
+    return out
+
+
+def _rrf_fuse_weighted(
+    vector_results: Sequence[Dict[str, Any]],
+    keyword_results: Sequence[Dict[str, Any]],
+    *,
+    top_k: int,
+    k_vec: int = RRF_K_VEC,
+    k_kw: int = RRF_K_KW,
+) -> List[Dict[str, Any]]:
+    """向量 + BM25 关键词的加权 RRF 融合。
+
+    RRF(d) = 1/(k_vec + rank_vec) + 1/(k_kw + rank_kw)
+    向量路 k_vec=20，关键词路 k_kw=60，因此向量路权重更高。
+    只在一路出现的文档只累加该路得分。
+    """
+    scores: Dict[str, float] = {}
+    payloads: Dict[str, Dict[str, Any]] = {}
+
+    def _key(item: Dict[str, Any]) -> str:
+        return str(item.get("id") or item.get("chunk_id") or
+                   (item.get("title", ""), item.get("source", "")))
+
+    for rank, item in enumerate(vector_results or [], start=1):
+        key = _key(item)
+        scores[key] = scores.get(key, 0.0) + 1.0 / (k_vec + rank)
+        payloads.setdefault(key, item)
+
+    for rank, item in enumerate(keyword_results or [], start=1):
+        key = _key(item)
+        scores[key] = scores.get(key, 0.0) + 1.0 / (k_kw + rank)
+        payloads.setdefault(key, item)
+
+    ranked = sorted(scores.keys(), key=lambda k: -scores[k])[:max(0, int(top_k))]
+    results: List[Dict[str, Any]] = []
+    for key in ranked:
+        item = dict(payloads[key])
+        rrf_score = round(scores[key], 6)
+        item["score"] = rrf_score
+        item["rrf_score"] = rrf_score
+        results.append(item)
+    return results
+
+
 # ── Store 实现 ───────────────────────────────────────────────
 
 class PgHybridStore:
@@ -340,6 +415,23 @@ class PgHybridStore:
                 1, int(float(os.getenv("PG_CONNECT_TIMEOUT", "5"))))
         except (TypeError, ValueError):
             self._connect_timeout = 5
+        # BM25 参数：k1 控制词频饱和、b 控制文档长度归一化；标题词重复权重
+        # 默认 2，与 tsv 中标题 A/正文 B 的加权意图一致。
+        def _env_float(name: str, default: float) -> float:
+            try:
+                return float(os.getenv(name, str(default)))
+            except (TypeError, ValueError):
+                return default
+
+        self._bm25_k1 = max(0.0, _env_float("RAG_BM25_K1", 1.5))
+        self._bm25_b = min(1.0, max(0.0, _env_float("RAG_BM25_B", 0.75)))
+        self._bm25_title_weight = max(
+            1, int(_env_float("RAG_BM25_TITLE_WEIGHT", 2)))
+        self._bm25_cache_ttl = max(
+            0.0, _env_float("RAG_BM25_CACHE_TTL", 60.0))
+        # key=(scope, tenant_id, tags_tuple) -> (built_at, BM25Index)
+        # v2 index_version 不可变，缓存可跨请求复用；legacy 表用 TTL 失效。
+        self._bm25_cache: Dict[Any, Any] = {}
 
     @classmethod
     def from_env(cls, embed_fn: Optional[Callable] = None,
@@ -461,6 +553,8 @@ class PgHybridStore:
                                    child["parent_id"], False, title, source,
                                    sec, tenant_id, tags, child["text"],
                                    embedding=emb, index_version=index_version)
+        if hasattr(self, "_bm25_cache"):
+            self._bm25_cache.clear()
         return {"parents": len(chunked["parents"]),
                 "children": len(chunked["children"])}
 
@@ -520,35 +614,120 @@ class PgHybridStore:
                 self._embedding_failure_logged = True
             return None
 
+    def _vector_search_qvec(self, qvec: Sequence[float], top_k: int,
+                            tenant_id: Optional[str] = None,
+                            tags: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        params = {"qvec": _vec_literal(qvec), "tenant_id": tenant_id,
+                  "tags": tags, "top_k": max(0, int(top_k))}
+        with self._connect().cursor() as cur:
+            cur.execute(VECTOR_ONLY_SQL, params)
+            rows = cur.fetchall()
+        return [self._row_to_result(r, score_idx=7) for r in rows]
+
+    def _load_bm25_index(self, *, version: Optional[str] = None,
+                         tenant_id: Optional[str] = None,
+                         tags: Optional[List[str]] = None) -> BM25Index:
+        """加载并按缓存构建 BM25 语料索引。
+
+        v2 的 index_version 是不可变版本，按 (version, tenant, tags) 缓存；
+        legacy rag_chunks 可能被写入，使用 RAG_BM25_CACHE_TTL 控制刷新。
+        """
+        tags_tuple = tuple(sorted(str(t) for t in (tags or [])))
+        cache_key = ("v2" if version else "legacy", version, tenant_id, tags_tuple)
+        cache = getattr(self, "_bm25_cache", None)
+        if cache is None:
+            cache = {}
+            self._bm25_cache = cache
+        now = time.time()
+        cached = cache.get(cache_key)
+        ttl = float(getattr(self, "_bm25_cache_ttl", 60.0))
+        if cached is not None:
+            built_at, cached_index = cached
+            if version is not None or (ttl > 0 and (now - built_at) < ttl):
+                return cached_index
+
+        if version:
+            sql = """SELECT chunk_id,parent_id,title,source,section,content,created_at
+                     FROM rag_chunks_v2
+                     WHERE index_version=%(index_version)s AND is_parent=FALSE
+                       AND (%(tenant_id)s::text IS NULL OR tenant_id IS NULL OR tenant_id=%(tenant_id)s)
+                       AND (%(tags)s::text[] IS NULL OR tags='{}' OR tags && %(tags)s::text[])"""
+            params: Dict[str, Any] = {
+                "index_version": version, "tenant_id": tenant_id,
+                "tags": list(tags) if tags else None,
+            }
+        else:
+            sql = """SELECT chunk_id,parent_id,title,source,section,content,created_at
+                     FROM rag_chunks
+                     WHERE is_parent=FALSE
+                       AND (%(tenant_id)s::text IS NULL OR tenant_id IS NULL OR tenant_id=%(tenant_id)s)
+                       AND (%(tags)s::text[] IS NULL OR tags='{}' OR tags && %(tags)s::text[])"""
+            params = {
+                "tenant_id": tenant_id,
+                "tags": list(tags) if tags else None,
+            }
+        with self._connect().cursor() as cur:
+            cur.execute(sql, params)
+            rows = cur.fetchall()
+
+        title_weight = max(1, int(getattr(self, "_bm25_title_weight", 2)))
+        documents = []
+        for row in rows:
+            title = row[2] or ""
+            content = row[5] or ""
+            tokens = (_bm25_tokens(title) * title_weight) + _bm25_tokens(content)
+            created = row[6]
+            payload = {
+                "id": row[0],
+                "parent_id": row[1],
+                "title": title,
+                "source": row[3] or "",
+                "section": row[4] or "",
+                "content": content,
+                "text": content,
+                "created_at": created.isoformat() if hasattr(created, "isoformat") else created,
+            }
+            documents.append((payload, tokens))
+
+        index = BM25Index(
+            documents,
+            k1=float(getattr(self, "_bm25_k1", 1.5)),
+            b=float(getattr(self, "_bm25_b", 0.75)),
+        )
+        cache[cache_key] = (now, index)
+        logger.info(
+            "[pgvector] BM25 index built: scope=%s chunks=%d k1=%.2f b=%.2f title_weight=%d",
+            version or "legacy", index.doc_count,
+            float(getattr(self, "_bm25_k1", 1.5)),
+            float(getattr(self, "_bm25_b", 0.75)), title_weight,
+        )
+        return index
+
     def hybrid_search(self, query: str, top_k: int = 50,
                       tenant_id: Optional[str] = None,
                       tags: Optional[List[str]] = None,
                       rrf_k: int = 60,
                       kw_min_score: float = 0.01) -> List[Dict[str, Any]]:
-        """单条 SQL 内向量 + tsquery 双路 CTE + RRF 融合。
-        
-        Args:
-            kw_min_score: 关键词分支最低分阈值。ts_rank 低于此值的关键词结果不参与融合，
-                         避免低质量关键词结果稀释高质量向量结果。默认 0.08。
+        """向量召回 + BM25 关键词召回 + 加权 RRF 融合。
+
+        向量路 RRF 常数 = rrf_k // 3（默认 20），关键词路 = rrf_k（默认 60），
+        因此向量路权重更高；两路先各自取 max(top_k, 50) 个候选，再融合取 top_k。
         """
         qvec = self._query_embedding(query)
         if not qvec:
             return self.keyword_search(query, top_k=top_k,
-                                       tenant_id=tenant_id, tags=tags)
-        params = {
-            "qvec": _vec_literal(qvec),
-            "tsquery": build_tsquery(query),
-            "tenant_id": tenant_id,
-            "tags": tags,
-            "limit_each": max(top_k, 50),
-            "rrf_k": rrf_k,
-            "top_k": top_k,
-            "kw_min_score": kw_min_score,
-        }
-        with self._connect().cursor() as cur:
-            cur.execute(HYBRID_SEARCH_SQL, params)
-            rows = cur.fetchall()
-        return [self._row_to_result(r, score_idx=6) for r in rows]
+                                       tenant_id=tenant_id, tags=tags,
+                                       kw_min_score=kw_min_score)
+        branch_k = max(top_k, 50)
+        vector_hits = self._vector_search_qvec(
+            qvec, branch_k, tenant_id=tenant_id, tags=tags)
+        keyword_hits = self.keyword_search(
+            query, top_k=branch_k, tenant_id=tenant_id, tags=tags,
+            kw_min_score=kw_min_score)
+        k_kw = max(1, int(rrf_k))
+        k_vec = max(1, k_kw // 3)
+        return _rrf_fuse_weighted(
+            vector_hits, keyword_hits, top_k=top_k, k_vec=k_vec, k_kw=k_kw)
 
     def vector_search(self, query: str, top_k: int = 50,
                       tenant_id: Optional[str] = None,
@@ -557,28 +736,32 @@ class PgHybridStore:
         qvec = self._query_embedding(query)
         if not qvec:
             return []
-        params = {"qvec": _vec_literal(qvec), "tenant_id": tenant_id,
-                  "tags": tags, "top_k": top_k}
-        with self._connect().cursor() as cur:
-            cur.execute(VECTOR_ONLY_SQL, params)
-            rows = cur.fetchall()
-        return [self._row_to_result(r, score_idx=7) for r in rows]
+        return self._vector_search_qvec(qvec, top_k, tenant_id=tenant_id, tags=tags)
 
     def keyword_search(self, query: str, top_k: int = 50,
                        tenant_id: Optional[str] = None,
                        tags: Optional[List[str]] = None,
                        kw_min_score: float = 0.01) -> List[Dict[str, Any]]:
-        """sparse 单路（供 HybridRetriever 的 keyword_search_fn 注入）。
-        
+        """BM25 关键词单路检索（替代 PostgreSQL ts_rank）。
+
         Args:
-            kw_min_score: 最低关键词分数阈值，过滤低质量关键词结果。
+            kw_min_score: BM25 最低分阈值，低于该值的关键词结果不参与融合。
         """
-        params = {"tsquery": build_tsquery(query), "tenant_id": tenant_id,
-                  "tags": tags, "top_k": top_k, "kw_min_score": kw_min_score}
-        with self._connect().cursor() as cur:
-            cur.execute(KEYWORD_ONLY_SQL, params)
-            rows = cur.fetchall()
-        return [self._row_to_result(r, score_idx=7) for r in rows]
+        try:
+            min_score = max(0.0, float(
+                os.getenv("RAG_KW_MIN_SCORE", str(kw_min_score))))
+        except (TypeError, ValueError):
+            min_score = max(0.0, float(kw_min_score))
+        index = self._load_bm25_index(
+            version=None, tenant_id=tenant_id, tags=tags)
+        hits = index.search(
+            _bm25_tokens(query), top_k=top_k, min_score=min_score)
+        results: List[Dict[str, Any]] = []
+        for score, payload in hits:
+            item = dict(payload)
+            item["score"] = round(float(score), 6)
+            results.append(item)
+        return results
 
     def load_parent_map(self, tenant_id: Optional[str] = None) -> Dict[str, Dict]:
         """加载 parent 块映射，供 HybridRetriever(parent_map=...) 注入。"""
@@ -740,6 +923,8 @@ class PgHybridStore:
                                           child["parent_id"], False, title, source,
                                           section_map.get(child.get("start", 0), ""), tenant_id, tags,
                                           child["text"], vector)
+        if hasattr(self, "_bm25_cache"):
+            self._bm25_cache.clear()
         return {"parents": len(chunked["parents"]), "children": len(children)}
 
     @staticmethod
@@ -753,11 +938,24 @@ class PgHybridStore:
              tenant_id, tags, content, pretokenize(content),
              _vec_literal(embedding) if embedding else None))
 
+    def _versioned_vector_search_qvec(self, qvec: Sequence[float], top_k: int,
+                                      index_version: str,
+                                      tenant_id: Optional[str] = None,
+                                      tags: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        params = {"qvec": _vec_literal(qvec), "index_version": index_version,
+                  "tenant_id": tenant_id, "tags": tags,
+                  "top_k": max(0, int(top_k))}
+        with self._connect().cursor() as cur:
+            cur.execute(VERSIONED_VECTOR_ONLY_SQL, params)
+            rows = cur.fetchall()
+        return [self._row_to_result(r, score_idx=7) for r in rows]
+
     def versioned_hybrid_search(self, query: str, top_k: int = 50,
                                 index_version: Optional[str] = None,
                                 tenant_id: Optional[str] = None,
                                 tags: Optional[List[str]] = None, rrf_k: int = 60,
                                 kw_min_score: float = 0.01) -> List[Dict[str, Any]]:
+        """版本化索引：向量召回 + BM25 关键词召回 + 加权 RRF 融合。"""
         self._require_v2_dimension()
         version = index_version or self.get_active_index_version()
         if not version:
@@ -771,39 +969,42 @@ class PgHybridStore:
             kw_min_score = max(0.0, float(os.getenv("RAG_KW_MIN_SCORE", str(kw_min_score))))
         except (TypeError, ValueError):
             kw_min_score = max(0.0, float(kw_min_score))
-        params = {"qvec": _vec_literal(qvec), "tsquery": build_tsquery(query),
-                  "index_version": version, "tenant_id": tenant_id, "tags": tags,
-                  "limit_each": max(top_k, 50), "rrf_k": rrf_k, "top_k": top_k,
-                  "kw_min_score": kw_min_score}
-        with self._connect().cursor() as cur:
-            cur.execute(VERSIONED_HYBRID_SEARCH_SQL, params)
-            rows = cur.fetchall()
-        return [self._row_to_result(r, score_idx=6) for r in rows]
+        branch_k = max(top_k, 50)
+        vector_hits = self._versioned_vector_search_qvec(
+            qvec, branch_k, version, tenant_id=tenant_id, tags=tags)
+        keyword_hits = self.versioned_keyword_search(
+            query, top_k=branch_k, index_version=version,
+            tenant_id=tenant_id, tags=tags, kw_min_score=kw_min_score)
+        k_kw = max(1, int(rrf_k))
+        k_vec = max(1, k_kw // 3)
+        return _rrf_fuse_weighted(
+            vector_hits, keyword_hits, top_k=top_k, k_vec=k_vec, k_kw=k_kw)
 
     def versioned_keyword_search(self, query: str, top_k: int = 50,
                                  index_version: Optional[str] = None,
                                  tenant_id: Optional[str] = None,
                                  tags: Optional[List[str]] = None,
                                  kw_min_score: float = 0.01) -> List[Dict[str, Any]]:
+        """版本化索引的 BM25 关键词检索。"""
         self._require_v2_dimension()
         version = index_version or self.get_active_index_version()
         if not version:
             return []
-        sql = """SELECT chunk_id,parent_id,title,source,section,content,created_at,
-                  ts_rank(tsv,to_tsquery('simple',%(tsquery)s)) AS score
-                  FROM rag_chunks_v2 WHERE index_version=%(index_version)s
-                  AND tsv @@ to_tsquery('simple',%(tsquery)s)
-                   AND ts_rank(tsv,to_tsquery('simple',%(tsquery)s)) >= %(kw_min_score)s
-                   AND is_parent=FALSE
-                  AND (%(tenant_id)s::text IS NULL OR tenant_id IS NULL OR tenant_id=%(tenant_id)s)
-                  AND (%(tags)s::text[] IS NULL OR tags='{}' OR tags && %(tags)s::text[])
-                  ORDER BY score DESC LIMIT %(top_k)s"""
-        with self._connect().cursor() as cur:
-            cur.execute(sql, {"tsquery": build_tsquery(query), "index_version": version,
-                              "tenant_id": tenant_id, "tags": tags, "top_k": top_k,
-                               "kw_min_score": max(0.0, float(os.getenv("RAG_KW_MIN_SCORE", str(kw_min_score))))})
-            rows = cur.fetchall()
-        return [self._row_to_result(r, score_idx=7) for r in rows]
+        try:
+            min_score = max(0.0, float(
+                os.getenv("RAG_KW_MIN_SCORE", str(kw_min_score))))
+        except (TypeError, ValueError):
+            min_score = max(0.0, float(kw_min_score))
+        index = self._load_bm25_index(
+            version=version, tenant_id=tenant_id, tags=tags)
+        hits = index.search(
+            _bm25_tokens(query), top_k=top_k, min_score=min_score)
+        results: List[Dict[str, Any]] = []
+        for score, payload in hits:
+            item = dict(payload)
+            item["score"] = round(float(score), 6)
+            results.append(item)
+        return results
 
     def load_parent_map_versioned(self, index_version: Optional[str] = None,
                                   tenant_id: Optional[str] = None) -> Dict[str, Dict]:

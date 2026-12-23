@@ -15,9 +15,9 @@ logger = logging.getLogger("agent.knowledge_graph")
 
 ENTITY_ALIASES: dict[str, tuple[str, ...]] = {
     # 手机型号
-    "小米15": ("小米15", "xiaomi 15", "mi 15"),
-    "小米15 Pro": ("小米15 Pro", "xiaomi 15 pro", "mi 15 pro"),
-    "小米15 Ultra": ("小米15 Ultra", "xiaomi 15 ultra", "mi 15 ultra"),
+    "小米15": ("小米15", "小米 15", "xiaomi 15", "mi 15"),
+    "小米15 Pro": ("小米15 Pro", "小米 15 Pro", "xiaomi 15 pro", "mi 15 pro"),
+    "小米15 Ultra": ("小米15 Ultra", "小米 15 Ultra", "xiaomi 15 ultra", "mi 15 ultra"),
     "小米 MIX Fold 4": ("MIX Fold 4", "mix fold 4", "折叠屏"),
     "小米 Civi 5 Pro": ("Civi 5 Pro", "civi 5 pro"),
     "小米 Civi 4 Pro": ("Civi 4 Pro", "civi 4 pro"),
@@ -46,7 +46,7 @@ ENTITY_ALIASES: dict[str, tuple[str, ...]] = {
     "发票": ("发票", "开票"),
     "WiFi": ("wifi", "wi-fi", "无线网络", "无线连接"),
     "蓝牙": ("蓝牙",),
-    "电池": ("电池", "电量", "续航"),
+    "电池": ("电池", "电量", "续航", "mAh"),
     "充电": ("充电", "快充", "有线充电", "无线充电"),
     "屏幕": ("屏幕", "显示屏", "AMOLED", "LTPO"),
     "相机": ("相机", "摄像头", "拍照", "摄影"),
@@ -55,23 +55,98 @@ ENTITY_ALIASES: dict[str, tuple[str, ...]] = {
     "存储": ("存储", "ROM", "闪存", "UFS"),
 }
 
+PHONE_MODEL_ENTITIES = frozenset({
+    "小米15", "小米15 Pro", "小米15 Ultra",
+    "小米 MIX Fold 4", "小米 Civi 5 Pro", "小米 Civi 4 Pro",
+    "Redmi K80 Pro", "Redmi K80 Ultra", "Redmi Turbo 4",
+    "Redmi Note 14 Pro+", "Redmi Note 14 Pro", "Redmi Note 14 5G",
+    "Redmi 14R 5G",
+})
+
+# Predicates are only attached when the direction is obvious: a phone model
+# points to its attribute/component. Generic co-occurrence stays ``related_to``.
+ATTRIBUTE_PREDICATES: dict[str, str] = {
+    "骁龙8Gen3": "has_chip",
+    "天玑9400": "has_chip",
+    "天玑8400": "has_chip",
+    "处理器": "has_chip",
+    "屏幕": "has_screen",
+    "相机": "has_camera",
+    "莱卡镜头": "has_camera",
+    "电池": "has_battery",
+    "充电": "charges_with",
+    "内存": "has_memory",
+    "存储": "has_storage",
+    "澎湃OS": "runs",
+    "小米云服务": "supports",
+    "小米账号": "supports",
+    "查找手机": "supports",
+    "WiFi": "supports",
+    "蓝牙": "supports",
+    "以旧换新": "supports",
+    "分期免息": "supports",
+    "保修": "related_to",
+    "退换货": "related_to",
+    "发票": "related_to",
+    "Care+": "related_to",
+}
+
 
 def normalize_entity(value: str) -> str:
-    value = re.sub(r"\s+", "", str(value or "")).lower()
+    """Normalize an entity name while preserving the canonical display form.
+
+    Spaces are ignored for matching only. Returning the stripped-lowercase
+    value for a known multi-word alias (e.g. ``小米15ultra``) breaks the
+    ``subject in entities`` check in ``sync_document_graph`` and silently drops
+    every relation involving that entity.
+    """
+    raw = str(value or "")
+    key = re.sub(r"\s+", "", raw).lower()
     for canonical, aliases in ENTITY_ALIASES.items():
-        if value == canonical.lower() or value in {a.lower() for a in aliases}:
+        if key == re.sub(r"\s+", "", canonical).lower():
             return canonical
-    return value
+        if key in {re.sub(r"\s+", "", alias).lower() for alias in aliases}:
+            return canonical
+    return key
 
 
 def extract_entities(text: str) -> list[str]:
-    """Resolve known aliases in stable longest-first order."""
+    """Resolve known aliases with longest non-overlapping spans.
+
+    Longest-first span selection prevents ``小米 15 Ultra`` from also emitting
+    the shorter ``小米15`` entity. Results keep their first appearance order,
+    which makes relation orientation stable and readable.
+    """
     raw = str(text or "")
-    found: list[str] = []
-    for canonical, aliases in sorted(ENTITY_ALIASES.items(), key=lambda item: -max(map(len, item[1]))):
-        if any(alias.lower() in raw.lower() for alias in aliases):
-            found.append(canonical)
-    return found
+    lowered = raw.lower()
+    if not lowered:
+        return []
+
+    candidates: list[tuple[int, int, str]] = []
+    for canonical, aliases in ENTITY_ALIASES.items():
+        for alias in aliases:
+            needle = str(alias or "").lower()
+            if not needle:
+                continue
+            start = lowered.find(needle)
+            while start != -1:
+                candidates.append((start, start + len(needle), canonical))
+                start = lowered.find(needle, start + 1)
+
+    candidates.sort(key=lambda item: (item[0], -(item[1] - item[0])))
+    selected: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    last_end = -1
+    for start, end, canonical in candidates:
+        if start < last_end:
+            continue
+        last_end = max(last_end, end)
+        if canonical in seen:
+            continue
+        seen.add(canonical)
+        selected.append((start, canonical))
+    selected.sort(key=lambda item: item[0])
+    return [canonical for _, canonical in selected]
 
 
 def entity_id(tenant_id: str, canonical_name: str) -> str:
@@ -207,72 +282,119 @@ def sync_document_graph(cur: Any, *, doc_id: str, children: Iterable[Mapping[str
     return {"entities": len(entities), "relations": len(relations), "evidence": len(relations)}
 
 
-def extract_relations(text: str, *, tenant_id: str = "public", chunk_id: str = "", parent_id: str = "", doc_id: str = "") -> list[dict[str, Any]]:
-    """Extract high-precision co-occurrence relations from one chunk with domain-specific predicates."""
-    entities = extract_entities(text)
-    if len(entities) < 2:
-        return []
-    lowered = str(text or "").lower()
+_SENTENCE_SPLIT_RE = re.compile(r"[\n。！？!?；;]+")
+_CLAUSE_SPLIT_RE = re.compile(r"[，,]+")
 
-    # 领域特定谓词：按优先级排序（优先匹配更具体的关系）
-    predicates = [
-        # 手机-芯片/组件关系
-        ("mounts", ("搭载", "配备", "采用", "使用", "内置", "集成")),      # 手机搭载芯片/镜头/屏幕
-        ("runs", ("运行", "预装", "搭载系统", "基于")),                    # 手机运行系统
-        ("features", ("拥有", "具备", "支持", "配备", "内置", "带有")),      # 手机拥有功能
-        # 电池/充电关系
-        ("has_battery", ("电池", "容量", "续航", "mAh")),                # 电池规格
-        ("charges_with", ("快充", "充电", "有线充电", "无线充电", "W充电", "W无线")),  # 充电规格
-        # 屏幕/相机/处理器规格
-        ("has_screen", ("屏幕", "显示", "AMOLED", "LTPO", "分辨率", "刷新率")),
-        ("has_camera", ("相机", "摄像头", "主摄", "长焦", "超广角", "微距", "像素", "传感器")),
-        ("has_chip", ("处理器", "芯片", "CPU", "SoC", "骁龙", "天玑", "Gen", "Dimensity")),
-        # 内存/存储
-        ("has_memory", ("内存", "RAM", "运存", "GB内存", "LPDDR")),
-        ("has_storage", ("存储", "ROM", "闪存", "GB存储", "UFS")),
-        # 价格/发布
-        ("priced_at", ("价格", "售价", "¥", "元", "起售价")),
-        ("released_at", ("发布", "上市", "发布时间", "上市时间")),
-        # 通用
-        ("supports", ("支持", "可以", "能够", "兼容", "适配")),
-        ("requires", ("需要", "前提", "必须", "依赖")),
-        ("troubleshoots", ("排查", "解决", "处理", "故障", "修复")),
-        ("related_to", ("相关", "包括", "以及", "和", "与")),
-    ]
-    predicate = "related_to"
-    for candidate, hints in predicates:
-        if any(h in lowered for h in hints):
-            predicate = candidate
-            break
-    out = []
-    # 两两组合实体对（相邻实体 + 首尾实体，避免爆炸）
-    for i, subject in enumerate(entities):
-        for object_ in entities[i+1:i+3]:  # 只与后 2 个实体建立关系，控制数量
-            rid = relation_id(tenant_id, subject, predicate, object_)
+
+def _iter_text_segments(text: str) -> Iterable[str]:
+    """Split a chunk into table rows or short clauses.
+
+    Table rows are kept intact so a phone model stays connected to its columns.
+    Ordinary prose is split at commas/semicolons because distant co-occurrence
+    in one long sentence is not evidence of a semantic relation.
+    """
+    for sentence in _SENTENCE_SPLIT_RE.split(str(text or "")):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        has_model = any(name in PHONE_MODEL_ENTITIES for name in extract_entities(sentence))
+        parts = [sentence] if ("|" in sentence or has_model) else _CLAUSE_SPLIT_RE.split(sentence)
+        for part in parts:
+            segment = part.strip()
+            if segment:
+                yield segment
+
+
+def _segment_pairs(entities: Sequence[str]) -> list[tuple[str, str, str, float]]:
+    subjects = [name for name in entities if name in PHONE_MODEL_ENTITIES]
+    others = [name for name in entities if name not in PHONE_MODEL_ENTITIES]
+    pairs: list[tuple[str, str, str, float]] = []
+    if subjects:
+        # Only model -> attribute/component is asserted with a specific predicate.
+        for subject in subjects:
+            for obj in others:
+                predicate = ATTRIBUTE_PREDICATES.get(obj)
+                if predicate:
+                    pairs.append((subject, predicate, obj, 0.75))
+        return pairs
+
+    # Without a phone model, do not guess directional predicates such as
+    # "battery has_*". ``related_to`` is symmetric, so emit one canonical
+    # orientation per unordered pair to avoid duplicate reverse edges.
+    for index, left in enumerate(entities):
+        for right in entities[index + 1:]:
+            if left == right:
+                continue
+            subject, obj = sorted((left, right))
+            pairs.append((subject, "related_to", obj, 0.55))
+    return pairs
+
+
+def extract_relations(text: str, *, tenant_id: str = "public", chunk_id: str = "", parent_id: str = "", doc_id: str = "") -> list[dict[str, Any]]:
+    """Extract conservative, sentence-local relations from one chunk.
+
+    - A phone model can point to screen/chip/memory/storage/battery/camera/system.
+    - Two non-model entities only get ``related_to`` when they co-occur in the
+      same sentence or table row.
+    - The quote is the exact supporting segment, not the entire chunk.
+    """
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for segment in _iter_text_segments(text):
+        entities = extract_entities(segment)
+        if len(entities) < 2:
+            continue
+        for subject, predicate, obj, confidence in _segment_pairs(entities):
+            key = (subject, predicate, obj)
+            if subject == obj or key in seen:
+                continue
+            seen.add(key)
+            rid = relation_id(tenant_id, subject, predicate, obj)
             out.append({"relation_id": rid, "tenant_id": tenant_id,
-                        "subject": subject, "predicate": predicate, "object": object_,
+                        "subject": subject, "predicate": predicate, "object": obj,
                         "chunk_id": chunk_id, "parent_id": parent_id, "doc_id": doc_id,
-                        "quote": str(text or "")[:800], "confidence": 0.75 if predicate != "related_to" else 0.55})
+                        "quote": segment[:800], "confidence": confidence})
     return out
 
 
 def merge_evidence(base_hits: Sequence[Mapping[str, Any]], graph_hits: Sequence[Mapping[str, Any]], *, limit: int = 8) -> list[dict[str, Any]]:
-    """Merge and deduplicate by source chunk, preserving graph provenance."""
+    """Merge and deduplicate by source chunk, preserving graph provenance.
+
+    Graph expansion is a supplement, not a replacement: direct retrieval hits
+    keep their original order and score scale, while graph-only chunks are
+    appended after them and can fill the remaining slots.  This avoids mixing
+    the graph prior score with rerank/RRF scores from unrelated scales.
+    """
     merged: dict[str, dict[str, Any]] = {}
-    for item in list(base_hits or []) + list(graph_hits or []):
+    ordered: list[dict[str, Any]] = []
+
+    def _key(hit: Mapping[str, Any]) -> str:
+        return str(
+            hit.get("id") or hit.get("chunk_id") or hit.get("source")
+            or hashlib.sha1(str(hit).encode()).hexdigest()
+        )
+
+    for item in base_hits or []:
         hit = dict(item)
-        key = str(hit.get("id") or hit.get("chunk_id") or hit.get("source") or hashlib.sha1(str(hit).encode()).hexdigest())
+        key = _key(hit)
         if key not in merged:
             merged[key] = hit
-        else:
+            ordered.append(hit)
+
+    for item in graph_hits or []:
+        hit = dict(item)
+        key = _key(hit)
+        if key in merged:
             current = merged[key]
-            current["score"] = max(float(current.get("score") or 0), float(hit.get("score") or 0))
             if hit.get("graph_evidence"):
                 current["graph_evidence"] = hit["graph_evidence"]
             current["text"] = current.get("text") or hit.get("text") or hit.get("content", "")
-    result = list(merged.values())
-    result.sort(key=lambda x: float(x.get("rerank_score", x.get("score", 0)) or 0), reverse=True)
-    return result[: max(1, int(limit))]
+            continue
+        hit["graph_supplement"] = True
+        merged[key] = hit
+        ordered.append(hit)
+
+    return ordered[: max(1, int(limit))]
 
 
 class PostgresKnowledgeGraph:

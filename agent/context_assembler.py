@@ -42,6 +42,7 @@ Design principles (P1-A rewrite)
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field, replace
 from typing import Any, Iterable
 
@@ -258,12 +259,26 @@ def _message_content(item: Any) -> str:
     return str(content) if content is not None else str(item)
 
 
+_DEFAULT_REGISTRY: PromptRegistry | None = None
+_DEFAULT_REGISTRY_LOCK = threading.Lock()
+
+
+def _default_prompt_registry() -> PromptRegistry:
+    """Return one process-local registry instead of running migrations per turn."""
+    global _DEFAULT_REGISTRY
+    if _DEFAULT_REGISTRY is None:
+        with _DEFAULT_REGISTRY_LOCK:
+            if _DEFAULT_REGISTRY is None:
+                _DEFAULT_REGISTRY = PromptRegistry()
+    return _DEFAULT_REGISTRY
+
+
 class ContextAssembler:
     """Assemble the final LLM message list under budget with cache-friendly layout."""
 
     def __init__(self, registry: PromptRegistry | None = None,
                  allocator: TokenBudgetAllocator | None = None):
-        self.registry = registry or PromptRegistry()
+        self.registry = registry or _default_prompt_registry()
         self.allocator = allocator or TokenBudgetAllocator()
         if not self.registry._versions.get("system"):
             self.registry.register("system", "You are a helpful customer service assistant.")
@@ -310,7 +325,7 @@ class ContextAssembler:
                         "\u4e0d\u5f97\u8865\u5168\u3001\u63a8\u65ad\u6216\u5916\u63a8\u4e3a\u5b8c\u6574\u7ed3\u8bba\u3002\u3011\n"
                     )
                 if queries:
-                    header += f"[retrieval queries: {', '.join(map(str, queries[:4]))}]\n"
+                    header += f"检索关键词：{', '.join(map(str, queries[:4]))}\n"
                 pieces.append(ContextPiece("rag", header + context, priority,
                                            source_id=source_id,
                                            recency=len(rag_results) - idx))

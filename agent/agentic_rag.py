@@ -190,7 +190,7 @@ def agentic_rag(user_query: str, max_rounds: int = 2, *, tenant_id: str = "defau
 
     # ── 域外一次性门控（以用户原始措辞判定，改写轮无法绕过）─────────
     # rag_backend.retrieve 对每条查询做 OOD 判定，但 LLM 改写后的变体
-    # （如"小米音箱 配网"）措辞改变后可能不再命中域外词表，导致域外
+    # （如"旧业务 配网"）措辞改变后可能不再命中域外词表，导致域外
     # 请求经改写轮混入检索。判定必须锚定用户原始消息。
     try:
         from .rag_backend import is_out_of_domain_query
@@ -395,11 +395,9 @@ def _has_requested_entity_evidence(query: str, hits: List[dict]) -> bool:
     ).lower()
     query_lower = (query or "").lower()
     entity_rules, negative_phrases = _load_entity_grounding_rules()
-    applied_rule = False
     for _entity_id, query_aliases, evidence_aliases in entity_rules:
         if not any(alias in query_lower for alias in query_aliases):
             continue
-        applied_rule = True
         supported = False
         for alias in evidence_aliases:
             pos = evidence.find(alias)
@@ -416,28 +414,6 @@ def _has_requested_entity_evidence(query: str, hits: List[dict]) -> bool:
         if not supported:
             return False
 
-    # Reject stale/foreign-domain requests when no current entity rule applies.
-    # This is important after a knowledge-base migration: a generic non-empty
-    # hit must not make an old smart-home query look grounded.
-    if not applied_rule:
-        stale_domain_aliases = ("空调", "智能音箱", "音箱", "smartlink", "x-100")
-        for alias in stale_domain_aliases:
-            if alias not in query_lower:
-                continue
-            positions = []
-            start = 0
-            while True:
-                pos = evidence.find(alias, start)
-                if pos < 0:
-                    break
-                positions.append(pos)
-                start = pos + len(alias)
-            if not positions or not any(
-                not any(phrase in evidence[max(0, pos - 16): min(len(evidence), pos + len(alias) + 24)]
-                           for phrase in negative_phrases)
-                for pos in positions
-            ):
-                return False
     return True
 
 
@@ -460,8 +436,12 @@ def _retrieve_queries(queries: List[str], result: Dict[str, Any], *, tenant_id: 
             if key not in seen_titles:
                 seen_titles.add(key)
                 all_results.append(h)
-    # 语义 rerank 场景下应按 rerank_score 排序（最终相关性），fallback 到 score（RRF）
-    all_results.sort(key=lambda x: float(x.get("rerank_score") or x.get("score") or 0), reverse=True)
+    # 语义 rerank 场景下应按 rerank_score 排序（最终相关性），fallback 到 score（RRF）。
+    # Graph 补充证据始终排在同轮直接召回之后，不参与跨分数尺度的直接比较。
+    all_results.sort(key=lambda x: (
+        1 if x.get("graph_supplement") else 0,
+        -float(x.get("rerank_score") or x.get("score") or 0),
+    ))
     selected = all_results[:5]
     _remember_hits(result, selected)
     return selected
@@ -581,7 +561,7 @@ def _build_context_string(results: List[dict]) -> str:
     if not results:
         return ""
     parts = ["\n## 参考资料（知识库 · Agentic RAG）\n"]
-    for i, r in enumerate(results, 1):
+    for r in results:
         # Parent text preserves conditions around the match; lead with the child
         # that actually matched so a long parent does not hide the answer after
         # a fixed prefix truncation.
@@ -595,7 +575,7 @@ def _build_context_string(results: List[dict]) -> str:
         text = "\n\n".join(evidence)
         if len(text) > 900:
             text = text[:900] + "..."
-        parts.append(f"\n### [{i}] {r['title']}\n{text}\n")
+        parts.append(f"\n### 资料：{r['title']}\n{text}\n")
     return "".join(parts)
 
 

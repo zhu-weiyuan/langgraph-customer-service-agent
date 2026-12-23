@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from .response_sanitizer import strip_citation_markers
+
 IDEMPOTENCY_HEADER = "X-Idempotency-Key"
 MAX_IDEMPOTENCY_KEY_LEN = 128
 
@@ -159,7 +161,7 @@ def query_session_detail(conn, session_id: str) -> Dict[str, Any]:
                 messages.append({"role": "user", "content": row["user_message"],
                                  "createdAt": row.get("timestamp")})
             if row.get("bot_reply"):
-                messages.append({"role": "assistant", "content": row["bot_reply"],
+                messages.append({"role": "assistant", "content": strip_citation_markers(row["bot_reply"]),
                                  "createdAt": row.get("timestamp")})
             intent = row.get("intent") or intent
             emotion = row.get("emotion") or emotion
