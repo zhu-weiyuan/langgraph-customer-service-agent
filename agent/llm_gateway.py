@@ -378,11 +378,26 @@ ROUTE_RULES = {
     "context_compaction":     {"tiers": ["balanced", "flagship"], "max_output": 512,  "risk": "low"},
     "agentic_rag_rewrite":    {"tiers": ["balanced", "flagship"], "max_output": 512,  "risk": "low"},
     "agentic_rag_evaluate":   {"tiers": ["balanced", "flagship"], "max_output": 512,  "risk": "low"},
+    "knowledge_graph":        {"tiers": ["balanced", "flagship"], "max_output": 512,  "risk": "low"},
+    "tool_use":               {"tiers": ["flagship", "balanced"], "max_output": 1024, "risk": "medium"},
+    "eval_judge":             {"tiers": ["balanced", "flagship"], "max_output": 512,  "risk": "low"},
+    "task_worker":            {"tiers": ["flagship", "balanced"], "max_output": 2048, "risk": "medium"},
     "default":                {"tiers": ["flagship", "balanced"], "max_output": 4096, "risk": "medium"},
 }
 
-# 仅低风险确定性场景允许进响应缓存
-CACHEABLE_SCENES = {"intent_classification", "sentiment_analysis", "satisfaction_classification"}
+# Low-risk deterministic scenes plus exact-match chat replies. Chat cache keys
+# include the complete rendered messages (system prompt + RAG context + history),
+# so any prompt/KB/history change misses the cache automatically.
+_DEFAULT_CACHEABLE_SCENES = {
+    "intent_classification", "sentiment_analysis",
+    "satisfaction_classification", "chat",
+}
+_env_cacheable = os.getenv("LLM_CACHEABLE_SCENES", "").strip()
+CACHEABLE_SCENES = (
+    {s.strip() for s in _env_cacheable.split(",") if s.strip()}
+    if _env_cacheable else set(_DEFAULT_CACHEABLE_SCENES)
+)
+LONG_CONTEXT_TIER_THRESHOLD = int(os.getenv("LLM_LONG_CONTEXT_TIER_THRESHOLD", "24000"))
 
 TENANT_TIER_ALLOWLIST = {
     "free":     ["balanced"],
@@ -462,7 +477,9 @@ class RedisCacheBackend(CacheBackend):
                 import redis.asyncio as aioredis  # 延迟导入，无 redis 包时不炸整个模块
             except ImportError as e:  # pragma: no cover
                 raise RuntimeError("redis package is required for RedisCacheBackend") from e
-            self._redis = aioredis.from_url(url, decode_responses=True)
+            self._redis = aioredis.from_url(
+                url, decode_responses=True,
+                socket_connect_timeout=1.0, socket_timeout=2.0)
 
     async def get(self, key: str) -> Optional[str]:
         try:
@@ -580,7 +597,9 @@ class RedisBudgetBackend(BudgetBackend):
                 import redis.asyncio as aioredis
             except ImportError as e:  # pragma: no cover
                 raise RuntimeError("redis package is required for RedisBudgetBackend") from e
-            self._redis = aioredis.from_url(url, decode_responses=True)
+            self._redis = aioredis.from_url(
+                url, decode_responses=True,
+                socket_connect_timeout=1.0, socket_timeout=2.0)
 
     async def incr_by(self, key: str, amount: int, ttl: int) -> int:
         k = f"{self._prefix}:{key}"
@@ -625,6 +644,14 @@ class TokenBudgetManager:
         return f"{tenant_id or 'anonymous'}:{day}"
 
     def limit_for(self, tenant_id: str) -> int:
+        env_key = "LLM_DAILY_TOKEN_BUDGET_" + "".join(
+            ch if ch.isalnum() else "_" for ch in str(tenant_id or "")).upper()
+        raw = os.getenv(env_key)
+        if raw:
+            try:
+                return max(1, int(raw))
+            except (TypeError, ValueError):
+                logger.warning("invalid %s=%r; using configured defaults", env_key, raw)
         return self._limits.get(tenant_id, self._limits.get("free", 50_000))
 
     async def reserve(self, tenant_id: str, estimated_tokens: int) -> str:
@@ -740,7 +767,7 @@ class LLMGateway:
                  circuit_breaker: Any = None):
         selected_models = models or load_model_registry() or _default_model_profiles() or DEFAULT_MODELS
         self._models = {m.name: m for m in selected_models if m.enabled}
-        self._cache = cache or ExactResponseCache()
+        self._cache = cache or self._build_cache()
         self._budget = budget or self._build_budget()
         self._retry = retry_policy or RetryPolicy(
             attempt_timeout=float(os.getenv("LLM_ATTEMPT_TIMEOUT", "30")),
@@ -768,6 +795,28 @@ class LLMGateway:
         self._rate_limit_window = float(os.getenv("LLM_RATE_LIMIT_WINDOW", "60"))
 
     # ── 组件构造 ──────────────────────────────────────
+
+    @staticmethod
+    def _build_cache() -> ExactResponseCache:
+        try:
+            ttl = max(1, int(os.getenv("LLM_CACHE_TTL_SECONDS", "3600")))
+        except (TypeError, ValueError):
+            ttl = 3600
+        backend_name = os.getenv("LLM_CACHE_BACKEND", "memory").strip().lower()
+        backend = None
+        if backend_name == "redis":
+            try:
+                backend = RedisCacheBackend(
+                    url=os.getenv("LLM_CACHE_REDIS_URL",
+                                  os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0")),
+                    prefix=os.getenv("LLM_CACHE_PREFIX", "llmgw:cache"))
+                logger.info("LLM exact response cache: Redis backend")
+            except Exception as exc:
+                logger.warning("Redis cache backend unavailable, using memory: %s", exc)
+        if backend is None:
+            backend = InMemoryCacheBackend(
+                max_size=int(os.getenv("LLM_CACHE_MAX_SIZE", "2000")))
+        return ExactResponseCache(backend=backend, ttl_seconds=ttl)
 
     @staticmethod
     def _build_budget() -> TokenBudgetManager:
@@ -909,8 +958,14 @@ class LLMGateway:
 
     def _route(self, scene: str, tenant_id: str, language: str = "", context_tokens: int = 0) -> List[Tuple[ModelProfile, str]]:
         rule = ROUTE_RULES.get(scene, ROUTE_RULES["default"])
+        tiers = list(rule.get("tiers", []))
+        long_context = bool(context_tokens and context_tokens >= LONG_CONTEXT_TIER_THRESHOLD)
+        if long_context and "flagship" in tiers:
+            # Long contexts benefit from the flagship model's larger window and
+            # reasoning quality; short low-risk scenes stay on balanced tiers.
+            tiers = ["flagship"] + [t for t in tiers if t != "flagship"]
         tier_whitelist = TENANT_TIER_ALLOWLIST.get(tenant_id, ["flagship", "balanced", "fast", "nano"])
-        requested = set(rule.get("tiers", []))
+        requested = set(tiers)
         candidates: List[Tuple[ModelProfile, str, float]] = []
         for model in self._models.values():
             if not model.enabled or model.tier not in tier_whitelist or (requested and model.tier not in requested):
@@ -921,11 +976,14 @@ class LLMGateway:
                 continue
             if language and "*" not in model.languages and language not in model.languages:
                 continue
-            tier_rank = list(rule.get("tiers", [])).index(model.tier) if model.tier in rule.get("tiers", []) else 99
+            tier_rank = tiers.index(model.tier) if model.tier in tiers else 99
             score = tier_rank * 10000 + (1.0 - min(max(model.success_rate, 0.0), 1.0)) * 1000
             score += model.expected_latency_ms / 100.0 + model.input_cost_per_m + model.output_cost_per_m
             score += model.priority / 1000.0
-            candidates.append((model, f"scene={scene},tier={model.tier},tenant={tenant_id},score={score:.2f}", score))
+            reason = f"scene={scene},tier={model.tier},tenant={tenant_id},score={score:.2f}"
+            if long_context:
+                reason += ",long_context"
+            candidates.append((model, reason, score))
         if not candidates:
             for model in self._models.values():
                 if model.enabled and (model.api_key or mock_llm_enabled()):
@@ -1582,6 +1640,16 @@ class LLMGateway:
         start = time.monotonic()
         deadline = start + self._retry.total_deadline
         req.trace_id = req.trace_id or uuid.uuid4().hex[:16]
+        # MOCK_LLM=1 must also cover native async streaming; otherwise a local
+        # load test silently hits real providers and measures upstream quota.
+        if mock_llm_enabled():
+            resp = await self._mock_chat(req, start)
+            content = str(resp.content or "")
+            width = max(1, (len(content) + 15) // 16)
+            for idx in range(0, len(content), width):
+                yield {"token": content[idx:idx + width]}
+            yield {"done": True, "response": resp}
+            return
         replay = self._idempotency_get(req.idempotency_key)
         if replay is not None:
             replay = copy.copy(replay)

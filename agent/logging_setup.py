@@ -20,11 +20,15 @@ agent/logging_setup.py — 结构化日志 (P3 可观测性栈)
 
 from __future__ import annotations
 
+import atexit
 import contextvars
 import json
 import logging
+import os
+import queue
 import sys
 from datetime import datetime, timezone
+from logging.handlers import QueueHandler, QueueListener
 from typing import Optional, Tuple
 
 # ── contextvars: request/session 关联 ID 传播 ─────────────────
@@ -132,9 +136,10 @@ def setup_logging(level: str = "INFO", force_stdlib: bool = False) -> logging.Lo
     log_level = getattr(logging, str(level).upper(), logging.INFO)
     root = logging.getLogger()
     root.setLevel(log_level)
+    shutdown_logging()
     root.handlers.clear()
 
-    handler = logging.StreamHandler(sys.stdout)
+    stream_handler = logging.StreamHandler(sys.stdout)
 
     if _HAS_STRUCTLOG and not force_stdlib:
         structlog.configure(
@@ -153,12 +158,49 @@ def setup_logging(level: str = "INFO", force_stdlib: bool = False) -> logging.Lo
             cache_logger_on_first_use=True,
         )
         # stdlib 侧仍走 JSON formatter, 保证第三方库日志也是单行 JSON
-        handler.setFormatter(JsonFormatter())
+        stream_handler.setFormatter(JsonFormatter())
     else:
-        handler.setFormatter(JsonFormatter())
+        stream_handler.setFormatter(JsonFormatter())
 
-    root.addHandler(handler)
+    # Async logging: request threads only enqueue LogRecords into a bounded
+    # queue; a dedicated listener thread performs formatting/stdout I/O.
+    async_enabled = os.getenv("LOG_ASYNC", "1").strip().lower() not in {
+        "0", "false", "no", "off"}
+    if async_enabled:
+        global _log_listener, _log_queue
+        maxsize = int(os.getenv("LOG_QUEUE_MAXSIZE", "20000"))
+        _log_queue = queue.Queue(maxsize=max(1, maxsize))
+        queue_handler = QueueHandler(_log_queue)
+        queue_handler.setLevel(log_level)
+        root.addHandler(queue_handler)
+        _log_listener = QueueListener(
+            _log_queue, stream_handler,
+            respect_handler_level=True)
+        _log_listener.start()
+        try:
+            atexit.register(shutdown_logging)
+        except Exception:
+            pass
+    else:
+        root.addHandler(stream_handler)
     return root
+
+
+_log_listener: Optional[QueueListener] = None
+_log_queue: Optional[queue.Queue] = None
+
+
+def shutdown_logging() -> None:
+    """Stop the async log listener and flush queued records."""
+    global _log_listener, _log_queue
+    listener = _log_listener
+    _log_listener = None
+    if listener is not None:
+        try:
+            listener.stop()
+        except Exception:
+            pass
+    _log_queue = None
 
 
 def get_logger(name: str = "agent"):

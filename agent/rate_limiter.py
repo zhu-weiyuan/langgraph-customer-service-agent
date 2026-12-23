@@ -60,7 +60,7 @@ class BucketConfig:
     capacity: int
 
 
-# 四层默认限额（全局 / 单 IP / 单用户 / 单会话）
+# 五层默认限额（全局 / 单 IP / 租户 / 单用户 / 单会话）
 DEFAULT_BUCKETS: Dict[str, BucketConfig] = {
     # The product target is about 333 requests/s at 10,000 users sending
     # once per 30 seconds. Redis shares this budget across workers/replicas.
@@ -68,9 +68,21 @@ DEFAULT_BUCKETS: Dict[str, BucketConfig] = {
     # IP is an abuse guard, not the product capacity limit. A higher value
     # avoids rejecting legitimate users behind a NAT gateway.
     "ip":      BucketConfig(rate=500.0, capacity=1000),
+    # Per-tenant fairness guard: one tenant cannot exhaust the global budget.
+    "tenant":  BucketConfig(rate=50.0,  capacity=100),
     "user":    BucketConfig(rate=2.0,   capacity=10),
     "session": BucketConfig(rate=1.0,   capacity=5),
 }
+
+
+def tenant_bucket_config(tenant_id: str, default: BucketConfig) -> BucketConfig:
+    """Optional per-tenant overrides: RATE_LIMIT_TENANT_<TENANT>_RATE/CAPACITY."""
+    key = "".join(ch if ch.isalnum() else "_" for ch in str(tenant_id or "")).upper()
+    if not key:
+        return default
+    rate = _env_float(f"RATE_LIMIT_TENANT_{key}_RATE", default.rate)
+    capacity = _env_int(f"RATE_LIMIT_TENANT_{key}_CAPACITY", default.capacity, minimum=1)
+    return BucketConfig(rate=rate, capacity=capacity)
 
 
 def _env_float(name: str, default: float) -> float:
@@ -111,7 +123,7 @@ def rate_limit_config_from_env() -> Tuple[Dict[str, BucketConfig], int]:
     max_concurrency = _env_int("MAX_CONCURRENT_REQUESTS", 10)
     return buckets, max_concurrency
 
-LAYER_ORDER = ("global", "ip", "user", "session")
+LAYER_ORDER = ("global", "ip", "tenant", "user", "session")
 
 
 # ─────────────────────────────────────────────────────
@@ -307,10 +319,12 @@ class RedisTokenBucketLimiter:
     # ── 主入口 ────────────────────────────────────────
 
     def _layer_keys(self, user_id: Optional[str], ip: Optional[str],
-                    session_id: Optional[str]) -> Dict[str, str]:
+                    session_id: Optional[str], tenant_id: Optional[str] = None) -> Dict[str, str]:
         keys = {"global": "all"}
         if ip:
             keys["ip"] = ip
+        if tenant_id:
+            keys["tenant"] = str(tenant_id)
         if user_id:
             keys["user"] = user_id
         if session_id:
@@ -318,12 +332,13 @@ class RedisTokenBucketLimiter:
         return keys
 
     async def acquire(self, user_id: Optional[str] = None, ip: Optional[str] = None,
-                      session_id: Optional[str] = None, cost: int = 1) -> None:
-        """检查并扣减四层令牌桶；超限抛 RateLimitExceeded。
+                      session_id: Optional[str] = None, cost: int = 1,
+                      tenant_id: Optional[str] = None) -> None:
+        """检查并扣减五层令牌桶；超限抛 RateLimitExceeded。
 
         Redis 故障 → fail-closed：降级到本地保守限流（50% 限额）而非放行。
         """
-        layer_keys = self._layer_keys(user_id, ip, session_id)
+        layer_keys = self._layer_keys(user_id, ip, session_id, tenant_id)
         try:
             await self._acquire_redis(layer_keys, cost)
             with self._stats_lock:
@@ -342,6 +357,8 @@ class RedisTokenBucketLimiter:
         argv: list = [self._clock(), cost]
         for layer in layers:
             cfg = self._buckets[layer]
+            if layer == "tenant":
+                cfg = tenant_bucket_config(layer_keys[layer], cfg)
             argv.extend([cfg.rate, cfg.capacity])
         result = await redis_client.eval(MULTI_BUCKET_LUA, len(keys), *keys, *argv)
         # result: [1] 通过；[0, failing_index(1-based), retry_after_ms] 拒绝

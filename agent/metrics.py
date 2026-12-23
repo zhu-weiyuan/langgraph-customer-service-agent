@@ -369,6 +369,12 @@ class Metrics:
             "background_events_dropped_total",
             "Best-effort background events dropped because a queue was full",
             ("queue",))
+        self.task_queue_events_total = c(
+            "task_queue_events_total", "Redis Streams task queue events",
+            ("event", "task_type"))
+        self.tenant_chat_requests_total = c(
+            "tenant_chat_requests_total", "Chat requests by tenant and outcome",
+            ("tenant", "outcome"))
 
     # ── 内部适配: 屏蔽两套后端 API 差异 ──
     def _inc(self, metric, amount: float, *labels: str) -> None:
@@ -471,10 +477,10 @@ class Metrics:
                 return
             self._rag_persistence_loaded = True
         try:
-            from agent.runtime_db import connect, is_postgres_available
+            from agent.runtime_db import connection, is_postgres_available
             if not is_postgres_available():
                 return
-            with connect() as conn:
+            with connection() as conn:
                 row = conn.execute(
                     "SELECT queries, hits FROM rag_metric_state "
                     "WHERE metric_name = 'retrieval'"
@@ -496,10 +502,10 @@ class Metrics:
 
     def _persist_rag_query(self, hit: bool):
         try:
-            from agent.runtime_db import connect, is_postgres_available
+            from agent.runtime_db import connection, is_postgres_available
             if not is_postgres_available():
                 return None
-            with connect() as conn:
+            with connection() as conn:
                 row = conn.execute(
                     """INSERT INTO rag_metric_state(metric_name, queries, hits)
                        VALUES ('retrieval', 1, %s)
@@ -570,6 +576,16 @@ class Metrics:
 
     def record_background_drop(self, queue: str) -> None:
         self._inc(self.background_events_dropped_total, 1, queue or "unknown")
+
+    def record_task_queue_event(self, event: str, task_type: str = "unknown") -> None:
+        """event: enqueued | succeeded | retried | dead | failed | status_update_error."""
+        self._inc(self.task_queue_events_total, 1, event or "unknown",
+                  task_type or "unknown")
+
+    def record_tenant_chat(self, tenant_id: str, outcome: str) -> None:
+        """Per-tenant chat traffic/outcome counter for quota dashboards."""
+        self._inc(self.tenant_chat_requests_total, 1,
+                  str(tenant_id or "default")[:64], str(outcome or "unknown"))
 
     # ── 输出 ──
     def render(self) -> Tuple[str, str]:

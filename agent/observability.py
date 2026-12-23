@@ -40,6 +40,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import sqlite3
 import threading
 import time
@@ -898,6 +899,277 @@ class AlertService:
                 except Exception:
                     logger.error("alert handler failed", exc_info=True)
         return fired
+
+
+# ── 异步 Trace 写入器（非阻塞队列 + 独立存储，不写主业务库） ──
+_trace_file_lock = threading.Lock()
+_TRACE_PG_DDL = """
+CREATE TABLE IF NOT EXISTS traces (
+    request_id TEXT PRIMARY KEY,
+    session_id TEXT,
+    user_id TEXT,
+    tenant TEXT,
+    scene TEXT,
+    input_text TEXT,
+    total_latency_ms DOUBLE PRECISION,
+    total_ms DOUBLE PRECISION,
+    cost DOUBLE PRECISION,
+    failed BOOLEAN DEFAULT FALSE,
+    low_score BOOLEAN DEFAULT FALSE,
+    created_at TEXT,
+    completed_at TEXT,
+    trace_json JSONB NOT NULL DEFAULT '{}'::jsonb
+)
+"""
+
+
+def _append_trace_jsonl(path: Path, records: List[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _trace_file_lock:
+        try:
+            if path.exists() and path.stat().st_size > 50 * 1024 * 1024:
+                rotated = path.with_suffix(path.suffix + ".1")
+                if rotated.exists():
+                    rotated.unlink()
+                path.rename(rotated)
+        except Exception:
+            pass
+        with path.open("a", encoding="utf-8") as fh:
+            for record in records:
+                fh.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+
+class AsyncTraceWriter:
+    """Bounded in-memory queue + background batch writer.
+
+    The request path only enqueues (O(1), non-blocking). A background task
+    persists traces to a non-business store:
+    * ``redis``    — Redis Stream (default, ``TRACE_STREAM``)
+    * ``file``     — rotating JSONL (``TRACE_FILE_PATH``)
+    * ``postgres`` — a separate trace PostgreSQL DSN (``TRACE_POSTGRES_DSN``);
+      never the main business database.
+    Failures fall back to a local JSONL file so observability data is not lost.
+    """
+
+    def __init__(self, *, sink: Optional[str] = None,
+                 queue_size: Optional[int] = None,
+                 batch_size: Optional[int] = None,
+                 flush_interval: Optional[float] = None,
+                 file_path: Optional[str] = None,
+                 stream: Optional[str] = None,
+                 redis_url: Optional[str] = None,
+                 postgres_dsn: Optional[str] = None):
+        self.sink = (sink or os.getenv("TRACE_SINK", "file")).strip().lower()
+        self.queue_size = int(queue_size or os.getenv("TRACE_QUEUE_MAXSIZE", "2000"))
+        self.batch_size = int(batch_size or os.getenv("TRACE_BATCH_SIZE", "100"))
+        self.flush_interval = float(flush_interval if flush_interval is not None
+                                    else os.getenv("TRACE_FLUSH_INTERVAL_SECONDS", "1.0"))
+        default_dir = Path(os.getenv("LOG_DIR", "logs"))
+        self.file_path = Path(file_path or os.getenv(
+            "TRACE_FILE_PATH", str(default_dir / "traces.jsonl")))
+        self.fallback_path = Path(os.getenv(
+            "TRACE_FALLBACK_PATH", str(default_dir / "traces_fallback.jsonl")))
+        self.stream = stream or os.getenv("TRACE_STREAM", "cs:traces:stream")
+        self.redis_url = redis_url or os.getenv(
+            "TRACE_REDIS_URL", os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"))
+        self.postgres_dsn = postgres_dsn or os.getenv("TRACE_POSTGRES_DSN", "")
+        self._queue: Optional[asyncio.Queue] = None
+        self._task: Optional[asyncio.Task] = None
+        self._closed = False
+        self._dropped = 0
+        self._written = 0
+        self._failed = 0
+        self._redis_client: Any = None
+
+    def _ensure_started(self) -> None:
+        if self._queue is None:
+            self._queue = asyncio.Queue(maxsize=max(1, self.queue_size))
+        if self._task is None or self._task.done():
+            self._closed = False
+            self._task = asyncio.create_task(self._run(), name="async-trace-writer")
+
+    async def submit(self, trace: TraceSession) -> bool:
+        """Enqueue a trace without waiting for persistence. False if dropped."""
+        self._ensure_started()
+        try:
+            trace.finalize()
+            data = trace.to_dict(redact=True)
+        except Exception:
+            logger.warning("trace serialization failed", exc_info=True)
+            return False
+        try:
+            self._queue.put_nowait(data)  # type: ignore[union-attr]
+            return True
+        except asyncio.QueueFull:
+            self._dropped += 1
+            try:
+                from agent.metrics import metrics
+                metrics.record_background_drop("trace")
+            except Exception:
+                pass
+            if self._dropped == 1 or self._dropped % 100 == 0:
+                logger.warning("trace queue full; dropped=%s", self._dropped)
+            return False
+
+    async def _run(self) -> None:
+        assert self._queue is not None
+        while True:
+            batch: List[dict] = []
+            try:
+                first = await self._queue.get()
+                if first is None:
+                    self._queue.task_done()
+                    break
+                batch.append(first)
+                deadline = time.monotonic() + self.flush_interval
+                while len(batch) < self.batch_size:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    try:
+                        item = await asyncio.wait_for(self._queue.get(), timeout=remaining)
+                    except asyncio.TimeoutError:
+                        break
+                    if item is None:
+                        self._queue.task_done()
+                        await self._write_batch(batch)
+                        await self._close_redis()
+                        return
+                    batch.append(item)
+                await self._write_batch(batch)
+            except asyncio.CancelledError:
+                if batch:
+                    await self._write_batch(batch)
+                raise
+            except Exception:
+                logger.warning("trace writer loop error", exc_info=True)
+            finally:
+                if batch:
+                    for _ in batch:
+                        try:
+                            self._queue.task_done()
+                        except ValueError:
+                            pass
+
+    async def _write_batch(self, batch: List[dict]) -> None:
+        if not batch:
+            return
+        try:
+            if self.sink in {"redis", "redis_stream"}:
+                await self._write_redis(batch)
+            elif self.sink == "postgres" and self.postgres_dsn:
+                await asyncio.to_thread(self._write_postgres, batch)
+            else:
+                await asyncio.to_thread(_append_trace_jsonl, self.file_path, batch)
+            self._written += len(batch)
+        except Exception as exc:
+            self._failed += len(batch)
+            logger.warning("trace sink %s failed (%s); falling back to JSONL", self.sink, exc)
+            try:
+                await asyncio.to_thread(_append_trace_jsonl, self.fallback_path, batch)
+            except Exception:
+                logger.error("trace fallback JSONL write failed", exc_info=True)
+
+    async def _write_redis(self, batch: List[dict]) -> None:
+        import redis.asyncio as aioredis
+        if self._redis_client is None:
+            self._redis_client = aioredis.from_url(
+                self.redis_url, decode_responses=True,
+                socket_connect_timeout=1.0, socket_timeout=2.0)
+        pipe = self._redis_client.pipeline(transaction=False)
+        for record in batch:
+            pipe.xadd(self.stream, {"trace": json.dumps(record, ensure_ascii=False)},
+                      maxlen=100000, approximate=True)
+        await pipe.execute()
+
+    def _write_postgres(self, batch: List[dict]) -> None:
+        import psycopg
+        from psycopg.types.json import Jsonb
+        conn = psycopg.connect(self.postgres_dsn, connect_timeout=5)
+        try:
+            conn.execute(_TRACE_PG_DDL)
+            for data in batch:
+                conn.execute(_INSERT_SQL, (
+                    data.get("request_id", ""), data.get("session_id", ""),
+                    data.get("user_id", ""), data.get("tenant", ""),
+                    data.get("scene", ""), data.get("input_text", ""),
+                    data.get("total_latency_ms", 0.0), data.get("total_ms", 0.0),
+                    data.get("total_cost", 0.0), int(bool(data.get("failed"))),
+                    int(bool(data.get("low_score"))), data.get("created_at"),
+                    data.get("completed_at"), Jsonb(data),
+                ))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    async def _close_redis(self) -> None:
+        if self._redis_client is not None:
+            try:
+                await self._redis_client.aclose()
+            except Exception:
+                pass
+            self._redis_client = None
+
+    async def flush(self, timeout: float = 5.0) -> None:
+        if self._queue is None:
+            return
+        deadline = time.monotonic() + timeout
+        while not self._queue.empty() and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+        if self._task is not None and not self._task.done():
+            await asyncio.sleep(0.05)
+
+    async def aclose(self) -> None:
+        if self._task is None:
+            return
+        if not self._closed and self._queue is not None:
+            self._closed = True
+            try:
+                await asyncio.wait_for(self._queue.put(None), timeout=2.0)
+            except Exception:
+                self._task.cancel()
+        try:
+            await asyncio.wait_for(self._task, timeout=5.0)
+        except asyncio.CancelledError:
+            pass
+        except asyncio.TimeoutError:
+            self._task.cancel()
+        self._task = None
+        self._queue = None
+        await self._close_redis()
+
+    @property
+    def stats(self) -> Dict[str, int]:
+        return {
+            "queued": self._queue.qsize() if self._queue is not None else 0,
+            "written": self._written,
+            "failed": self._failed,
+            "dropped": self._dropped,
+        }
+
+
+_trace_writer: Optional[AsyncTraceWriter] = None
+_trace_writer_lock = threading.Lock()
+
+
+def get_trace_writer() -> AsyncTraceWriter:
+    global _trace_writer
+    if _trace_writer is None:
+        with _trace_writer_lock:
+            if _trace_writer is None:
+                _trace_writer = AsyncTraceWriter()
+    return _trace_writer
+
+
+async def shutdown_trace_writer() -> None:
+    global _trace_writer
+    writer = _trace_writer
+    _trace_writer = None
+    if writer is not None:
+        await writer.aclose()
 
 
 # ── 模块级单例 (惰性 TraceService, 便于自定义 db 路径) ─────────

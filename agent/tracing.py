@@ -103,6 +103,23 @@ def wrap_node(name: str, func: Callable[..., Any]) -> Callable[..., Any]:
     if tracer is None:
         return func
 
+    import inspect as _inspect
+
+    def _set_attrs(span: Any, state: Any) -> None:
+        if isinstance(state, dict):
+            for key in _NODE_ATTRS:
+                value = state.get(key)
+                if value is not None:
+                    span.set_attribute(key, value)
+
+    if _inspect.iscoroutinefunction(func):
+        async def _awrapped(state: Any) -> Any:
+            with tracer.start_as_current_span(name) as span:
+                _set_attrs(span, state)
+                span.set_attribute("node.async", True)
+                return await func(state)
+        return _awrapped
+
     def _wrapped(state: Any) -> Any:
         with tracer.start_as_current_span(name) as span:
             if isinstance(state, dict):

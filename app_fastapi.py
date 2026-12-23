@@ -56,7 +56,8 @@ from agent.logging_setup import (bind_request_context, clear_request_context,
 from agent.background_queue import BoundedAsyncJobQueue
 from agent.metrics import (metrics, record_background_drop, record_http_request,
                             record_rate_limit_event)
-from agent.observability import TraceSession, alert_service, get_trace_service
+from agent.observability import (TraceSession, alert_service, get_trace_service,
+                                 get_trace_writer, shutdown_trace_writer)
 from agent.otel_setup import setup_otel
 from agent.rate_limiter import RateLimitExceeded, get_rate_limiter
 from agent.runtime_db import (close_pools, connect as pg_connect,
@@ -346,6 +347,21 @@ async def lifespan(app: FastAPI):
     # 1. logging (OTel provider/instrumentation are attached at module load above)
     setup_logging(os.getenv("LOG_LEVEL", "INFO"))
 
+    # The graph uses sync PostgreSQL/RAG helpers through asyncio.to_thread().
+    # The stdlib default executor (cpu_count+4) becomes the throughput ceiling
+    # when those calls wait on I/O; size it explicitly for I/O-heavy workers.
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        configured = int(os.getenv("ASYNCIO_THREAD_WORKERS", "0") or 0)
+        workers = configured if configured > 0 else max(
+            32, min(64, (os.cpu_count() or 2) * 4))
+        asyncio.get_running_loop().set_default_executor(
+            ThreadPoolExecutor(max_workers=workers,
+                               thread_name_prefix="cs-worker"))
+        logger.info("asyncio default executor workers=%s", workers)
+    except Exception:
+        logger.warning("failed to configure asyncio thread executor", exc_info=True)
+
     # 2. Check Redis before choosing the cross-worker schema-init lock.
     # Docker deployments override REDIS_URL to the Redis service hostname.
     _redis_available = await _check_redis()
@@ -436,8 +452,9 @@ async def lifespan(app: FastAPI):
 # Observability setup.
     # Redis availability was checked before schema initialization.
 
-# Observability setup.
-    get_trace_service()
+# Observability setup: traces are enqueued and written asynchronously to a
+# non-business sink (Redis Stream / separate trace PG / JSONL), never inline.
+    get_trace_writer()
     if prompt_registry is not None:
         try:
             seeded = seed_default_prompts(prompt_registry)
@@ -490,6 +507,8 @@ async def lifespan(app: FastAPI):
         if _inflight > 0:
             logger.warning("shutdown drain timeout with %d in-flight requests",
                            _inflight)
+        with contextlib.suppress(Exception):
+            await shutdown_trace_writer()
         await runner.shutdown()
         # Release the gateway's synchronous bridge loop / owned httpx pool too.
         # Import lazily so FastAPI startup remains independent of gateway setup.
@@ -869,18 +888,6 @@ class RegisterRequest(BaseModel):
     tenant_id: str = Field(default="default", min_length=1, max_length=128)
 
 
-# ============================================================
-# AGV / AMR 端点 —— 已下线
-# 当前版本不做 AGV 业务内容，所有 /api/agv/* 请求统一返回 503。
-# 恢复 AGV 业务时，用 git 历史中的原始实现替换本段。
-# ============================================================
-
-@app.api_route("/api/agv/{path:path}", methods=["GET", "POST"])
-async def agv_disabled(request: Request, path: str):
-    raise HTTPException(
-        status_code=503,
-        detail="AGV 服务在当前版本未启用（当前为手机客服系统）",
-    )
 
 
 @app.get("/api/recommendations")
@@ -1143,8 +1150,9 @@ async def _probe_readiness() -> tuple[int, Dict[str, Any]]:
 
     checks["redis"] = {"ok": _redis_available,
                        "degraded_mode": not _redis_available}
-    checks["graph"] = {"ok": runner._graph is not None}
-    if runner._graph is None:
+    graph_ready = runner._graph is not None or runner._async_graph is not None
+    checks["graph"] = {"ok": graph_ready}
+    if not graph_ready:
         ok = False
     checks["config"] = {
         "ok": bool(os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_KEY")),
@@ -1402,9 +1410,13 @@ async def chat(request: Request, payload: ChatRequest):
     session_id = _session_id_for_request(request)
     memory_user_id = _user_id_for_request(request)  # 长期记忆所属用户
     tenant_id = _tenant_for_request(request)
+    metrics.record_tenant_chat(tenant_id, "request")
     if payload.session_id:
-        owns_requested_session = _owns_session(
-            request, payload.session_id, allow_unregistered=True)
+        # This is a synchronous psycopg query; never block the asyncio event
+        # loop with it while other requests are streaming or waiting on timers.
+        owns_requested_session = await asyncio.to_thread(
+            _owns_session, request, payload.session_id,
+            allow_unregistered=True)
         if not owns_requested_session:
             raise HTTPException(status_code=403,
                                 detail="Session does not belong to authenticated user")
@@ -1419,7 +1431,7 @@ async def chat(request: Request, payload: ChatRequest):
     user_id = getattr(request.state, "auth_subject", "") or session_id
     limiter_user_id, limiter_session_id = _rate_limit_identity(request, session_id)
     await limiter.acquire(user_id=limiter_user_id, ip=_client_ip(request),
-                          session_id=limiter_session_id)
+                          session_id=limiter_session_id, tenant_id=tenant_id)
 
     idem_key = idempotency_key_from_headers(request.headers)
     trace = TraceSession(request_id=getattr(request.state, "request_id", "")
@@ -1448,9 +1460,11 @@ async def chat(request: Request, payload: ChatRequest):
         if result.get("interrupted"):
             result["reply_type"] = "escalated"
             await _record_escalation(session_id, message, result)
+        metrics.record_tenant_chat(tenant_id, "success")
         return JSONResponse(result, headers={
             "X-Response-Time": f"{(time.perf_counter() - started) * 1000:.1f}ms"})
     except BudgetExceededError as exc:
+        metrics.record_tenant_chat(tenant_id, "quota_exceeded")
         retry_after = max(1, int(getattr(exc, "retry_after", 60) or 60))
         return JSONResponse(status_code=429,
                             content={"error": "budget exhausted; please retry later",
@@ -1460,6 +1474,7 @@ async def chat(request: Request, payload: ChatRequest):
         return JSONResponse(status_code=413,
                             content={"error": "瀵硅瘽涓婁笅鏂囪繃闀匡紝璇峰紑鍚柊浼氳瘽"})
     except runner.GraphCapacityExceeded:
+        metrics.record_tenant_chat(tenant_id, "busy")
         alert_service.record("chat_error", 1)
         return JSONResponse(
             status_code=503,
@@ -1478,7 +1493,7 @@ async def chat(request: Request, payload: ChatRequest):
         return JSONResponse(status_code=500,
                             content={"error": "service temporarily unavailable; please retry later"})
     finally:
-        await get_trace_service(TRACE_DB).finalize_and_save(trace)
+        await get_trace_writer().submit(trace)
 
 
 async def _chat_sse(request: Request, session_id: str, message: str,
@@ -1518,6 +1533,7 @@ underlying async stream in finally.
     except ContextOverflowError:
         yield sse_format({"error": "context too long; please start a new session"})
     except runner.GraphCapacityExceeded:
+        metrics.record_tenant_chat(tenant_id, "busy")
         alert_service.record("chat_error", 1)
         yield sse_format({
             "error": "service busy; please retry shortly",
@@ -1534,7 +1550,75 @@ underlying async stream in finally.
         if gen is not None:
             with contextlib.suppress(Exception):
                 await gen.aclose()
-        await get_trace_service(TRACE_DB).finalize_and_save(trace)
+        await get_trace_writer().submit(trace)
+
+
+# ── Async task API (Redis Streams + independent Agent Worker) ─────────
+class TaskRequest(BaseModel):
+    task_type: str = Field(default="agent_task", pattern="^(agent_task|ticket_summary|memory_extract)$")
+    session_id: str = Field(default="", max_length=128)
+    message: str = Field(default="", max_length=8000)
+    user_id: str = Field(default="", max_length=128)
+    timeout: float = Field(default=120.0, ge=1.0, le=300.0)
+    payload: Dict[str, Any] = Field(default_factory=dict)
+
+
+@app.post("/api/tasks")
+async def create_task(request: Request, data: TaskRequest) -> dict:
+    """Enqueue a slow/complex task for an independent Agent Worker."""
+    from agent.task_queue import enqueue_task, task_queue_enabled
+    if not task_queue_enabled():
+        raise HTTPException(status_code=503, detail="Task queue is disabled")
+    tenant_id = _tenant_for_request(request)
+    session_id = data.session_id or _session_id_for_request(request) or f"task-{uuid4().hex[:12]}"
+    payload: Dict[str, Any] = dict(data.payload or {})
+    if data.task_type == "agent_task":
+        if not data.message.strip():
+            raise HTTPException(status_code=422, detail="message is required for agent_task")
+        payload.update({
+            "message": data.message.strip(),
+            "session_id": session_id,
+            "user_id": data.user_id or getattr(request.state, "auth_user_id", None) or "",
+            "timeout": data.timeout,
+            "tenant_id": tenant_id,
+        })
+    elif data.task_type == "memory_extract":
+        payload.setdefault("session_id", session_id)
+        payload.setdefault("user_id", data.user_id or getattr(request.state, "auth_user_id", None) or "")
+        payload.setdefault("user_message", data.message)
+    elif data.task_type == "ticket_summary":
+        payload.setdefault("session_id", session_id)
+    task_id = await enqueue_task(data.task_type, payload, tenant_id=tenant_id)
+    if not task_id:
+        raise HTTPException(status_code=503, detail="Task queue unavailable")
+    metrics.record_task_queue_event("enqueued", data.task_type)
+    return {"task_id": task_id, "status": "queued", "task_type": data.task_type,
+            "session_id": session_id, "tenant_id": tenant_id}
+
+
+@app.get("/api/tasks/{task_id}")
+async def read_task(task_id: str, request: Request) -> dict:
+    from agent.task_queue import get_task_status
+    doc = await get_task_status(task_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if str(doc.get("tenant_id") or "default") != _tenant_for_request(request):
+        raise HTTPException(status_code=404, detail="Task not found")
+    result_value = doc.get("result")
+    try:
+        parsed_result = json.loads(result_value) if result_value else None
+    except Exception:
+        parsed_result = result_value
+    return {
+        "task_id": doc.get("task_id", task_id),
+        "type": doc.get("type"),
+        "status": doc.get("status"),
+        "result": parsed_result,
+        "error": doc.get("error"),
+        "worker": doc.get("worker"),
+        "created_at": doc.get("created_at"),
+        "updated_at": doc.get("updated_at"),
+    }
 
 
 # Ratings and feedback endpoints.
