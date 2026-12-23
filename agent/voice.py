@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import logging
 import os
 import time
 import uuid
+import wave
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
@@ -30,8 +32,11 @@ logger = logging.getLogger("agent.voice")
 # Configuration
 # ============================================================
 
-ASR_MODEL = os.getenv("ASR_MODEL", "funasr").lower()  # funasr | whisper | sensevoice
-TTS_MODEL = os.getenv("TTS_MODEL", "cosyvoice").lower()  # cosyvoice | edge | gpt-sovits
+# Default to SiliconFlow's hosted SenseVoice/CosyVoice APIs when configured,
+# instead of silently falling back to a mock ASR/TTS that returns placeholder
+# text and silent audio.
+ASR_MODEL = os.getenv("ASR_MODEL", "siliconflow").lower()  # siliconflow | funasr | whisper | mock
+TTS_MODEL = os.getenv("TTS_MODEL", "siliconflow").lower()  # siliconflow | cosyvoice | edge | mock
 VAD_MODEL = os.getenv("VAD_MODEL", "silero").lower()  # silero | ten-vad
 
 ASR_SAMPLE_RATE = int(os.getenv("ASR_SAMPLE_RATE", "16000"))
@@ -203,6 +208,110 @@ class FunASREngine(ASREngine):
                     yield ASRResult(text=text, confidence=0.95, duration_ms=300)
         except Exception as e:
             logger.error("FunASR streaming failed: %s", e)
+
+
+def _siliconflow_api_key() -> str:
+    """Resolve the SiliconFlow key without logging or exposing it."""
+    return (
+        os.getenv("SILICONFLOW_API_KEY", "").strip()
+        or os.getenv("EMBEDDING_API_KEY", "").strip()
+        or os.getenv("RERANKER_API_KEY", "").strip()
+    )
+
+
+def _siliconflow_base_url() -> str:
+    return (
+        os.getenv("SILICONFLOW_BASE_URL", "").strip()
+        or os.getenv("EMBEDDING_BASE_URL", "").strip()
+        or os.getenv("RERANKER_BASE_URL", "").strip()
+        or "https://api.siliconflow.cn/v1"
+    ).rstrip("/")
+
+
+def _siliconflow_timeout() -> float:
+    try:
+        return max(5.0, float(os.getenv("SILICONFLOW_VOICE_TIMEOUT_SECONDS", "60")))
+    except (TypeError, ValueError):
+        return 60.0
+
+
+def _resolve_siliconflow_voice(voice: str) -> str:
+    voice = (voice or "").strip()
+    aliases = {
+        "customer_service_female": "FunAudioLLM/CosyVoice2-0.5B:claire",
+        "female": "FunAudioLLM/CosyVoice2-0.5B:claire",
+        "customer_service_male": "FunAudioLLM/CosyVoice2-0.5B:alex",
+        "male": "FunAudioLLM/CosyVoice2-0.5B:alex",
+    }
+    if voice in aliases:
+        return aliases[voice]
+    if voice.startswith("FunAudioLLM/CosyVoice2-0.5B:") or voice.startswith("fishaudio/"):
+        return voice
+    return "FunAudioLLM/CosyVoice2-0.5B:claire"
+
+
+class SiliconFlowASREngine(ASREngine):
+    """SiliconFlow hosted ASR (SenseVoiceSmall) via OpenAI-compatible HTTP API."""
+
+    def __init__(self, model: Optional[str] = None):
+        self.model = model or os.getenv("SILICONFLOW_ASR_MODEL", "FunAudioLLM/SenseVoiceSmall")
+
+    @staticmethod
+    def _pcm16_to_wav(audio_data: bytes, sample_rate: int) -> bytes:
+        if len(audio_data) % 2:
+            audio_data = audio_data[:-1]
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(sample_rate)
+            wav.writeframes(audio_data)
+        return buffer.getvalue()
+
+    @staticmethod
+    def _error_message(response) -> str:
+        try:
+            payload = response.json()
+            if isinstance(payload, dict):
+                return str(payload.get("message") or payload.get("error") or payload)[:300]
+        except Exception:
+            pass
+        return (response.text or "")[:300]
+
+    async def transcribe(self, audio_data: bytes, sample_rate: int, *, hotwords: Optional[List[str]] = None) -> ASRResult:
+        if not audio_data:
+            return ASRResult(text="", confidence=0.0, duration_ms=0.0)
+        api_key = _siliconflow_api_key()
+        if not api_key:
+            raise RuntimeError("语音识别未配置密钥：请设置 SILICONFLOW_API_KEY、EMBEDDING_API_KEY 或 RERANKER_API_KEY")
+        try:
+            import httpx
+        except ImportError as exc:
+            raise RuntimeError("语音识别缺少 httpx 依赖") from exc
+
+        t0 = time.perf_counter()
+        wav_bytes = self._pcm16_to_wav(audio_data, sample_rate)
+        url = f"{_siliconflow_base_url()}/audio/transcriptions"
+        headers = {"Authorization": f"Bearer {api_key}"}
+        files = {"file": ("audio.wav", wav_bytes, "audio/wav")}
+        data = {"model": self.model}
+        try:
+            async with httpx.AsyncClient(timeout=_siliconflow_timeout()) as client:
+                response = await client.post(url, headers=headers, files=files, data=data)
+        except Exception as exc:
+            raise RuntimeError(f"语音识别请求失败：{exc}") from exc
+        if response.status_code != 200:
+            raise RuntimeError(f"语音识别接口返回 {response.status_code}：{self._error_message(response)}")
+        try:
+            payload = response.json()
+        except Exception as exc:
+            raise RuntimeError("语音识别接口返回了无法解析的数据") from exc
+        text = str(payload.get("text") or "").strip() if isinstance(payload, dict) else ""
+        return ASRResult(
+            text=text,
+            confidence=1.0 if text else 0.0,
+            duration_ms=(time.perf_counter() - t0) * 1000,
+        )
 
 
 class MockASREngine(ASREngine):
@@ -405,6 +514,78 @@ class EdgeTTSEngine(TTSEngine):
             logger.error("EdgeTTS streaming failed: %s", e)
 
 
+class SiliconFlowTTSEngine(TTSEngine):
+    """SiliconFlow hosted CosyVoice2 TTS via OpenAI-compatible HTTP API."""
+
+    # CosyVoice returns MP3; the browser accumulates MP3 frames and plays them
+    # after the done frame, which avoids PCM chunk-boundary alignment issues.
+    audio_format = "mp3"
+
+    def __init__(self, model: Optional[str] = None):
+        self.model = model or os.getenv("SILICONFLOW_TTS_MODEL", "FunAudioLLM/CosyVoice2-0.5B")
+
+    @staticmethod
+    def _error_message(response) -> str:
+        try:
+            payload = response.json()
+            if isinstance(payload, dict):
+                return str(payload.get("message") or payload.get("error") or payload)[:300]
+        except Exception:
+            pass
+        return (response.text or "")[:300]
+
+    async def synthesize(self, text: str, voice: str = TTS_VOICE, speed: float = TTS_SPEED) -> TTSResult:
+        text = str(text or "").strip()
+        if not text:
+            return TTSResult(audio_data=b"", sample_rate=44100, duration_ms=0, format=self.audio_format)
+        api_key = _siliconflow_api_key()
+        if not api_key:
+            raise RuntimeError("语音合成未配置密钥：请设置 SILICONFLOW_API_KEY、EMBEDDING_API_KEY 或 RERANKER_API_KEY")
+        try:
+            import httpx
+        except ImportError as exc:
+            raise RuntimeError("语音合成缺少 httpx 依赖") from exc
+        try:
+            speed_value = min(4.0, max(0.25, float(speed or 1.0)))
+        except (TypeError, ValueError):
+            speed_value = 1.0
+        payload = {
+            "model": self.model,
+            "input": text,
+            "voice": _resolve_siliconflow_voice(voice),
+            "response_format": "mp3",
+            "sample_rate": 44100,
+            "speed": speed_value,
+            "stream": False,
+        }
+        url = f"{_siliconflow_base_url()}/audio/speech"
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+        t0 = time.perf_counter()
+        try:
+            async with httpx.AsyncClient(timeout=_siliconflow_timeout()) as client:
+                response = await client.post(url, headers=headers, json=payload)
+        except Exception as exc:
+            raise RuntimeError(f"语音合成请求失败：{exc}") from exc
+        if response.status_code != 200:
+            raise RuntimeError(f"语音合成接口返回 {response.status_code}：{self._error_message(response)}")
+        if not response.content:
+            raise RuntimeError("语音合成接口返回了空音频")
+        return TTSResult(
+            audio_data=response.content,
+            sample_rate=44100,
+            duration_ms=(time.perf_counter() - t0) * 1000,
+            format=self.audio_format,
+        )
+
+    async def synthesize_streaming(self, text: str, voice: str = TTS_VOICE, speed: float = TTS_SPEED) -> AsyncIterator[bytes]:
+        result = await self.synthesize(text, voice=voice, speed=speed)
+        if result.audio_data:
+            yield result.audio_data
+
+
 class MockTTSEngine(TTSEngine):
     """Mock TTS for testing."""
 
@@ -429,9 +610,11 @@ class MockTTSEngine(TTSEngine):
 # ============================================================
 
 def get_asr_engine() -> ASREngine:
+    if ASR_MODEL in {"siliconflow", "sensevoice", "sensevoice_small"}:
+        return SiliconFlowASREngine()
     if ASR_MODEL == "funasr":
         return FunASREngine()
-    elif ASR_MODEL == "mock":
+    if ASR_MODEL == "mock":
         return MockASREngine()
     return MockASREngine()
 
@@ -441,11 +624,13 @@ def get_vad_engine() -> VADEngine:
 
 
 def get_tts_engine() -> TTSEngine:
+    if TTS_MODEL in {"siliconflow", "cosyvoice2", "cosyvoice_cloud"}:
+        return SiliconFlowTTSEngine()
     if TTS_MODEL == "cosyvoice":
         return CosyVoiceEngine()
-    elif TTS_MODEL == "edge":
+    if TTS_MODEL == "edge":
         return EdgeTTSEngine()
-    elif TTS_MODEL == "mock":
+    if TTS_MODEL == "mock":
         return MockTTSEngine()
     return MockTTSEngine()
 
@@ -547,8 +732,7 @@ class VoiceSessionManager:
         session = await self.get_session(session_id)
         if not session:
             raise PermissionError("voice session not found")
-        if not session.audio_buffer or not session.vad_state.get("speech_started"):
-            session.audio_buffer.clear()
+        if not session.audio_buffer:
             session.vad_state.clear()
             return None
         audio_bytes = bytes(session.audio_buffer)
@@ -714,6 +898,11 @@ async def handle_voice_websocket(
 
             if msg_type in {"audio", "flush"}:
                 if not transcript:
+                    if msg_type == "flush":
+                        await websocket.send_json({
+                            "type": "error",
+                            "message": "未检测到有效语音，请靠近麦克风后重试",
+                        })
                     continue
                 await websocket.send_json({"type": "transcript", "text": transcript, "is_final": True})
                 await websocket.send_json({"type": "progress", "stage": "graph"})
