@@ -133,7 +133,15 @@ ROUTE_AFTER_SATISFACTION_MAP = {
 # Graph construction
 # ════════════════════════════════════════════════════════════════════
 
-def _build_core_graph():
+_ASYNC_GRAPH_IDS: set[int] = set()
+
+
+def is_async_graph(graph: object) -> bool:
+    """True when the compiled graph uses the native async node set."""
+    return bool(getattr(graph, "_cs_async_native", False)) or id(graph) in _ASYNC_GRAPH_IDS
+
+
+def _build_core_graph(async_mode: bool = False):
     """Build the StateGraph topology (deferred node imports)."""
     if StateGraph is None:
         raise RuntimeError(
@@ -142,15 +150,28 @@ def _build_core_graph():
 
     # Deferred import: nodes pulls in LLM/RAG integrations that may not be
     # present in minimal environments.
-    from .nodes import (
-        identify_intent,
-        generate_reply,
-        generate_suggestions,
-        check_satisfaction,
-        process_satisfaction,
-        escalate_to_human,
-        finalize,
-    )
+    if async_mode:
+        from .nodes import ASYNC_NODES
+        node_fns = ASYNC_NODES
+    else:
+        from .nodes import (
+            identify_intent,
+            generate_reply,
+            generate_suggestions,
+            check_satisfaction,
+            process_satisfaction,
+            escalate_to_human,
+            finalize,
+        )
+        node_fns = {
+            "identify_intent": identify_intent,
+            "generate_reply": generate_reply,
+            "generate_suggestions": generate_suggestions,
+            "check_satisfaction": check_satisfaction,
+            "process_satisfaction": process_satisfaction,
+            "escalate_to_human": escalate_to_human,
+            "finalize": finalize,
+        }
     try:
         from .tracing import wrap_node
     except Exception:  # pragma: no cover - tracing no-op on failure
@@ -159,13 +180,9 @@ def _build_core_graph():
     graph = StateGraph(CustomerServiceState)
 
     # 每个节点包一层 OTel child span（otel 不可用时 wrap_node 原样返回）。
-    graph.add_node("identify_intent", wrap_node("identify_intent", identify_intent))
-    graph.add_node("generate_reply", wrap_node("generate_reply", generate_reply))
-    graph.add_node("generate_suggestions", wrap_node("generate_suggestions", generate_suggestions))
-    graph.add_node("check_satisfaction", wrap_node("check_satisfaction", check_satisfaction))
-    graph.add_node("process_satisfaction", wrap_node("process_satisfaction", process_satisfaction))
-    graph.add_node("escalate_to_human", wrap_node("escalate_to_human", escalate_to_human))
-    graph.add_node("finalize", wrap_node("finalize", finalize))
+    # wrap_node is async-aware: async node callables stay coroutine functions.
+    for node_name, node_fn in node_fns.items():
+        graph.add_node(node_name, wrap_node(node_name, node_fn))
 
     graph.add_edge(START, "identify_intent")
     graph.add_edge("identify_intent", "generate_reply")
@@ -216,6 +233,49 @@ def make_checkpointer(db_path: str | None = None):
     return AsyncPostgresSaver.from_conn_string(_postgres_dsn())
 
 
+def make_async_postgres_checkpointer(dsn: str | None = None,
+                                     *, min_size: int | None = None,
+                                     max_size: int | None = None):
+    """Async context manager yielding ``(pool, checkpointer)``.
+
+    Uses a psycopg AsyncConnectionPool so concurrent async graph runs share
+    a bounded pool instead of serializing on one connection.
+    """
+    import contextlib
+    from psycopg_pool import AsyncConnectionPool
+    from psycopg.rows import dict_row
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+    resolved = _postgres_dsn(dsn)
+    min_n = int(min_size if min_size is not None else os.getenv("PG_POOL_MIN_SIZE", "1"))
+    max_n = int(max_size if max_size is not None else os.getenv("PG_POOL_MAX_SIZE", "20"))
+
+    @contextlib.asynccontextmanager
+    async def _cm():
+        pool = AsyncConnectionPool(
+            conninfo=resolved,
+            min_size=min_n,
+            max_size=max_n,
+            open=False,
+            kwargs={
+                "autocommit": True,
+                "prepare_threshold": 0,
+                "row_factory": dict_row,
+            },
+        )
+        await pool.open(wait=True, timeout=10)
+        try:
+            saver = AsyncPostgresSaver(pool)
+            await saver.setup()
+            logger.info("Checkpointer: AsyncPostgresSaver pool ready (min=%s max=%s)",
+                        min_n, max_n)
+            yield pool, saver
+        finally:
+            await pool.close()
+
+    return _cm()
+
+
 def make_sync_checkpointer(db_path: str | None = None):
     """Reject the removed SQLite checkpointer compatibility path."""
     raise RuntimeError(
@@ -260,7 +320,8 @@ def make_sync_postgres_checkpointer(dsn: str | None = None):
 
 def build_graph(checkpointer=None, *, use_sqlite: bool = False,
                 use_postgres: bool = False,
-                db_path: str | None = None):
+                db_path: str | None = None,
+                async_mode: bool = False):
     """Build and compile the customer-service agent graph.
 
     Args:
@@ -269,8 +330,10 @@ def build_graph(checkpointer=None, *, use_sqlite: bool = False,
         use_postgres: must remain True unless a ready PostgreSQL checkpointer
             is injected explicitly.
         db_path: retained for source compatibility; any value is rejected.
+        async_mode: compile the native-async node set (requires an async
+            checkpointer such as ``AsyncPostgresSaver``).
     """
-    graph = _build_core_graph()
+    graph = _build_core_graph(async_mode=async_mode)
 
     if use_sqlite or db_path:
         raise RuntimeError("SQLite checkpointing is disabled for this project")
@@ -279,11 +342,21 @@ def build_graph(checkpointer=None, *, use_sqlite: bool = False,
             raise RuntimeError(
                 "A PostgreSQL checkpointer is required; in-memory fallback is disabled"
             )
+        if async_mode:
+            raise RuntimeError(
+                "async_mode requires an injected async checkpointer "
+                "(use make_async_postgres_checkpointer())")
         checkpointer = make_sync_postgres_checkpointer()
 
     compiled = graph.compile(checkpointer=checkpointer)
-    logger.info("Customer service agent compiled; nodes=%s",
-                list(graph.nodes.keys()))
+    if async_mode:
+        _ASYNC_GRAPH_IDS.add(id(compiled))
+        try:
+            setattr(compiled, "_cs_async_native", True)
+        except Exception:
+            pass
+    logger.info("Customer service agent compiled; nodes=%s async=%s",
+                list(graph.nodes.keys()), async_mode)
     return compiled
 
 

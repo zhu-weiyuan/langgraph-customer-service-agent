@@ -183,11 +183,15 @@ def init_runtime_schema() -> None:
         ROOT / "migrations" / "003_complete_postgres_runtime.sql",
         ROOT / "migrations" / "004_refresh_tokens.sql",
         ROOT / "migrations" / "005_user_memory_schema_fix.sql",
-        # 006_agv_tools_and_audit.sql 已随 AGV 业务下线，不再对新库应用（文件保留在 git 历史）。
         ROOT / "migrations" / "007_knowledge_graph.sql",
         ROOT / "migrations" / "008_rag_index_versioning.sql",
     ]
     with connection() as conn:
+        # Serialize idempotent DDL across API workers, Worker pods and
+        # concurrent first requests.  Without a transaction-scoped advisory
+        # lock, parallel CREATE/ALTER statements can acquire AccessExclusive
+        # locks on different tables in opposite order and deadlock.
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (728193645,))
         for path in migration_files:
             if path.exists():
                 # 防御：剥离 UTF-8 BOM（Windows 编辑器/脚本重写易带入），

@@ -122,13 +122,28 @@ DEFAULT_SYNC_GRAPH_MAX_WORKERS = 8
 DEFAULT_SYNC_GRAPH_QUEUE_WAIT_SECONDS = 10.0
 
 
+class _AsyncStreamQueueAdapter:
+    """Adapt nodes' put_nowait(dict) calls to runner's (kind, payload) queue."""
+
+    def __init__(self, async_queue: asyncio.Queue):
+        self._queue = async_queue
+
+    def put_nowait(self, event: Any) -> None:
+        self._queue.put_nowait(("item", dict(event)))
+
+
 class GraphCapacityExceeded(RuntimeError):
     """The bounded synchronous graph executor could not admit a request in time."""
 
 
-# Module-level graph singleton (sync checkpointer, no event loop binding)
+# Module-level graph singletons. The native async graph is preferred; the
+# synchronous graph remains available as an explicit rollback path.
 _graph: Any = None
 _checkpointer_cm: Any = None
+_async_graph: Any = None
+_async_checkpointer_cm: Any = None
+_async_pool: Any = None
+_async_init_lock: Optional[asyncio.Lock] = None
 
 # The production graph currently exposes a synchronous ``invoke`` API because
 # its PostgreSQL checkpointer is synchronous. Keep those potentially long-lived
@@ -475,7 +490,7 @@ async def run(session_id: str, user_message: str, *,
               user_id: Optional[str] = None,
               tenant_id: Optional[str] = None) -> Dict[str, Any]:
     """Execute one round of conversation with sync and async graph support."""
-    graph = graph or _get_graph_sync()
+    graph = graph or await _get_active_graph()
     config = {"configurable": {"thread_id": session_id}}
     snap = await _existing_message_count(graph, config)
     state = build_initial_state(session_id, user_message,
@@ -535,7 +550,11 @@ async def run(session_id: str, user_message: str, *,
                 turn.__exit__(None, None, None)
             reset_gateway_context(token)
 
-    if has_async_invoke and not has_sync_invoke:
+    from .graph import is_async_graph
+    prefer_async = has_async_invoke and (
+        not has_sync_invoke or is_async_graph(graph)
+    )
+    if prefer_async:
         result_values = await asyncio.wait_for(_invoke_async(), timeout=effective_timeout)
     else:
         # Production currently uses the synchronous Postgres-backed graph. Keep
@@ -585,6 +604,7 @@ async def run_stream(session_id: str, user_message: str, *,
     got_first_token = False
     first_token_ms: Optional[float] = None
     streamed_any = False
+    streamed_text = ""
     output_chars = 0
 
     def _mark_progress(stage: str) -> None:
@@ -617,19 +637,20 @@ async def run_stream(session_id: str, user_message: str, *,
                          model_ttft_ms=first_token_ms)
 
     def _emit_token(text: Any) -> Optional[Dict[str, Any]]:
-        nonlocal streamed_any, output_chars
+        nonlocal streamed_any, streamed_text, output_chars
         text = str(text or "")
         if not text:
             return None
         _first_token_if_needed()
         streamed_any = True
+        streamed_text += text
         output_chars += len(text)
         return {"token": text}
 
     _mark_progress("analyzing")
     yield {"progress": "analyzing"}
 
-    graph = graph or _get_graph_sync()
+    graph = graph or await _get_active_graph()
     config = {"configurable": {"thread_id": session_id}}
     snap = await _existing_message_count(graph, config)
     state = build_initial_state(session_id, user_message,
@@ -658,18 +679,25 @@ async def run_stream(session_id: str, user_message: str, *,
     result_values: Dict[str, Any] = {}
     interrupted = False
     astream = getattr(graph, "astream", None)
-    use_async_stream = callable(astream) and not callable(getattr(graph, "invoke", None))
+    from .graph import is_async_graph
+    use_async_stream = callable(astream) and (
+        not callable(getattr(graph, "invoke", None)) or is_async_graph(graph)
+    )
 
     if use_async_stream:
-        # Async-only graphs (and modern async LangGraph adapters) are consumed
-        # through a small queue so the request timeout covers the whole stream.
+        # Async graphs are consumed through a small queue so the request
+        # timeout covers the whole stream and cancellation propagates to
+        # in-flight async LLM/tool calls.
         async_queue: asyncio.Queue = asyncio.Queue()
 
         async def _produce(mode: Any) -> None:
+            from . import nodes as _nodes
             token = set_gateway_context(tenant_id=tenant_id or "default", user_id=user_id,
                                         trace_id=getattr(trace_session, "request_id", "") or "",
                                         idempotency_key=idempotency_key, trace_session=trace_session,
                                         scene="chat")
+            stream_ctx_token = _nodes._stream_queue_var.set(
+                _AsyncStreamQueueAdapter(async_queue))
             turn = conversation_turn(_otel_ctx, **_span_attrs) if conversation_turn else None
             if turn is not None:
                 turn.__enter__()
@@ -683,6 +711,7 @@ async def run_stream(session_id: str, user_message: str, *,
             except BaseException as exc:
                 await async_queue.put(("error", exc))
             finally:
+                _nodes._stream_queue_var.reset(stream_ctx_token)
                 if turn is not None:
                     turn.__exit__(None, None, None)
                 reset_gateway_context(token)
@@ -716,14 +745,25 @@ async def run_stream(session_id: str, user_message: str, *,
                 if isinstance(raw, tuple) and len(raw) == 2 and raw[0] in {"messages", "updates"}:
                     mode, payload = raw
                     if mode == "messages":
+                        # Nodes publish true provider deltas through the stream
+                        # queue adapter.  LangGraph's "messages" mode also emits
+                        # the completed AIMessage at node end; skip only that
+                        # duplicate, while preserving distinct message chunks
+                        # from graphs that rely on messages-mode streaming.
                         chunk = payload[0] if isinstance(payload, tuple) and payload else payload
-                        was_first = not got_first_token
-                        token_frame = _emit_token(_message_content(chunk))
-                        if was_first and token_frame:
-                            yield {"progress": "first_token",
-                                   "ttft_ms": round(first_token_ms or 0, 2)}
-                        if token_frame:
-                            yield token_frame
+                        message_text = str(_message_content(chunk) or "")
+                        is_duplicate_final = bool(
+                            message_text and streamed_text
+                            and message_text.strip() == streamed_text.strip()
+                        )
+                        if message_text and not is_duplicate_final:
+                            was_first = not got_first_token
+                            token_frame = _emit_token(message_text)
+                            if was_first and token_frame:
+                                yield {"progress": "first_token",
+                                       "ttft_ms": round(first_token_ms or 0, 2)}
+                            if token_frame:
+                                yield token_frame
                     else:
                         update = payload if isinstance(payload, dict) else {}
                         for node, delta in update.items():
@@ -982,16 +1022,55 @@ def _get_graph_sync() -> Any:
     return _graph
 
 
-async def prewarm() -> bool:
-    """Lifespan startup: ensure graph is compiled and checkpointer ready.
+def graph_async_enabled() -> bool:
+    return os.getenv("GRAPH_ASYNC_ENABLED", "1").strip().lower() not in {
+        "0", "false", "no", "off"}
 
-    Returns False (instead of blocking or crashing) when PostgreSQL is
-    unavailable so that health/readiness endpoints and unit tests can
-    still run against the FastAPI lifespan without a live database.
-    """
+
+async def _get_graph_async() -> Any:
+    """Get or create the native-async graph + pooled AsyncPostgresSaver."""
+    global _async_graph, _async_checkpointer_cm, _async_pool, _async_init_lock
+    if _async_graph is not None:
+        return _async_graph
+    if _async_init_lock is None:
+        _async_init_lock = asyncio.Lock()
+    async with _async_init_lock:
+        if _async_graph is not None:
+            return _async_graph
+        from agent.graph import build_graph, make_async_postgres_checkpointer
+        cm = make_async_postgres_checkpointer()
+        pool, saver = await cm.__aenter__()
+        try:
+            graph = build_graph(checkpointer=saver, async_mode=True)
+        except Exception:
+            await cm.__aexit__(*__import__("sys").exc_info())
+            raise
+        _async_pool = pool
+        _async_checkpointer_cm = cm
+        _async_graph = graph
+        logger.info("graph initialized: native async graph + AsyncPostgresSaver pool")
+        return graph
+
+
+async def _get_active_graph() -> Any:
+    """Return the async graph when enabled, falling back to sync on failure."""
+    if graph_async_enabled():
+        try:
+            return await _get_graph_async()
+        except Exception as exc:
+            logger.warning("async graph unavailable (%s); falling back to sync graph", exc)
+    return _get_graph_sync()
+
+
+async def prewarm() -> bool:
+    """Lifespan startup: ensure graph is compiled and checkpointer ready."""
     try:
-        graph = _get_graph_sync()
-        logger.info("graph prewarm: ok (PostgreSQL checkpointer)")
+        if graph_async_enabled():
+            await _get_graph_async()
+            logger.info("graph prewarm: ok (native async graph + AsyncPostgresSaver)")
+            return True
+        _get_graph_sync()
+        logger.info("graph prewarm: ok (sync graph, PostgreSQL checkpointer)")
         return True
     except Exception as exc:
         logger.warning("graph prewarm: unavailable (%s)", exc)
@@ -999,8 +1078,21 @@ async def prewarm() -> bool:
 
 
 async def shutdown() -> None:
-    """Close the PostgreSQL checkpointer and clear the graph singleton."""
-    global _graph, _checkpointer_cm
+    """Close checkpointers/pools and clear graph singletons."""
+    global _graph, _checkpointer_cm, _async_graph, _async_checkpointer_cm
+    global _async_pool, _async_init_lock
+    async_cm = _async_checkpointer_cm
+    _async_graph = None
+    _async_checkpointer_cm = None
+    _async_pool = None
+    _async_init_lock = None
+    if async_cm is not None:
+        try:
+            await async_cm.__aexit__(None, None, None)
+            logger.info("async PostgreSQL checkpointer pool closed")
+        except Exception:
+            logger.warning("closing async checkpointer failed", exc_info=True)
+
     graph = _graph
     _graph = None
     _checkpointer_cm = None

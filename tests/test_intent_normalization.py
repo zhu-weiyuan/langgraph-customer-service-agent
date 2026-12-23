@@ -53,6 +53,21 @@ def test_node_valid_intent_passes_through():
     assert result["intent"] == "complaint"
 
 
+def test_business_rule_guards_against_llm_chat_misclassification():
+    """短口语业务请求（如“你给我推荐啊。”）不能被 LLM 误判为闲聊而跳过 RAG。"""
+    with mock.patch(
+        "agent.nodes._call_llm_json",
+        return_value={"intent": "chat", "ending": False},
+    ), mock.patch(
+        "agent.nodes.sentiment_analyze",
+        return_value={"emotion": "neutral", "intensity": 1},
+    ):
+        result = _identify_intent_inner(_state("你给我推荐啊。"))
+    assert result["intent"] == "consult"
+    assert result["intent_detail"] == "product_recommend"
+    assert result["ending"] is False
+
+
 def test_normalize_intent_pure_function():
     assert memory.normalize_intent("类型") == "consult"
     assert memory.normalize_intent("") == "consult"

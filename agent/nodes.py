@@ -8,6 +8,8 @@
 4. 满意 → 结束语；不满意 → 重试或转人工
 """
 
+import asyncio
+import contextvars
 import time
 import logging
 import threading
@@ -31,17 +33,26 @@ logger = logging.getLogger("agent.nodes")
 # Only reply generation writes token events; the runner forwards them immediately as SSE.
 _stream_queue = None
 _stream_queue_local = threading.local()
+# Async graph execution runs in the request event loop, so the per-request
+# event queue is propagated with a ContextVar instead of thread-local state.
+_stream_queue_var: contextvars.ContextVar = contextvars.ContextVar(
+    "cs_stream_queue", default=None)
 
 
 def _active_stream_queue():
-    return getattr(_stream_queue_local, "queue", None) or _stream_queue
+    return (_stream_queue_var.get() or getattr(_stream_queue_local, "queue", None)
+            or _stream_queue)
 
 
 def _emit_stream_event(event: Dict[str, Any]) -> None:
     stream_queue = _active_stream_queue()
     if stream_queue is not None:
         with suppress(Exception):
-            stream_queue.put(dict(event))
+            if hasattr(stream_queue, "put_nowait"):
+                # Works for both queue.Queue (sync path) and asyncio.Queue.
+                stream_queue.put_nowait(dict(event))
+            else:
+                stream_queue.put(dict(event))
 
 
 def _emit_stream_progress(stage: str) -> None:
@@ -190,6 +201,10 @@ from .context_compaction import get_compactor
 
 # Security: prompt injection defense
 from .security.prompt_guard import reinforce_system_prompt
+from .response_sanitizer import (
+    StreamingCitationFilter,
+    strip_citation_markers,
+)
 
 # Base system prompt (without security layer)
 _BASE_SYSTEM_PROMPT = """你是一个专业的智能客服助手，服务于"小米科技"公司。
@@ -207,7 +222,8 @@ _BASE_SYSTEM_PROMPT = """你是一个专业的智能客服助手，服务于"小
 - 根据用户的问题给出有针对性的回答，不要模板化
 - 如果用户投诉，先道歉再解决问题
 - 如果不确定，诚实说不知道，不要编造信息
-- 优先使用下方参考资料中的信息回答产品相关问题"""
+- 优先使用下方参考资料中的信息回答产品相关问题
+- 不要在回复中出现 [1]、[2]、[3] 等引用编号或【1】这类标记，参考资料只作为你内部的回答依据"""
 
 # Security-hardened system prompt with anti-injection instructions
 SYSTEM_PROMPT = reinforce_system_prompt(_BASE_SYSTEM_PROMPT)
@@ -222,10 +238,10 @@ RAG_SYSTEM_PROMPT_TEMPLATE = SYSTEM_PROMPT + """
 # 引用纪律：防幻觉 + 防错引（Faithfulness / Citation Accuracy 加固）
 RAG_SYSTEM_PROMPT_TEMPLATE += """
 
-引用纪律（必须遵守）：
+回答纪律（必须遵守）：
 - 回答中的每个事实点都必须能在上方参考资料中找到依据，禁止补充资料之外的信息
-- 引用编号 [n] 必须对应上方编号为 n 的那条资料，且只引用你实际用到的资料
-- 如果某条资料与问题无关或你未使用它，不要引用它
+- 不要输出 [1]、[2]、[3] 等引用编号或【1】这类标记；参考资料只作为你内部依据，直接自然回答
+- 如果某条资料与问题无关或你未使用它，不要提及或引用它
 - 不确定或资料缺失时，直接说"这个我暂时无法确认"，不要编造"""
 
 
@@ -249,15 +265,20 @@ def _call_llm(messages: List[dict], system: str = SYSTEM_PROMPT,
     )
     gateway = get_llm_gateway()
     if not stream:
-        return gateway.chat_sync(request).content
+        return strip_citation_markers(gateway.chat_sync(request).content)
     _emit_stream_progress("generating")
     parts: List[str] = []
+    citation_filter = StreamingCitationFilter()
     for token in gateway.stream_sync(request):
-        token = str(token or "")
-        if not token:
+        cleaned = citation_filter.feed(str(token or ""))
+        if not cleaned:
             continue
-        parts.append(token)
-        _emit_stream_event({"token": token})
+        parts.append(cleaned)
+        _emit_stream_event({"token": cleaned})
+    tail = citation_filter.flush()
+    if tail:
+        parts.append(tail)
+        _emit_stream_event({"token": tail})
     return "".join(parts)
 
 
@@ -344,6 +365,14 @@ def _identify_intent_inner(state: Dict[str, Any]) -> Dict[str, Any]:
     ending = bool(result.get('ending', False) or intent == "ending")
     domain = parse_intent(user_message, llm_hint=result.get("intent_detail"),
                           llm_slots=result.get("slots"))
+    # The small LLM classifier occasionally labels short/implicit business
+    # requests such as "你给我推荐啊。" as chat/ending.  Deterministic domain
+    # rules already matched a concrete phone-service intent (e.g. 推荐 ->
+    # product_recommend), so trust that business signal and do not let the
+    # fast chat/ending reply bypass RAG/LLM generation.
+    if domain.source.startswith("rule:") and intent in {"chat", "ending"}:
+        intent = "complaint" if domain.intent == "complaint" else "consult"
+        ending = False
     command_plan = build_command_plan(domain)
     multi_agent_plan = build_multi_agent_plan(
         message=user_message, domain_intent=domain.intent, slots=domain.slots,
@@ -729,7 +758,7 @@ def _generate_reply_inner(state: Dict[str, Any]) -> Dict[str, Any]:
         state=state,
     )
 
-    # 复杂请求的协调计划（AGV 业务已下线；写操作工具计划当前恒为空）
+    # 复杂请求的协调计划（写操作工具计划当前恒为空）
     multi_agent_plan = state.get("multi_agent_plan") or {}
     if multi_agent_plan.get("enabled"):
         ctx["system_prompt"] += (
@@ -739,6 +768,7 @@ def _generate_reply_inner(state: Dict[str, Any]) -> Dict[str, Any]:
         )
 
     reply = _call_llm(ctx['context_messages'], ctx['system_prompt'], max_tokens=512, stream=True)
+    reply = strip_citation_markers(reply)
     if not reply or not reply.strip():
         reply = "抱歉，我现在无法生成回复，请稍后再试。"
     ai_message = AIMessage(content=reply)
@@ -800,6 +830,22 @@ def _extract_long_term_memory_async(user_id: str, user_message: str, session_id:
 def _schedule_long_term_memory_extraction(user_id: str, user_message: str, session_id: str) -> None:
     if not (user_id and user_message and session_id):
         return
+    # Prefer the Redis Streams queue + independent Agent Worker. If Redis is
+    # unavailable, fall back to the bounded in-process best-effort executor.
+    try:
+        from .task_queue import enqueue_task_sync, task_queue_enabled
+        if task_queue_enabled() and isinstance(_memory_extract_executor, ThreadPoolExecutor):
+            tenant_id = str(get_gateway_context().get("tenant_id") or "default")
+            task_id = enqueue_task_sync("memory_extract", {
+                "user_id": user_id,
+                "user_message": user_message,
+                "session_id": session_id,
+            }, tenant_id=tenant_id)
+            if task_id:
+                logger.debug("memory extraction enqueued: task=%s session=%s", task_id, session_id)
+                return
+    except Exception:
+        logger.warning("failed to enqueue memory extraction; using local fallback", exc_info=True)
     if not _memory_extract_slots.acquire(blocking=False):
         logger.warning("long-term memory indexing queue full: session=%s", session_id)
         return
@@ -840,9 +886,34 @@ def _schedule_ticket_summary(
     emotion_intensity: int,
     satisfaction: Optional[bool],
 ) -> None:
-    """Queue a bounded, non-blocking ticket summary after a conversation ends."""
+    """Queue a ticket summary asynchronously (Redis Streams first, local fallback)."""
     if not (session_id and len(messages) >= 2):
         return
+    try:
+        from .task_queue import enqueue_task_sync, task_queue_enabled
+        if task_queue_enabled() and isinstance(_ticket_summary_executor, ThreadPoolExecutor):
+            serialized: List[Dict[str, str]] = []
+            for msg in messages:
+                if isinstance(msg, HumanMessage):
+                    role = "human"
+                elif isinstance(msg, AIMessage):
+                    role = "ai"
+                else:
+                    continue
+                serialized.append({"role": role, "content": str(msg.content or "")})
+            tenant_id = str(get_gateway_context().get("tenant_id") or "default")
+            task_id = enqueue_task_sync("ticket_summary", {
+                "session_id": session_id,
+                "messages": serialized,
+                "emotion": emotion,
+                "emotion_intensity": emotion_intensity,
+                "satisfaction": satisfaction,
+            }, tenant_id=tenant_id)
+            if task_id:
+                logger.debug("ticket summary enqueued: task=%s session=%s", task_id, session_id)
+                return
+    except Exception:
+        logger.warning("failed to enqueue ticket summary; using local fallback", exc_info=True)
     if not _ticket_summary_slots.acquire(blocking=False):
         logger.warning("ticket summary queue full: session=%s", session_id)
         return
@@ -1040,4 +1111,246 @@ def finalize(state: Dict[str, Any]) -> Dict[str, Any]:
 
     logger.info("conversation finalized: session=%s suggestions=%d", session_id, len(suggestions))
     return {'messages': [ai_message], 'suggestions': suggestions}
+
+
+# ============================================================
+# Async native graph nodes (true async execution path)
+#
+# These mirror the synchronous nodes but await the LLM gateway directly.
+# Blocking legacy integrations (RAG/DB/memory) are isolated with
+# asyncio.to_thread so the event loop never blocks on them.
+# ============================================================
+
+def _build_gateway_request(messages: List[dict], system: str, max_tokens: int,
+                           scene: str, prompt_version: str) -> GatewayRequest:
+    full_messages: List[dict] = []
+    if system:
+        full_messages.append({"role": "system", "content": system})
+    full_messages.extend(messages or [])
+    scoped = get_gateway_context()
+    return GatewayRequest(
+        messages=full_messages,
+        scene=scene,
+        tenant_id=str(scoped.get("tenant_id") or "default"),
+        user_id=scoped.get("user_id"),
+        trace_id=str(scoped.get("trace_id") or ""),
+        idempotency_key=scoped.get("idempotency_key"),
+        max_output_tokens=max_tokens,
+        metadata={"prompt_version": prompt_version},
+    )
+
+
+async def _acall_llm(messages: List[dict], system: str = SYSTEM_PROMPT,
+                     max_tokens: int = 512, *, stream: bool = False) -> str:
+    scoped = get_gateway_context()
+    request = _build_gateway_request(
+        messages, system, max_tokens,
+        scene=str(scoped.get("scene") or "chat"), prompt_version="chat-v1")
+    gateway = get_llm_gateway()
+    if not stream:
+        response = await gateway.chat(request)
+        return strip_citation_markers(response.content)
+    _emit_stream_progress("generating")
+    parts: List[str] = []
+    citation_filter = StreamingCitationFilter()
+    async for event in gateway.stream(request):
+        if isinstance(event, dict):
+            if event.get("done"):
+                break
+            token = event.get("token")
+        else:
+            token = event
+        cleaned = citation_filter.feed(str(token or ""))
+        if not cleaned:
+            continue
+        parts.append(cleaned)
+        _emit_stream_event({"token": cleaned})
+    tail = citation_filter.flush()
+    if tail:
+        parts.append(tail)
+        _emit_stream_event({"token": tail})
+    return "".join(parts)
+
+
+async def _acall_llm_json(
+    messages: List[dict], system: str, max_tokens: int = 256, *,
+    scene: str = "intent_classification", required_keys: tuple[str, ...] = (),
+) -> dict:
+    request = _build_gateway_request(
+        messages, system, max_tokens, scene=scene,
+        prompt_version="structured-node-v1")
+    try:
+        response = await get_llm_gateway().chat(request)
+    except Exception:
+        logger.warning("structured async LLM node call failed: scene=%s", scene, exc_info=True)
+        return {}
+    return parse_json_object(response.content, required_keys=required_keys) or {}
+
+
+async def aidentify_intent(state: Dict[str, Any]) -> Dict[str, Any]:
+    started = time.monotonic()
+    try:
+        messages = state.get("messages", [])
+        user_message = ""
+        for msg in reversed(messages):
+            if isinstance(msg, HumanMessage):
+                user_message = msg.content
+                break
+        if not user_message:
+            return {"intent": "consult", "ending": False,
+                    "emotion": "neutral", "emotion_intensity": 1}
+
+        result = await _acall_llm_json(
+            [{"role": "user", "content": user_message}],
+            INTENT_SYSTEM, scene="intent_classification",
+            required_keys=("intent",))
+        intent = result.get("intent", "consult")
+        if intent not in {"consult", "complaint", "chat", "ending"}:
+            intent = "consult"
+        ending = bool(result.get("ending", False) or intent == "ending")
+        domain = parse_intent(user_message, llm_hint=result.get("intent_detail"),
+                              llm_slots=result.get("slots"))
+        if domain.source.startswith("rule:") and intent in {"chat", "ending"}:
+            intent = "complaint" if domain.intent == "complaint" else "consult"
+            ending = False
+        command_plan = build_command_plan(domain)
+        multi_agent_plan = build_multi_agent_plan(
+            message=user_message, domain_intent=domain.intent, slots=domain.slots,
+            command_plan=command_plan.to_dict(),
+        )
+        # sentiment_analyze may fall back to a synchronous LLM call; run it in
+        # a worker thread so one slow classification cannot freeze the asyncio
+        # event loop for every concurrent request.
+        sentiment = await asyncio.to_thread(
+            sentiment_analyze, user_message,
+            cache_key=state.get("session_id", "") + user_message[:30])
+        return {
+            "intent": intent,
+            "intent_detail": domain.intent,
+            "slots": domain.slots,
+            "command_plan": command_plan.to_dict(),
+            "ending": ending,
+            "emotion": sentiment.get("emotion", "neutral"),
+            "emotion_intensity": sentiment.get("intensity", 1),
+            "multi_agent_plan": multi_agent_plan,
+        }
+    finally:
+        if record_node_duration:
+            record_node_duration("identify_intent", (time.monotonic() - started) * 1000)
+
+
+async def agenerate_reply(state: Dict[str, Any]) -> Dict[str, Any]:
+    started = time.monotonic()
+    try:
+        intent = state.get("intent", "consult")
+        if intent in ("chat", "ending"):
+            return await asyncio.to_thread(_get_chat_ending_reply, intent, state)
+
+        retry_count = state.get("retry_count", 0)
+        messages = state.get("messages", [])
+        session_id = state.get("session_id", "")
+        emotion = state.get("emotion", "neutral")
+        emotion_intensity = state.get("emotion_intensity", 1)
+        ctx = await asyncio.to_thread(
+            build_reply_context,
+            messages=messages, intent=intent, session_id=session_id,
+            emotion=emotion, emotion_intensity=emotion_intensity,
+            retry_count=retry_count, user_id=state.get("user_id", "") or "",
+            state=state,
+        )
+        multi_agent_plan = state.get("multi_agent_plan") or {}
+        if multi_agent_plan.get("enabled"):
+            ctx["system_prompt"] += (
+                "\n\n## 任务协调计划\n"
+                + __import__("json").dumps(multi_agent_plan, ensure_ascii=False)
+                + "\n按步骤回答；不得绕过权限、确认或工具安全策略。"
+            )
+        reply = await _acall_llm(
+            ctx["context_messages"], ctx["system_prompt"],
+            max_tokens=512, stream=True)
+        reply = strip_citation_markers(reply)
+        if not reply or not reply.strip():
+            reply = "抱歉，我现在无法生成回复，请稍后再试。"
+        ai_message = AIMessage(content=reply)
+        if session_id and ctx["latest_user"]:
+            await asyncio.to_thread(
+                save_conversation,
+                session_id=session_id,
+                user_message=ctx["latest_user"],
+                bot_reply=reply,
+                intent=intent,
+                emotion=emotion,
+                emotion_intensity=emotion_intensity,
+                user_id=state.get("user_id", "") or None,
+            )
+        await asyncio.to_thread(
+            _schedule_long_term_memory_extraction,
+            state.get("user_id", "") or session_id,
+            ctx["latest_user"], session_id)
+        rag_info = ctx.get("rag_info") or {}
+        return {
+            "messages": [ai_message], "bot_reply": reply,
+            "rag_results": rag_info.get("hits") or [],
+            "rag_round": int(rag_info.get("rounds") or 0),
+            "graph_entities": list(rag_info.get("graph_entities") or []),
+            "graph_hits": int(rag_info.get("graph_hits") or 0),
+            "graph_used": bool(rag_info.get("graph_used")),
+        }
+    finally:
+        if record_node_duration:
+            record_node_duration("generate_reply", (time.monotonic() - started) * 1000)
+
+
+async def aprocess_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
+    started = time.monotonic()
+    try:
+        user_msg = next((msg.content for msg in reversed(state.get("messages", []))
+                         if isinstance(msg, HumanMessage)), "")
+        retry_count = state.get("retry_count", 0)
+        if not user_msg:
+            return {"satisfaction": None, "retry_count": retry_count}
+        satisfaction, source = _classify_satisfaction_rule(user_msg)
+        if satisfaction is None:
+            result = await _acall_llm_json(
+                [{"role": "user", "content": f"用户回复：{user_msg}\n判断用户对服务是否满意。"}],
+                SATISFACTION_SYSTEM,
+                scene="satisfaction_classification",
+                required_keys=("satisfied",))
+            value = result.get("satisfied")
+            satisfaction = value if isinstance(value, bool) else None
+            source = "llm" if satisfaction is not None else "unknown"
+        new_retry = retry_count + (1 if satisfaction is False else 0)
+        logger.info("satisfaction classified (async): session=%s satisfied=%s source=%s retry=%s",
+                    state.get("session_id", ""), satisfaction, source, new_retry)
+        return {"satisfaction": satisfaction, "retry_count": new_retry}
+    finally:
+        if record_node_duration:
+            record_node_duration("process_satisfaction", (time.monotonic() - started) * 1000)
+
+
+async def agenerate_suggestions(state: Dict[str, Any]) -> Dict[str, Any]:
+    return generate_suggestions(state)
+
+
+async def acheck_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
+    return check_satisfaction(state)
+
+
+async def aescalate_to_human(state: Dict[str, Any]) -> Dict[str, Any]:
+    return escalate_to_human(state)
+
+
+async def afinalize(state: Dict[str, Any]) -> Dict[str, Any]:
+    return await asyncio.to_thread(finalize, state)
+
+
+ASYNC_NODES = {
+    "identify_intent": aidentify_intent,
+    "generate_reply": agenerate_reply,
+    "generate_suggestions": agenerate_suggestions,
+    "check_satisfaction": acheck_satisfaction,
+    "process_satisfaction": aprocess_satisfaction,
+    "escalate_to_human": aescalate_to_human,
+    "finalize": afinalize,
+}
 
