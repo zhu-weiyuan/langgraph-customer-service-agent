@@ -6,7 +6,7 @@ from agent.token_estimator import estimate_messages_tokens, estimate_tokens
 
 def test_monitor_estimator_delegates_to_unified_token_estimator():
     estimator = TokenEstimator()
-    text = "智能音箱 WiFi 连接失败，错误码 E-200"
+    text = "小米手机 WiFi 连接失败，错误码 E-200"
 
     assert estimator.estimate_text(text) == estimate_tokens(text)
     assert estimator.estimate_messages([

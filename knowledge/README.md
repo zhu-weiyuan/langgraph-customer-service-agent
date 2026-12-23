@@ -1,6 +1,6 @@
 # 小米 / Redmi 手机知识库
 
-本目录只存放当前智能客服可检索的 **小米与 Redmi 手机** 资料，已移除智能音箱、SmartLink 等旧领域内容。
+本目录只存放当前智能客服可检索的 **小米与 Redmi 手机** 资料，已移除旧业务领域内容。
 
 ## 文档分工
 
@@ -37,4 +37,4 @@ python scripts/ingest_knowledge.py --prune-stale
 python -c "from agent.rag_backend import retrieve; print(retrieve('你卖啥东西', 3))"
 ```
 
-评测资料统一放在 `eval/`，旧智能家居资料已归档到 `archive/legacy_smart_home_20260829/`。
+评测资料统一放在 `eval/`。

@@ -24,7 +24,7 @@ def test_intent_drives_recommendations():
         limit=4,
     )
     ids = [r["id"] for r in recs]
-    # AGV 故障相关的问题应该优先
+    # 故障类问题应该优先
     assert ids[0] == "charge-fault" or ids[0] == "repair"
 
 

@@ -103,7 +103,7 @@ class TestParseResult(unittest.TestCase):
     def test_classify_types(self):
         self.assertEqual(runner.classify_message("请问您对服务还满意吗"), "satisfaction")
         self.assertEqual(runner.classify_message("再见，祝您生活愉快"), "closing")
-        self.assertEqual(runner.classify_message("音箱重启即可"), "reply")
+        self.assertEqual(runner.classify_message("手机重启即可"), "reply")
 
     def test_chunk_text(self):
         self.assertEqual(runner.chunk_text(""), [])

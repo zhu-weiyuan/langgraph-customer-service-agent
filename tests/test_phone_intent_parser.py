@@ -1,4 +1,4 @@
-"""手机客服业务意图解析测试（替代已下线的 AGV 意图解析测试）。"""
+"""手机客服业务意图解析测试。"""
 from agent.domain.command_policy import build_command_plan
 from agent.domain.intent_parser import PHONE_INTENTS, parse_intent
 
@@ -57,17 +57,15 @@ def test_complaint_intent():
         assert result.intent == "complaint", f"{message} -> {result.intent}"
 
 
-def test_no_agv_intents_or_commands():
-    """AGV 业务已下线：任何输入都不应产生 AGV 意图或受控工具计划。"""
+def test_no_controlled_commands():
+    """当前没有受控写工具：任何输入都不应产生可执行工具计划。"""
     for message in (
-        "查询 AGV-07 当前电量",
-        "暂停 AGV-07 的任务",
-        "AGV-08 故障码 E102 怎么处理？",
-        "给 AGV-07 创建维修工单",
+        "取消刚才的操作",
+        "帮我修改收货地址",
+        "把订单状态改成已发货",
+        "帮我创建维修工单",
     ):
         result = parse_intent(message)
-        assert not result.intent.startswith("agv_"), message
-        assert "agv" not in result.intent, message
         assert result.command is None, message
         plan = build_command_plan(result)
         assert plan.tool_name is None

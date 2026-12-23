@@ -1,8 +1,8 @@
 """手机客服业务意图解析（确定性规则，无 LLM 依赖）。
 
-AGV/AMR 相关内容已下线（当前版本不做 AGV 业务）。本模块把用户消息分类到
-手机客服业务意图（与 agent/recommendations.INTENT_DEFAULT_RECOMMENDATIONS 的
-key 一一对齐），供推荐系统、RAG 策略与多智能体协调使用。
+本模块把用户消息分类到手机客服业务意图（与
+agent/recommendations.INTENT_DEFAULT_RECOMMENDATIONS 的 key 一一对齐），
+供推荐系统、RAG 策略与多智能体协调使用。
 
 设计原则：
 - 纯确定性正则规则，可离线评测、可审计

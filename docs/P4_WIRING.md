@@ -120,6 +120,6 @@ cron（脚本 docstring 内亦有）：
 high_weight 5,权重 3），字段
 `id/category/difficulty/query/expected_keywords/should_refuse/weight`。
 业务面取自 README/eval.py 的知识域（WiFi/蓝牙/退货/保修/物流/发票/价格/
-优惠/云服务/智能家居）。staged 内容中无 knowledge/ 与旧 bad_cases.jsonl，
+优惠/云服务/手机售后）。staged 内容中无 knowledge/ 与旧 bad_cases.jsonl，
 故按 README 描述的业务生成；若线上存在旧 bad_cases.jsonl，可把高频失败
 query 追加为新的 golden 行（同 schema）。

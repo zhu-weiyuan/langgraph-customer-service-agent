@@ -255,7 +255,7 @@ def rewrite(query: str, max_variants: int = 3) -> List[str]:
 if __name__ == "__main__":
     r = LocalRetriever()
     print(f"语料段数: {len(r.corpus)}")
-    for q in ["音箱怎么连WiFi", "退款要多久到账", "E011 网关离线怎么办",
+    for q in ["小米手机怎么连WiFi", "退款要多久到账", "手机无法开机怎么办",
               "保修期是多久", "它不工作了"]:
         print(f"\nQ: {q}")
         print(f"  rewrite -> {rewrite(q)}")

@@ -187,7 +187,7 @@ class TestUtilizationDowngrade(unittest.TestCase):
         alloc = TokenBudgetAllocator(context_window=1000, reserved_output=0)
         assembler = ContextAssembler(allocator=alloc, registry=_make_registry())
 
-        huge_context = "### 保修政策 " + ("智能音箱保修条款详细内容" * 120)
+        huge_context = "### 保修政策 " + ("小米手机保修条款详细内容" * 120)
         self.assertGreater(estimate_tokens(huge_context), alloc.usable_budget)
 
         bundle = assembler.assemble(
@@ -231,16 +231,16 @@ class TestRagFieldAlignment(unittest.TestCase):
         """nodes.py passes {sufficient, context, rounds, queries_tried}."""
         rag_info = {
             "sufficient": True,
-            "context": "### 智能音箱保修政策：整机保修一年",
+            "context": "### 小米手机保修政策：整机保修一年",
             "rounds": 2,
-            "queries_tried": ["保修", "音箱保修"],
+            "queries_tried": ["保修", "手机保修"],
         }
         bundle = ContextAssembler(registry=_make_registry()).assemble(
             state={"messages": [], "rag_results": [rag_info]},
-            user_message="音箱保修多久？",
+            user_message="手机保修多久？",
         )
         system_content = bundle.messages[0]["content"]
-        self.assertIn("智能音箱保修政策：整机保修一年", system_content)
+        self.assertIn("小米手机保修政策：整机保修一年", system_content)
         self.assertGreaterEqual(bundle.metadata["source_counts"].get("rag", 0), 1)
 
     def test_legacy_shape_still_supported(self):
@@ -331,7 +331,7 @@ class TestNodesPure(unittest.TestCase):
     def test_build_reply_context_tone_and_order(self):
         from agent import nodes
         ctx = nodes.build_reply_context(
-            messages=[{"role": "user", "content": "音箱坏了"},
+            messages=[{"role": "user", "content": "手机坏了"},
                       {"role": "assistant", "content": "抱歉，请问具体情况？"}],
             intent="complaint",
             user_query="我要退货，太生气了",

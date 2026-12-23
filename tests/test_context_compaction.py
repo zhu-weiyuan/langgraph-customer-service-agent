@@ -135,7 +135,7 @@ class TestSummaryFormatting:
     def test_full_structured_summary(self):
         compactor = ContextCompactor()
         data = {
-            "products_mentioned": ["智能音箱", "云服务"],
+            "products_mentioned": ["小米手机", "云服务"],
             "resolved_issues": ["退货问题已解决"],
             "pending_issues": ["发票未开具"],
             "user_preferences": {"饮食": "素食"},
@@ -145,7 +145,7 @@ class TestSummaryFormatting:
 
         summary = compactor._format_summary(data)
 
-        assert "智能音箱" in summary
+        assert "小米手机" in summary
         assert "云服务" in summary
         assert "退货问题已解决" in summary
         assert "发票未开具" in summary
@@ -199,7 +199,7 @@ class TestLLMIntegration:
         msgs = make_messages(5)
 
         mock_response = json.dumps({
-            "products_mentioned": ["音箱"],
+            "products_mentioned": ["手机"],
             "resolved_issues": [],
             "pending_issues": ["发票问题"],
             "user_preferences": {},
@@ -227,14 +227,14 @@ class TestLLMIntegration:
         finally:
             cc_module._get_llm_gateway_module = original_getter
 
-        assert "音箱" in summary or "订单号999" in summary
+        assert "手机" in summary or "订单号999" in summary
 
     def test_compact_with_raw_text(self):
         """Gateway 失败 → 直接 LLM 返回非 JSON。"""
         compactor = ContextCompactor()
         msgs = make_messages(5)
 
-        raw_text = "用户咨询了智能音箱的退货问题，订单号12345，已解决。"
+        raw_text = "用户咨询了小米手机的退货问题，订单号12345，已解决。"
 
         from agent import context_compaction as cc_module
         original_getter = cc_module._get_llm_gateway_module

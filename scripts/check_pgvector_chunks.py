@@ -12,7 +12,7 @@
 
 用法:
     python scripts\\check_pgvector_chunks.py
-    python scripts\\check_pgvector_chunks.py --query "音箱没声音"   # 顺带跑一次检索
+    python scripts\\check_pgvector_chunks.py --query "手机没声音"   # 顺带跑一次检索
 """
 from __future__ import annotations
 
@@ -136,8 +136,8 @@ def main() -> int:
             fails += 1
         else:
             # 模型是**懒加载**的,必须真跑一次 rerank 才知道能不能加载成功
-            scored = rr.rerank("音箱没声音", [
-                {"title": "a", "content": "音箱无声排查:检查电源与音量", "score": 0.1},
+            scored = rr.rerank("手机没声音", [
+                {"title": "a", "content": "手机无声排查:检查静音与音量", "score": 0.1},
                 {"title": "b", "content": "发票开具流程说明", "score": 0.9},
             ], top_n=2)
             if getattr(rr, "_model", None) is None:

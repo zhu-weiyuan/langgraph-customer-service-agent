@@ -1,14 +1,13 @@
 """Policy for converting intent results into safe tool plans.
 
-AGV/AMR controlled tools were removed with the AGV business line.  The policy
-layer stays as a generic, auditable gate: any future tool plan must declare
+The policy layer is a generic, auditable gate: any future tool plan must declare
 risk and confirmation requirements, and writes can never be auto-executed.
 """
 from __future__ import annotations
 
 from .domain_schema import CommandPlan, IntentResult
 
-# 当前版本无受控工具；保留映射结构以便未来业务（如 AGV 恢复）直接扩展。
+# 当前版本无受控工具；保留映射结构，方便后续业务直接扩展。
 _REQUIRED: dict[str, tuple[str, ...]] = {}
 
 _WRITE_INTENTS: frozenset[str] = frozenset()

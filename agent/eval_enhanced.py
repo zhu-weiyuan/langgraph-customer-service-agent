@@ -244,7 +244,7 @@ def run_ragas_evaluation(top_k: int = 3) -> Dict[str, Any]:
         context_text = "\n".join(contexts[:3])
         answer_prompt = f"基于以下信息回答用户问题。\n\n信息：{context_text}\n\n问题：{query}\n\n回答："
         answer = client.chat([
-            {"role": "system", "content": "你是智联科技的客服助手，简洁回答用户问题。"},
+            {"role": "system", "content": "你是小米客服助手，简洁回答用户问题。"},
             {"role": "user", "content": answer_prompt}
         ], max_tokens=200)
         
@@ -308,7 +308,7 @@ def run_judge_evaluation(sample_size: int = 5) -> Dict[str, Any]:
         # Generate answer
         client = get_llm_client()
         answer = client.chat([
-            {"role": "system", "content": "你是智联科技的客服助手，简洁回答用户问题。"},
+            {"role": "system", "content": "你是小米客服助手，简洁回答用户问题。"},
             {"role": "user", "content": f"信息：{context_text}\n\n问题：{query}"}
         ], max_tokens=200)
         

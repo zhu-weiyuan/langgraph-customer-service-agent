@@ -133,7 +133,7 @@ state = build_initial_state(session_id, user_message,
 
 **位置**：`agent/agentic_rag.py:183-232` `_has_requested_entity_evidence`
 
-**问题**：fast 模式下，若用户问题包含 `entity_aliases` 中的关键词（如"空调"、"音箱"、"wifi"），则要求检索结果中该实体**至少有一处非否定提及**，否则 `sufficient=False` 且 `context=""`。这导致：
+**问题**：fast 模式下，若用户问题包含 `entity_aliases` 中的关键词（如"小米"、"电池"、"wifi"），则要求检索结果中该实体**至少有一处非否定提及**，否则 `sufficient=False` 且 `context=""`。这导致：
 1. 知识库中确实没有该实体信息时，RAG 返回空上下文 → 系统提示"未检索到足够证据" → LLM 回答"暂时无法确认"。这是**正确的 fail-closed** 行为。
 2. 但 `entity_aliases` 是硬编码的 10 个产品词，**未随知识库扩展而更新**。新增产品（如"智能门锁"）不在别名表中，fast 模式不会对其做证据检查，可能返回弱相关上下文。
 3. 否定短语列表（`negative_phrases`）也是硬编码，中文否定表达多样（"没"、"不"、"无"、"没有"），当前列表可能漏判或误判。

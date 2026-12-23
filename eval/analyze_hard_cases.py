@@ -64,7 +64,7 @@ print()
 # 分析难度特征
 print("=== 难度特征分析 ===")
 # 1. OOD 检测难度
-ood_like = [c for c in cases if any(kw in c['query'] for kw in ['股票', 'App', 'AGV', '音箱', '平板', '笔记本', '订票', '医疗', '代码', 'Python'])]
+ood_like = [c for c in cases if any(kw in c['query'] for kw in ['股票', 'App', '平板', '笔记本', '订票', '医疗', '代码', 'Python'])]
 print(f"类 OOD 查询（容易误判）: {len(ood_like)} 条")
 for o in ood_like[:10]:
     print(f"  - {o['query']}")

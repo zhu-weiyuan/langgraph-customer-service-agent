@@ -127,11 +127,11 @@ def test_config_enforces_tts_voice_and_hotword_bounds():
     with pytest.raises(ValueError, match="unsupported tts voice"):
         _clean_voice_config(session, {"tts_voice": "not-allowed"})
     with pytest.raises(ValueError, match="array"):
-        _clean_voice_config(session, {"asr_hotwords": "AGV"})
+        _clean_voice_config(session, {"asr_hotwords": "小米"})
     with pytest.raises(ValueError, match="too many"):
         _clean_voice_config(session, {"asr_hotwords": [f"word-{i}" for i in range(VOICE_MAX_HOTWORDS + 1)]})
-    _clean_voice_config(session, {"asr_hotwords": ["AGV", "AGV", "E102"]})
-    assert session.asr_hotwords == ["AGV", "E102"]
+    _clean_voice_config(session, {"asr_hotwords": ["小米", "小米", "E102"]})
+    assert session.asr_hotwords == ["小米", "E102"]
 
 
 def test_interrupt_cancels_tts_task_and_session_cleanup():

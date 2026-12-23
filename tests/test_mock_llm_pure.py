@@ -14,10 +14,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
-# The legacy load-test statistics tests stay runnable from the archive, while the
-# retired smart-home load-test entrypoint remains out of the active scripts tree.
-LEGACY_LOADTEST_DIR = PROJECT_ROOT / "archive" / "legacy_smart_home_20260830" / "scripts" / "loadtest" / "loadtest"
-sys.path.insert(0, str(LEGACY_LOADTEST_DIR))
+# Load-test statistics helper lives in scripts/.
+sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 
 from agent import mock_llm                                      # noqa: E402
 from agent.llm_client import LLMClient                          # noqa: E402

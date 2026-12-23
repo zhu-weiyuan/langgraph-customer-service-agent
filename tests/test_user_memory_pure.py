@@ -225,7 +225,7 @@ class TestScoringAndDecay(unittest.TestCase):
         self.assertEqual(cosine([0, 0], [1, 1]), 0.0)
 
     def test_recall_ranks_by_relevance(self):
-        embed = _onehot_embed_factory(["wifi", "退货", "音箱"])
+        embed = _onehot_embed_factory(["wifi", "退货", "手机"])
         store = MemoryStore(db_path=_temp_db(), embed_fn=embed, ttl_days=30)
         store.add_memory("u1", "wifi 连不上", kind="issue", importance=0.5)
         store.add_memory("u1", "想要退货", kind="issue", importance=0.9)

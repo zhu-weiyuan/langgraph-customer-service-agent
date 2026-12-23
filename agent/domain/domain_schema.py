@@ -4,8 +4,8 @@ The models are deliberately stdlib-only.  They are used in the graph state,
 SSE payloads and offline evaluation, so their serialized form must stay small
 and JSON-compatible.
 
-AGV/AMR intent sets were removed with the AGV business line; the dataclasses
-below are generic enough to serve any future controlled-tool domain.
+The dataclasses below are intentionally generic so a future controlled-tool
+domain can reuse them without changing the serialized contract.
 """
 from __future__ import annotations
 
