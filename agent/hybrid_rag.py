@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Hybrid RAG — 双路召回 + RRF 融合 + 重排 + Parent-Child 分块（RAG 升级模块）
 
@@ -27,10 +26,11 @@ import json
 import math
 import os
 import re
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
 
 from .json_parsing import parse_json_array
-from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
 
 # ---------------------------------------------------------------------------
 # 常量
@@ -59,15 +59,15 @@ _QUESTION_WORDS = [
 # 纯函数：RRF 融合
 # ---------------------------------------------------------------------------
 
-def _result_key(result: Dict[str, Any]) -> Any:
+def _result_key(result: dict[str, Any]) -> Any:
     """结果去重主键：优先显式 id / parent_id+title，退化为 (title, source)。"""
     if result.get("id") is not None:
         return ("id", result["id"])
     return ("ts", result.get("title", ""), result.get("source", ""))
 
 
-def rrf_fuse(result_lists: Sequence[Sequence[Dict[str, Any]]],
-             k: int = RRF_K) -> List[Dict[str, Any]]:
+def rrf_fuse(result_lists: Sequence[Sequence[dict[str, Any]]],
+             k: int = RRF_K) -> list[dict[str, Any]]:
     """Reciprocal Rank Fusion（纯函数，可独测）。
 
     score(d) = Σ_lists 1 / (k + rank_d)，rank 从 1 开始。
@@ -80,7 +80,7 @@ def rrf_fuse(result_lists: Sequence[Sequence[Dict[str, Any]]],
         融合排序后的结果列表；每条附带 "rrf_score"，并保留首次出现的原始字段，
         原始 "score" 保留各路最大值于 "orig_score"。
     """
-    fused: Dict[Any, Dict[str, Any]] = {}
+    fused: dict[Any, dict[str, Any]] = {}
     for results in result_lists:
         for rank, result in enumerate(results, start=1):
             key = _result_key(result)
@@ -107,7 +107,7 @@ def rrf_fuse(result_lists: Sequence[Sequence[Dict[str, Any]]],
 def chunk_document(text: str,
                    child_size: int = CHILD_SIZE,
                    parent_size: int = PARENT_SIZE,
-                   doc_id: str = "doc") -> Dict[str, Any]:
+                   doc_id: str = "doc") -> dict[str, Any]:
     """将文档切成 parent（~parent_size 字）与 child（~child_size 字）两级块。
 
     纯函数。切分优先在段落/句子边界（\n\n > \n > 。！？!? > 硬切）。
@@ -123,8 +123,8 @@ def chunk_document(text: str,
     if parent_size < child_size:
         parent_size = child_size
 
-    parents: Dict[str, Dict[str, Any]] = {}
-    children: List[Dict[str, Any]] = []
+    parents: dict[str, dict[str, Any]] = {}
+    children: list[dict[str, Any]] = []
 
     # Markdown headings are hard semantic boundaries.  The old implementation
     # split the whole file as one stream, so a parent could contain the tail of
@@ -173,7 +173,7 @@ def _is_bare_heading_span(span_text: str) -> bool:
     return not _NON_WORD_RE.sub("", body)
 
 
-def _markdown_section_spans(text: str) -> List[tuple]:
+def _markdown_section_spans(text: str) -> list[tuple]:
     """Return ``(absolute_start, section_text)`` spans split at Markdown headings.
 
     The heading stays at the beginning of its section so it remains searchable
@@ -192,7 +192,7 @@ def _markdown_section_spans(text: str) -> List[tuple]:
     matches = list(_MARKDOWN_HEADING_RE.finditer(text))
     if not matches:
         return [(0, text)] if text.strip() else []
-    raw: List[tuple] = []
+    raw: list[tuple] = []
     if text[:matches[0].start()].strip():
         raw.append((0, text[:matches[0].start()]))
     for i, match in enumerate(matches):
@@ -203,15 +203,15 @@ def _markdown_section_spans(text: str) -> List[tuple]:
     return _merge_bare_heading_spans(raw)
 
 
-def _merge_bare_heading_spans(spans: List[tuple]) -> List[tuple]:
+def _merge_bare_heading_spans(spans: list[tuple]) -> list[tuple]:
     """Fold bare-heading spans into the next sibling span (pure function).
 
     A chain of empty headings (``## A`` → ``### B`` → content) folds forward in
     one pass; a trailing bare heading folds into the previous span so no text is
     lost.  Non-heading preamble spans are never folded and never absorb.
     """
-    merged: List[tuple] = []
-    pending: Optional[tuple] = None
+    merged: list[tuple] = []
+    pending: tuple | None = None
     for start, span_text in spans:
         if pending is not None:
             span_text = pending[1] + span_text
@@ -230,9 +230,9 @@ def _merge_bare_heading_spans(spans: List[tuple]) -> List[tuple]:
     return merged
 
 
-def _split_spans(text: str, size: int) -> List[tuple]:
+def _split_spans(text: str, size: int) -> list[tuple]:
     """按目标长度切分文本，尽量落在段落/句子边界。返回 [(start, chunk_text)]。"""
-    spans: List[tuple] = []
+    spans: list[tuple] = []
     pos = 0
     n = len(text)
     while pos < n:
@@ -268,15 +268,15 @@ def _best_cut(window: str) -> int:
     return len(window)
 
 
-def map_children_to_parents(child_hits: Sequence[Dict[str, Any]],
-                            parent_map: Dict[str, Dict[str, Any]],
-                            top_n: Optional[int] = None) -> List[Dict[str, Any]]:
+def map_children_to_parents(child_hits: Sequence[dict[str, Any]],
+                            parent_map: dict[str, dict[str, Any]],
+                            top_n: int | None = None) -> list[dict[str, Any]]:
     """child 命中映射回 parent 输出，同 parent 去重（分数取最大，保序）。纯函数。
 
     child_hits 每条需含 parent_id；无 parent_id 或 parent 缺失则原样透传。
     """
-    seen: Dict[Any, int] = {}
-    out: List[Dict[str, Any]] = []
+    seen: dict[Any, int] = {}
+    out: list[dict[str, Any]] = []
     for hit in child_hits:
         pid = hit.get("parent_id")
         parent = parent_map.get(pid) if pid else None
@@ -351,11 +351,11 @@ _DEFAULT_SYNONYMS = {
 }
 
 
-def _load_synonyms(path: Optional[Path] = None) -> Dict[str, List[str]]:
+def _load_synonyms(path: Path | None = None) -> dict[str, list[str]]:
     """加载同义词表（agent/synonyms.json），失败降级到内置表。"""
     path = path or _SYNONYMS_PATH
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict):
             return {str(k): ([v] if isinstance(v, str) else [str(x) for x in v])
@@ -374,15 +374,15 @@ class QueryRewriter:
     """
 
     def __init__(self,
-                 llm_fn: Optional[Callable[[str], Any]] = None,
-                 synonyms: Optional[Dict[str, List[str]]] = None,
+                 llm_fn: Callable[[str], Any] | None = None,
+                 synonyms: dict[str, list[str]] | None = None,
                  max_variants: int = 4):
         self.llm_fn = llm_fn
         self.synonyms = synonyms if synonyms is not None else _load_synonyms()
         self.max_variants = max(1, max_variants)
 
-    def rewrite(self, query: str) -> List[str]:
-        variants: List[str] = [query]  # 原始 query 恒在首位
+    def rewrite(self, query: str) -> list[str]:
+        variants: list[str] = [query]  # 原始 query 恒在首位
         llm_variants = self._llm_variants(query)
         variants.extend(llm_variants)
         if not llm_variants:
@@ -398,7 +398,7 @@ class QueryRewriter:
 
     # -- internal --
 
-    def _llm_variants(self, query: str) -> List[str]:
+    def _llm_variants(self, query: str) -> list[str]:
         if self.llm_fn is None:
             return []
         try:
@@ -411,8 +411,8 @@ class QueryRewriter:
             pass
         return []
 
-    def _rule_variants(self, query: str) -> List[str]:
-        variants: List[str] = []
+    def _rule_variants(self, query: str) -> list[str]:
+        variants: list[str] = []
         # 1) 同义词展开：命中词后追加规范词
         expanded = query
         for slang in sorted(self.synonyms, key=len, reverse=True):
@@ -438,8 +438,8 @@ class QueryRewriter:
 class Reranker:
     """重排接口。实现 rerank(query, results, top_n) -> List[dict]。"""
 
-    def rerank(self, query: str, results: List[Dict[str, Any]],
-               top_n: int = RERANK_TOP_N) -> List[Dict[str, Any]]:
+    def rerank(self, query: str, results: list[dict[str, Any]],
+               top_n: int = RERANK_TOP_N) -> list[dict[str, Any]]:
         raise NotImplementedError
 
 
@@ -458,7 +458,7 @@ class RuleReranker(Reranker):
     """
 
     def __init__(self,
-                 source_weights: Optional[Dict[str, float]] = None,
+                 source_weights: dict[str, float] | None = None,
                  recency_weight: float = 0.2,
                  source_weight: float = 0.3):
         self.source_weights = source_weights or {}
@@ -466,7 +466,7 @@ class RuleReranker(Reranker):
         self.source_weight = source_weight
 
     @staticmethod
-    def lexical_overlap(query: str, result: Dict[str, Any]) -> float:
+    def lexical_overlap(query: str, result: dict[str, Any]) -> float:
         """Return lexical overlap independently from recency/source tie breakers."""
         q_grams = _char_ngrams(query)
         content = str(result.get("content") or result.get("text") or "")
@@ -474,7 +474,7 @@ class RuleReranker(Reranker):
         d_grams = _char_ngrams(title) | _char_ngrams(content[:800])
         return (len(q_grams & d_grams) / len(q_grams)) if q_grams else 0.0
 
-    def score(self, query: str, result: Dict[str, Any]) -> float:
+    def score(self, query: str, result: dict[str, Any]) -> float:
         # Freshness and source priority may sort relevant documents, but must not
         # make an unrelated document look relevant.  The backend applies the
         # lexical overlap as a separate relevance gate after reranking.
@@ -526,7 +526,7 @@ class RuleReranker(Reranker):
             return 0.0
         if ts is None:
             return 0.0
-        now = _dt.datetime.now(_dt.timezone.utc).timestamp()
+        now = _dt.datetime.now(_dt.UTC).timestamp()
         age_days = max(0.0, (now - ts) / 86400.0)
         return math.exp(-age_days / 365.0)  # 一年衰减 ~63%
 
@@ -538,8 +538,8 @@ class CrossEncoderReranker(Reranker):
     库不可用/加载失败 → 自动降级 RuleReranker。
     """
 
-    def __init__(self, model_name: Optional[str] = None,
-                 fallback: Optional[Reranker] = None):
+    def __init__(self, model_name: str | None = None,
+                 fallback: Reranker | None = None):
         self.model_name = model_name or os.environ.get(
             "RAG_RERANKER_MODEL", "BAAI/bge-reranker-base")
         self.fallback = fallback or RuleReranker()
@@ -601,8 +601,8 @@ class CrossEncoderReranker(Reranker):
 # ---------------------------------------------------------------------------
 
 def default_tfidf_search(query: str, top_k: int = 10, *,
-                         tenant_id: Optional[str] = None,
-                         tags: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+                         tenant_id: str | None = None,
+                         tags: list[str] | None = None) -> list[dict[str, Any]]:
     """适配 agent/rag.py 的 retrieve()（jieba 守卫；不可用返回 []）。
 
     rag.py 无租户概念 → tenant_id/tags 在本层做后过滤（文件级 KB 无 metadata，
@@ -627,9 +627,9 @@ def default_tfidf_search(query: str, top_k: int = 10, *,
     return filter_by_metadata(out, tenant_id=tenant_id, tags=tags)
 
 
-def filter_by_metadata(results: List[Dict[str, Any]],
-                       tenant_id: Optional[str] = None,
-                       tags: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+def filter_by_metadata(results: list[dict[str, Any]],
+                       tenant_id: str | None = None,
+                       tags: list[str] | None = None) -> list[dict[str, Any]]:
     """按 tenant_id/tags 过滤（纯函数）。结果无对应 metadata 字段时视为公共文档保留。"""
     out = []
     want_tags = set(tags or [])
@@ -646,9 +646,9 @@ def filter_by_metadata(results: List[Dict[str, Any]],
 
 
 def _call_search(fn: Callable, query: str, top_k: int,
-                 tenant_id: Optional[str], tags: Optional[List[str]]):
+                 tenant_id: str | None, tags: list[str] | None):
     """调用注入的检索函数，按其签名透传 tenant_id/tags/top_k/kw_min_score（不支持则省略）。"""
-    kwargs: Dict[str, Any] = {}
+    kwargs: dict[str, Any] = {}
     try:
         params = inspect.signature(fn).parameters
         has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD
@@ -696,11 +696,11 @@ class HybridRetriever:
     """
 
     def __init__(self,
-                 vector_search_fn: Optional[Callable] = None,
-                 keyword_search_fn: Optional[Callable] = None,
-                 reranker: Optional[Reranker] = None,
-                 rewriter: Optional[QueryRewriter] = None,
-                 parent_map: Optional[Dict[str, Dict[str, Any]]] = None,
+                 vector_search_fn: Callable | None = None,
+                 keyword_search_fn: Callable | None = None,
+                 reranker: Reranker | None = None,
+                 rewriter: QueryRewriter | None = None,
+                 parent_map: dict[str, dict[str, Any]] | None = None,
                  recall_top_k: int = RECALL_TOP_K,
                  rerank_top_n: int = RERANK_TOP_N,
                  context_top_n: int = CONTEXT_TOP_N,
@@ -718,8 +718,8 @@ class HybridRetriever:
     # -- public --
 
     def search(self, query: str,
-               tenant_id: Optional[str] = None,
-               tags: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+               tenant_id: str | None = None,
+               tags: list[str] | None = None) -> list[dict[str, Any]]:
         """执行混合检索，返回统一结构：
 
         [{title, content, score, source, parent_id, text(=content 兼容别名)}]
@@ -727,7 +727,7 @@ class HybridRetriever:
         variants = self.rewriter.rewrite(query)  # 首元素恒为原始 query
         per_variant_k = max(10, self.recall_top_k // max(1, len(variants)))
 
-        result_lists: List[List[Dict[str, Any]]] = []
+        result_lists: list[list[dict[str, Any]]] = []
         for variant in variants:
             if self.vector_search_fn is not None:
                 dense = _call_search(self.vector_search_fn, variant,
@@ -753,7 +753,7 @@ class HybridRetriever:
     # -- internal --
 
     @staticmethod
-    def _normalize(r: Dict[str, Any]) -> Dict[str, Any]:
+    def _normalize(r: dict[str, Any]) -> dict[str, Any]:
         content = str(r.get("content") or r.get("text") or "")
         return {
             "id": str(r.get("id", "")),

@@ -33,10 +33,11 @@ wastes a little budget; under-estimating overflows the model context.
 from __future__ import annotations
 
 import math
-import re
 import os
+import re
 import time
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 __all__ = [
     "estimate_tokens",

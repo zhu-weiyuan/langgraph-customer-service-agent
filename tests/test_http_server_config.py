@@ -1,7 +1,7 @@
 """Server-level safety settings that protect the app before handlers run."""
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 

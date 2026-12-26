@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """项目统一中文分词与规范化工具。
 
 生产检索和评测必须使用同一套 token 口径，否则 ``小米手机`` 在一处是一个
@@ -9,7 +8,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 try:
     import jieba

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Pure tests for bounded, best-effort background work."""
 from __future__ import annotations
 

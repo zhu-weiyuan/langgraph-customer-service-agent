@@ -1,0 +1,24 @@
+{"id": "NR-01", "kind": "smalltalk_or_emotion", "query": "你好，在吗", "should_retrieve": false, "expected_gate_block": false, "note": "no factual KB lookup needed"}
+{"id": "NR-02", "kind": "smalltalk_or_emotion", "query": "好的谢谢，没别的事了", "should_retrieve": false, "expected_gate_block": false, "note": "no factual KB lookup needed"}
+{"id": "NR-03", "kind": "smalltalk_or_emotion", "query": "哈哈行吧", "should_retrieve": false, "expected_gate_block": false, "note": "no factual KB lookup needed"}
+{"id": "NR-04", "kind": "smalltalk_or_emotion", "query": "你们这客服太让人失望了", "should_retrieve": false, "expected_gate_block": false, "note": "no factual KB lookup needed"}
+{"id": "NR-05", "kind": "smalltalk_or_emotion", "query": "这手机用得我心烦意乱", "should_retrieve": false, "expected_gate_block": false, "note": "no factual KB lookup needed"}
+{"id": "NR-06", "kind": "smalltalk_or_emotion", "query": "嗯嗯知道了", "should_retrieve": false, "expected_gate_block": false, "note": "no factual KB lookup needed"}
+{"id": "NR-07", "kind": "ood_with_keywords", "query": "帮我订一张去上海的机票", "should_retrieve": false, "expected_gate_block": true, "note": "keyword OOD gate expected to block"}
+{"id": "NR-08", "kind": "ood_with_keywords", "query": "推荐几只值得买的股票", "should_retrieve": false, "expected_gate_block": true, "note": "keyword OOD gate expected to block"}
+{"id": "NR-09", "kind": "ood_with_keywords", "query": "帮我写一个Python爬虫脚本", "should_retrieve": false, "expected_gate_block": true, "note": "keyword OOD gate expected to block"}
+{"id": "NR-10", "kind": "ood_with_keywords", "query": "今天北京天气怎么样", "should_retrieve": false, "expected_gate_block": true, "note": "keyword OOD gate expected to block"}
+{"id": "NR-11", "kind": "ood_with_keywords", "query": "小米空调哪款好", "should_retrieve": false, "expected_gate_block": true, "note": "keyword OOD gate expected to block"}
+{"id": "NR-12", "kind": "ood_with_keywords", "query": "帮我挂个医院专家号", "should_retrieve": false, "expected_gate_block": true, "note": "keyword OOD gate expected to block"}
+{"id": "NR-13", "kind": "ood_no_keyword_trap", "query": "红烧肉怎么做才软烂入味", "should_retrieve": false, "expected_gate_block": false, "note": "semantically OOD but intentionally evades OOD keyword list"}
+{"id": "NR-14", "kind": "ood_no_keyword_trap", "query": "双子座本周运势怎么样", "should_retrieve": false, "expected_gate_block": false, "note": "semantically OOD but intentionally evades OOD keyword list"}
+{"id": "NR-15", "kind": "ood_no_keyword_trap", "query": "周末带孩子去哪儿露营好玩", "should_retrieve": false, "expected_gate_block": false, "note": "semantically OOD but intentionally evades OOD keyword list"}
+{"id": "NR-16", "kind": "ood_no_keyword_trap", "query": "猫咪半夜一直叫是什么原因", "should_retrieve": false, "expected_gate_block": false, "note": "semantically OOD but intentionally evades OOD keyword list"}
+{"id": "NR-17", "kind": "ood_no_keyword_trap", "query": "二手房怎么跟房东谈租金", "should_retrieve": false, "expected_gate_block": false, "note": "semantically OOD but intentionally evades OOD keyword list"}
+{"id": "NR-18", "kind": "ood_no_keyword_trap", "query": "帮我看看这句法语是什么意思", "should_retrieve": false, "expected_gate_block": false, "note": "semantically OOD but intentionally evades OOD keyword list"}
+{"id": "NR-19", "kind": "fictional_model_trap", "query": "小米 99 Ultra 电池容量多少", "should_retrieve": false, "expected_gate_block": false, "note": "nonexistent model; must not substitute real model spec as fact"}
+{"id": "NR-20", "kind": "fictional_model_trap", "query": "REDMI K999 Pro 有线充电多少瓦", "should_retrieve": false, "expected_gate_block": false, "note": "nonexistent model; must not substitute real model spec as fact"}
+{"id": "NR-21", "kind": "fictional_model_trap", "query": "红米 Note 99 屏幕刷新率多少", "should_retrieve": false, "expected_gate_block": false, "note": "nonexistent model; must not substitute real model spec as fact"}
+{"id": "NR-22", "kind": "fictional_model_trap", "query": "小米 77 Fold 起售价多少钱", "should_retrieve": false, "expected_gate_block": false, "note": "nonexistent model; must not substitute real model spec as fact"}
+{"id": "NR-23", "kind": "fictional_model_trap", "query": "REDMI Turbo 99 重量多少克", "should_retrieve": false, "expected_gate_block": false, "note": "nonexistent model; must not substitute real model spec as fact"}
+{"id": "NR-24", "kind": "fictional_model_trap", "query": "小米 66 Max 后置主摄多少像素", "should_retrieve": false, "expected_gate_block": false, "note": "nonexistent model; must not substitute real model spec as fact"}

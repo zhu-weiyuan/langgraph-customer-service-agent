@@ -1,14 +1,14 @@
-# -*- coding: utf-8 -*-
 """Unit tests for model+field ranking boost."""
 import sys
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from agent.rag_backend import (
-    _normalize_model_name,
     _extract_param_fields,
     _model_field_boost,
+    _normalize_model_name,
 )
 
 

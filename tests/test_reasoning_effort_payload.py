@@ -4,7 +4,7 @@ from agent.llm_gateway import LLMGateway
 
 
 def _model(**kw):
-    base = dict(protocol="openai_chat_completions", provider="openai-compatible", model_id="m")
+    base = {"protocol": "openai_chat_completions", "provider": "openai-compatible", "model_id": "m"}
     base.update(kw)
     return SimpleNamespace(**base)
 

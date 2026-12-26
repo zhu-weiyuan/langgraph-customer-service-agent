@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Voice Pipeline — ASR + VAD + TTS for multimodal customer service.
 
@@ -18,11 +17,11 @@ import io
 import logging
 import os
 import time
-import uuid
 import wave
+from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional
+from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -88,12 +87,12 @@ class VoiceSession:
     tenant_id: str
     created_at: float = field(default_factory=time.time)
     is_speaking: bool = False
-    current_tts_task: Optional[asyncio.Task] = None
-    tts_queue: Optional[asyncio.Queue] = None
-    vad_state: Dict[str, Any] = field(default_factory=dict)
+    current_tts_task: asyncio.Task | None = None
+    tts_queue: asyncio.Queue | None = None
+    vad_state: dict[str, Any] = field(default_factory=dict)
     audio_buffer: bytearray = field(default_factory=bytearray)
     tts_voice: str = TTS_VOICE
-    asr_hotwords: List[str] = field(default_factory=lambda: list(ASR_HOTWORDS))
+    asr_hotwords: list[str] = field(default_factory=lambda: list(ASR_HOTWORDS))
 
 
 @dataclass
@@ -120,7 +119,7 @@ class TTSResult:
 class ASREngine:
     """Base ASR engine interface."""
 
-    async def transcribe(self, audio_data: bytes, sample_rate: int, *, hotwords: Optional[List[str]] = None) -> ASRResult:
+    async def transcribe(self, audio_data: bytes, sample_rate: int, *, hotwords: list[str] | None = None) -> ASRResult:
         raise NotImplementedError
 
     async def transcribe_streaming(self, audio_iterator: AsyncIterator[bytes]) -> AsyncIterator[ASRResult]:
@@ -134,7 +133,7 @@ class ASREngine:
 class FunASREngine(ASREngine):
     """FunASR streaming ASR with hotword support."""
 
-    def __init__(self, model_dir: Optional[str] = None):
+    def __init__(self, model_dir: str | None = None):
         self.model_dir = model_dir or os.getenv("FUNASR_MODEL_DIR", "")
         self._model = None
         self._initialized = False
@@ -159,7 +158,7 @@ class FunASREngine(ASREngine):
             logger.error("FunASR init failed: %s", e)
             self._initialized = True
 
-    async def transcribe(self, audio_data: bytes, sample_rate: int, *, hotwords: Optional[List[str]] = None) -> ASRResult:
+    async def transcribe(self, audio_data: bytes, sample_rate: int, *, hotwords: list[str] | None = None) -> ASRResult:
         await self._ensure_model()
         t0 = time.perf_counter()
         if self._model is None:
@@ -253,7 +252,7 @@ def _resolve_siliconflow_voice(voice: str) -> str:
 class SiliconFlowASREngine(ASREngine):
     """SiliconFlow hosted ASR (SenseVoiceSmall) via OpenAI-compatible HTTP API."""
 
-    def __init__(self, model: Optional[str] = None):
+    def __init__(self, model: str | None = None):
         self.model = model or os.getenv("SILICONFLOW_ASR_MODEL", "FunAudioLLM/SenseVoiceSmall")
 
     @staticmethod
@@ -278,7 +277,7 @@ class SiliconFlowASREngine(ASREngine):
             pass
         return (response.text or "")[:300]
 
-    async def transcribe(self, audio_data: bytes, sample_rate: int, *, hotwords: Optional[List[str]] = None) -> ASRResult:
+    async def transcribe(self, audio_data: bytes, sample_rate: int, *, hotwords: list[str] | None = None) -> ASRResult:
         if not audio_data:
             return ASRResult(text="", confidence=0.0, duration_ms=0.0)
         api_key = _siliconflow_api_key()
@@ -317,7 +316,7 @@ class SiliconFlowASREngine(ASREngine):
 class MockASREngine(ASREngine):
     """Mock ASR for testing without GPU."""
 
-    async def transcribe(self, audio_data: bytes, sample_rate: int, *, hotwords: Optional[List[str]] = None) -> ASRResult:
+    async def transcribe(self, audio_data: bytes, sample_rate: int, *, hotwords: list[str] | None = None) -> ASRResult:
         await asyncio.sleep(0.1)  # Simulate processing
         return ASRResult(text="这是模拟的语音识别结果", confidence=0.99, duration_ms=100)
 
@@ -361,7 +360,7 @@ class VADEngine:
             logger.warning("VAD model load failed, using energy-based fallback: %s", e)
             self._model = "fallback"
 
-    def detect(self, audio_chunk: bytes, sample_rate: int) -> Dict[str, Any]:
+    def detect(self, audio_chunk: bytes, sample_rate: int) -> dict[str, Any]:
         """
         Returns: {"is_speech": bool, "probability": float, "energy": float}
         """
@@ -471,7 +470,7 @@ class CosyVoiceEngine(TTSEngine):
         await self._ensure_model()
         if self._model == "mock":
             # Mock streaming
-            for i in range(0, len(text), 10):
+            for _i in range(0, len(text), 10):
                 await asyncio.sleep(0.05)
                 yield b"\x00" * 960  # 20ms @ 24kHz
             return
@@ -521,7 +520,7 @@ class SiliconFlowTTSEngine(TTSEngine):
     # after the done frame, which avoids PCM chunk-boundary alignment issues.
     audio_format = "mp3"
 
-    def __init__(self, model: Optional[str] = None):
+    def __init__(self, model: str | None = None):
         self.model = model or os.getenv("SILICONFLOW_TTS_MODEL", "FunAudioLLM/CosyVoice2-0.5B")
 
     @staticmethod
@@ -600,7 +599,7 @@ class MockTTSEngine(TTSEngine):
         return TTSResult(audio_data=audio, sample_rate=TTS_SAMPLE_RATE, duration_ms=150, format=self.audio_format)
 
     async def synthesize_streaming(self, text: str, voice: str = TTS_VOICE, speed: float = TTS_SPEED) -> AsyncIterator[bytes]:
-        for i in range(0, len(text), 15):
+        for _i in range(0, len(text), 15):
             await asyncio.sleep(0.04)
             yield b"\x00" * 960  # 20ms @ 24kHz
 
@@ -643,7 +642,7 @@ class VoiceSessionManager:
     """Own voice sessions and one cancellable producer task per session."""
 
     def __init__(self):
-        self._sessions: Dict[str, VoiceSession] = {}
+        self._sessions: dict[str, VoiceSession] = {}
         self._lock = asyncio.Lock()
         self.asr = get_asr_engine()
         self.vad = get_vad_engine()
@@ -664,7 +663,7 @@ class VoiceSessionManager:
             self._sessions[session_id] = session
             return session
 
-    async def get_session(self, session_id: str) -> Optional[VoiceSession]:
+    async def get_session(self, session_id: str) -> VoiceSession | None:
         async with self._lock:
             return self._sessions.get(session_id)
 
@@ -686,7 +685,7 @@ class VoiceSessionManager:
             session.audio_buffer.clear()
             session.vad_state.clear()
 
-    async def process_audio_chunk(self, session_id: str, audio_data: bytes) -> Optional[str]:
+    async def process_audio_chunk(self, session_id: str, audio_data: bytes) -> str | None:
         """Accumulate a bounded PCM16 segment and return final ASR text on silence."""
         session = await self.get_session(session_id)
         if not session:
@@ -721,7 +720,7 @@ class VoiceSessionManager:
         asr_result = await self.asr.transcribe(audio_bytes, ASR_SAMPLE_RATE, hotwords=session.asr_hotwords)
         return asr_result.text.strip() or None
 
-    async def flush_audio(self, session_id: str) -> Optional[str]:
+    async def flush_audio(self, session_id: str) -> str | None:
         """Finalize the current utterance when the browser stops recording.
 
         VAD normally waits for a silence interval.  A click-to-stop UI has no
@@ -760,7 +759,7 @@ class VoiceSessionManager:
         if len(text) > VOICE_MAX_TTS_TEXT_CHARS:
             text = text[:VOICE_MAX_TTS_TEXT_CHARS]
         await self._cancel_tts(session)
-        queue: asyncio.Queue[Optional[bytes]] = asyncio.Queue(maxsize=VOICE_TTS_QUEUE_SIZE)
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=VOICE_TTS_QUEUE_SIZE)
         session.tts_queue = queue
         session.is_speaking = True
 
@@ -795,7 +794,7 @@ class VoiceSessionManager:
                 await self._cancel_tts(session)
 
 
-_voice_manager: Optional[VoiceSessionManager] = None
+_voice_manager: VoiceSessionManager | None = None
 
 
 def get_voice_manager() -> VoiceSessionManager:
@@ -805,7 +804,7 @@ def get_voice_manager() -> VoiceSessionManager:
     return _voice_manager
 
 
-def _normalize_voice_message_type(msg: Dict[str, Any]) -> tuple[str, str]:
+def _normalize_voice_message_type(msg: dict[str, Any]) -> tuple[str, str]:
     """Normalize the bounded voice WebSocket protocol without inspecting payload data."""
     raw_msg_type = str(msg.get("type") or "").strip().lower()
     if raw_msg_type in VOICE_MESSAGE_TYPES:
@@ -815,7 +814,7 @@ def _normalize_voice_message_type(msg: Dict[str, Any]) -> tuple[str, str]:
     raise ValueError(f"unsupported voice message type: {raw_msg_type or '<missing>'}")
 
 
-def _clean_voice_config(session: VoiceSession, msg: Dict[str, Any]) -> None:
+def _clean_voice_config(session: VoiceSession, msg: dict[str, Any]) -> None:
     voice = msg.get("tts_voice")
     if voice is not None:
         voice = str(voice).strip()

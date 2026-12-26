@@ -43,11 +43,12 @@ from __future__ import annotations
 
 import re
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from typing import Any, Iterable
+from typing import Any
 
-from .token_estimator import estimate_tokens
 from .prompt_registry import PromptRegistry
+from .token_estimator import estimate_tokens
 
 _EMOTIONAL_RE = re.compile(
     r'\b(angry|unacceptable|hate|sad|mad|urgent|rude|bad|wrong|'

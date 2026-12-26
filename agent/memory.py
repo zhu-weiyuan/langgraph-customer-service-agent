@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """PostgreSQL-backed users, sessions, conversation history and user profile memory.
 
 SQLite is no longer used by the live application. Legacy ``user_memory.db`` is
@@ -7,12 +6,11 @@ kept only as a migration source/backup.
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import threading
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from psycopg import IntegrityError
 from psycopg.types.json import Jsonb
@@ -28,7 +26,7 @@ logger = logging.getLogger("agent.memory")
 VALID_INTENTS = frozenset({"consult", "complaint", "chat", "ending"})
 
 
-def normalize_intent(intent: Optional[str]) -> str:
+def normalize_intent(intent: str | None) -> str:
     """把任意意图值归一化为四类合法枚举，非法/空值回退为 consult。"""
     if intent in VALID_INTENTS:
         return intent
@@ -64,13 +62,13 @@ def get_connection():
         conn.close()
 
 
-def migrate(conn=None) -> Dict[str, Any]:
+def migrate(conn=None) -> dict[str, Any]:
     """Apply the idempotent PostgreSQL runtime schema."""
     _ensure_schema()
     tables = ("user_profiles", "conversation_history", "user_preferences",
               "tickets", "sessions", "users", "user_memories")
     with get_connection() as pg:
-        result: Dict[str, Any] = {}
+        result: dict[str, Any] = {}
         for table in tables:
             rows = pg.execute(
                 "SELECT column_name FROM information_schema.columns "
@@ -86,9 +84,9 @@ def _init_db() -> None:
 
 # User identity ---------------------------------------------------------
 
-def create_user(user_id: str, password: Optional[str] = None,
-                display_name: Optional[str] = None,
-                tenant_id: str = "default") -> Dict[str, Any]:
+def create_user(user_id: str, password: str | None = None,
+                display_name: str | None = None,
+                tenant_id: str = "default") -> dict[str, Any]:
     from .auth import hash_password
     now = datetime.now().isoformat()
     pw_hash = hash_password(password) if password else None
@@ -107,7 +105,7 @@ def create_user(user_id: str, password: Optional[str] = None,
         return {"user_id": user_id, "created": cur.rowcount > 0}
 
 
-def get_user(user_id: str) -> Optional[Dict[str, Any]]:
+def get_user(user_id: str) -> dict[str, Any] | None:
     with get_connection() as conn:
         row = conn.execute(
             "SELECT * FROM users WHERE user_id=%s OR external_id=%s "
@@ -116,9 +114,9 @@ def get_user(user_id: str) -> Optional[Dict[str, Any]]:
         return dict(row) if row else None
 
 
-def authenticate_user(user_id: str, password: Optional[str] = None,
+def authenticate_user(user_id: str, password: str | None = None,
                       allow_register: bool = True,
-                      require_password: bool = False) -> Dict[str, Any]:
+                      require_password: bool = False) -> dict[str, Any]:
     """Authenticate a user, with an optional production-safe password policy."""
     from .auth import verify_password
     supplied_password = (password or "").strip()
@@ -159,7 +157,7 @@ def _touch_login(user_id: str) -> None:
 
 # Sessions --------------------------------------------------------------
 
-def get_session_owner(session_id: str) -> Optional[str]:
+def get_session_owner(session_id: str) -> str | None:
     with get_connection() as conn:
         row = conn.execute(
             "SELECT user_id FROM sessions WHERE session_id=%s",
@@ -168,7 +166,7 @@ def get_session_owner(session_id: str) -> Optional[str]:
 
 
 def touch_session(user_id: str, session_id: str,
-                  title: Optional[str] = None) -> None:
+                  title: str | None = None) -> None:
     now = datetime.now().isoformat()
     with get_connection() as conn:
         conn.execute(
@@ -190,14 +188,14 @@ def touch_session(user_id: str, session_id: str,
             (session_id, user_id, title or "新会话", now, now))
 
 
-def list_user_sessions(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+def list_user_sessions(user_id: str, limit: int = 50) -> list[dict[str, Any]]:
     with get_connection() as conn:
         rows = conn.execute(
             """SELECT session_id, title, created_at, last_active, message_count
                FROM sessions WHERE user_id=%s
                ORDER BY last_active DESC NULLS LAST LIMIT %s""",
             (user_id, int(limit))).fetchall()
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for row in rows:
             d = dict(row)
             # One persisted row contains a user bubble and an assistant bubble.
@@ -212,10 +210,10 @@ def list_user_sessions(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
 
 # Profiles and conversation history -----------------------------------
 
-def save_profile(session_id: str, name: Optional[str] = None,
-                 preferred_name: Optional[str] = None,
+def save_profile(session_id: str, name: str | None = None,
+                 preferred_name: str | None = None,
                  language: str = "zh",
-                 user_id: Optional[str] = None) -> None:
+                 user_id: str | None = None) -> None:
     user_id = user_id or session_id
     now = datetime.now().isoformat()
     with get_connection() as conn:
@@ -231,7 +229,7 @@ def save_profile(session_id: str, name: Optional[str] = None,
             (session_id, user_id, name, preferred_name, language, now, now))
 
 
-def get_profile(session_id: str) -> Dict[str, Any]:
+def get_profile(session_id: str) -> dict[str, Any]:
     with get_connection() as conn:
         row = conn.execute(
             "SELECT * FROM user_profiles WHERE session_id=%s", (session_id,)).fetchone()
@@ -239,13 +237,13 @@ def get_profile(session_id: str) -> Dict[str, Any]:
 
 
 def get_conversation_messages(session_id: str,
-                              limit: int = 100) -> List[Dict[str, str]]:
+                              limit: int = 100) -> list[dict[str, str]]:
     with get_connection() as conn:
         rows = conn.execute(
             """SELECT user_message, bot_reply, timestamp
                FROM conversation_history WHERE session_id=%s
                ORDER BY id ASC LIMIT %s""", (session_id, int(limit))).fetchall()
-    messages: List[Dict[str, str]] = []
+    messages: list[dict[str, str]] = []
     for row in rows:
         ts = row.get("timestamp")
         if row.get("user_message"):
@@ -257,7 +255,7 @@ def get_conversation_messages(session_id: str,
     return messages
 
 
-def timeline_langchain_messages(session_id: str, limit: int = 100) -> List[Any]:
+def timeline_langchain_messages(session_id: str, limit: int = 100) -> list[Any]:
     """Load persisted conversation messages and remove adjacent checkpoint duplicates.
 
     Used to rebuild multi-turn context as LangChain message history.
@@ -265,7 +263,7 @@ def timeline_langchain_messages(session_id: str, limit: int = 100) -> List[Any]:
     from langchain_core.messages import AIMessage, HumanMessage
 
     rows = get_conversation_messages(session_id, limit=limit)
-    result: List[Any] = []
+    result: list[Any] = []
     seen = set()
     previous = None
     for row in rows:
@@ -284,7 +282,7 @@ def timeline_langchain_messages(session_id: str, limit: int = 100) -> List[Any]:
 def save_conversation(session_id: str, user_message: str, bot_reply: str,
                       intent: str = "consult", emotion: str = "neutral",
                       emotion_intensity: int = 1, resolved: bool = False,
-                      user_id: Optional[str] = None) -> None:
+                      user_id: str | None = None) -> None:
     """Persist one completed turn and session metadata atomically in PostgreSQL."""
     now = datetime.now().isoformat()
     user_id = user_id or session_id
@@ -319,9 +317,9 @@ def save_conversation(session_id: str, user_message: str, bot_reply: str,
         _update_product_interests(session_id, user_message, user_id=user_id)
 
 
-def get_user_context(user_id: str) -> Dict[str, Any]:
-    interests: List[str] = []
-    known_issues: List[str] = []
+def get_user_context(user_id: str) -> dict[str, Any]:
+    interests: list[str] = []
+    known_issues: list[str] = []
     with get_connection() as conn:
         profile = conn.execute(
             "SELECT name, preferred_name, language FROM user_profiles "
@@ -382,11 +380,11 @@ def mark_resolved(session_id: str) -> None:
             "WHERE session_id=%s AND resolved=FALSE", (session_id,))
 
 
-def save_ticket(ticket: Dict[str, Any], max_attempts: int = 5) -> None:
+def save_ticket(ticket: dict[str, Any], max_attempts: int = 5) -> None:
     """Persist a ticket, retrying only a primary-key collision with a clean ID."""
     base_ticket_id = str(ticket["ticket_id"])
     ticket_id = base_ticket_id
-    last_error: Optional[IntegrityError] = None
+    last_error: IntegrityError | None = None
     for attempt in range(1, max_attempts + 1):
         try:
             with get_connection() as conn:
@@ -420,7 +418,7 @@ def save_ticket(ticket: Dict[str, Any], max_attempts: int = 5) -> None:
     ) from last_error
 
 
-def get_stats() -> Dict[str, Any]:
+def get_stats() -> dict[str, Any]:
     with get_connection() as conn:
         users = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
         sessions = conn.execute("SELECT COUNT(*) AS cnt FROM sessions").fetchone()["cnt"]
@@ -434,7 +432,7 @@ def get_stats() -> Dict[str, Any]:
 
 
 def _update_product_interests(session_id: str, message: str,
-                              user_id: Optional[str] = None) -> None:
+                              user_id: str | None = None) -> None:
     user_id = user_id or session_id
     product_keywords = {
         "小米手机": ["小米", "小米手机", "数字旗舰", "MIX Fold", "Civi"],
@@ -449,7 +447,7 @@ def _update_product_interests(session_id: str, message: str,
         rows = conn.execute(
             "SELECT product_interests FROM user_preferences WHERE session_id=%s",
             (session_id,)).fetchall()
-        interests: List[str] = []
+        interests: list[str] = []
         for row in rows:
             for item in json_value(row.get("product_interests"), []):
                 if item not in interests:

@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import pytest
+
 from agent.agentic_rag import agentic_rag
 from agent.nodes import build_reply_context
 from agent.prompt_registry import PromptRegistry

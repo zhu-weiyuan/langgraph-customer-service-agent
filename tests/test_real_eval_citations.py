@@ -1,8 +1,6 @@
-# -*- coding: utf-8 -*-
 """Pure regression tests for citation-integrity accounting in the real evaluator."""
 import importlib.util
 from pathlib import Path
-
 
 _MODULE_PATH = Path(__file__).resolve().parents[1] / "eval" / "run_real_eval.py"
 _SPEC = importlib.util.spec_from_file_location("real_eval_citation_test_module", _MODULE_PATH)

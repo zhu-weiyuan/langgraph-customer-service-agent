@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 纯 stdlib 单测：每个分层指标至少一个手算验证 case + EvalRunner 端到端四层。
 
@@ -18,10 +17,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from eval import metrics as M                     # noqa: E402
-from eval.harness import (                        # noqa: E402
-    EvalCase, EvalRunner, ResultStore, build_mock_agent_fn, load_golden_set,
-    dataset_hash, meets_target,
+from eval import metrics as M  # noqa: E402
+from eval.harness import (  # noqa: E402
+    EvalCase,
+    EvalRunner,
+    ResultStore,
+    build_mock_agent_fn,
+    dataset_hash,
+    meets_target,
 )
 
 
@@ -146,7 +149,8 @@ class TestGenerationMetrics(unittest.TestCase):
 
     def test_pairwise_judge_debias(self):
         # judge 恒偏向“位置A” → 交换后结论矛盾 → tie（位置偏差被治理）
-        biased = lambda s, u: "A"
+        def biased(s, u):
+            return "A"
         self.assertEqual(
             M.pairwise_judge_debiased(biased, "sys", "q", "cand", "base"), "tie")
         # judge 恒偏 candidate（无论位置）：A 在前答A、candidate 在后答B

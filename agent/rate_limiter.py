@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 分层限流器（P1-B 重写版）— 全局 / IP / 用户 / 会话 四层令牌桶
 
@@ -24,8 +23,9 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 class RateLimitExceeded(Exception):
     """统一限流异常：带触发层级与建议重试等待时间（秒）。"""
 
-    def __init__(self, layer: str, retry_after: float, message: Optional[str] = None):
+    def __init__(self, layer: str, retry_after: float, message: str | None = None):
         self.layer = layer
         self.retry_after = max(0.0, float(retry_after))
         super().__init__(
@@ -61,7 +61,7 @@ class BucketConfig:
 
 
 # 五层默认限额（全局 / 单 IP / 租户 / 单用户 / 单会话）
-DEFAULT_BUCKETS: Dict[str, BucketConfig] = {
+DEFAULT_BUCKETS: dict[str, BucketConfig] = {
     # The product target is about 333 requests/s at 10,000 users sending
     # once per 30 seconds. Redis shares this budget across workers/replicas.
     "global":  BucketConfig(rate=500.0, capacity=1000),
@@ -104,7 +104,7 @@ def _env_int(name: str, default: int, minimum: int = 1) -> int:
     return value if value >= minimum else default
 
 
-def rate_limit_config_from_env() -> Tuple[Dict[str, BucketConfig], int]:
+def rate_limit_config_from_env() -> tuple[dict[str, BucketConfig], int]:
     """Build limiter settings from environment without changing safe defaults.
 
     The values are deliberately per-process settings.  When several workers or
@@ -197,7 +197,7 @@ class LocalConservativeLimiter:
     """
 
     def __init__(self,
-                 buckets: Optional[Dict[str, BucketConfig]] = None,
+                 buckets: dict[str, BucketConfig] | None = None,
                  window_seconds: float = 10.0,
                  conservative_factor: float = 0.5,
                  cleanup_interval: float = 60.0,
@@ -208,11 +208,11 @@ class LocalConservativeLimiter:
         self._cleanup_interval = cleanup_interval
         self._last_cleanup = clock()
         # 窗口内允许的请求数 = rate * window * factor（至少 1）
-        self._limits: Dict[str, int] = {
+        self._limits: dict[str, int] = {
             layer: max(1, int(cfg.rate * window_seconds * conservative_factor))
             for layer, cfg in base.items()
         }
-        self._events: Dict[str, list] = {}   # key → [timestamps]
+        self._events: dict[str, list] = {}   # key → [timestamps]
         self._lock = threading.Lock()
 
     def limit_for(self, layer: str) -> int:
@@ -234,7 +234,7 @@ class LocalConservativeLimiter:
             del self._events[key]
         self._last_cleanup = now
 
-    def acquire(self, layer_keys: Dict[str, str], cost: int = 1) -> None:
+    def acquire(self, layer_keys: dict[str, str], cost: int = 1) -> None:
         """检查并记录所有层；任一层超限抛 RateLimitExceeded（不记录任何层）。"""
         now = self._clock()
         cutoff = now - self._window
@@ -284,11 +284,11 @@ class RedisTokenBucketLimiter:
     def __init__(self,
                  redis_client: Any = None,
                  redis_url: str = "redis://127.0.0.1:6379/0",
-                 buckets: Optional[Dict[str, BucketConfig]] = None,
+                 buckets: dict[str, BucketConfig] | None = None,
                  prefix: str = "rl",
                  max_concurrency: int = 10,
-                 degrade_callback: Optional[Callable[[str], None]] = None,
-                 local_limiter: Optional[LocalConservativeLimiter] = None,
+                 degrade_callback: Callable[[str], None] | None = None,
+                 local_limiter: LocalConservativeLimiter | None = None,
                  clock: Callable[[], float] = time.time):
         self._buckets = dict(buckets or DEFAULT_BUCKETS)
         self._prefix = prefix
@@ -310,7 +310,7 @@ class RedisTokenBucketLimiter:
     def _get_redis(self) -> Any:
         if self._redis is None:
             try:
-                import redis.asyncio as aioredis   # 延迟导入
+                import redis.asyncio as aioredis  # 延迟导入
             except ImportError as e:
                 raise ConnectionError("redis package not installed") from e
             self._redis = aioredis.from_url(self._redis_url, decode_responses=True)
@@ -318,8 +318,8 @@ class RedisTokenBucketLimiter:
 
     # ── 主入口 ────────────────────────────────────────
 
-    def _layer_keys(self, user_id: Optional[str], ip: Optional[str],
-                    session_id: Optional[str], tenant_id: Optional[str] = None) -> Dict[str, str]:
+    def _layer_keys(self, user_id: str | None, ip: str | None,
+                    session_id: str | None, tenant_id: str | None = None) -> dict[str, str]:
         keys = {"global": "all"}
         if ip:
             keys["ip"] = ip
@@ -331,9 +331,9 @@ class RedisTokenBucketLimiter:
             keys["session"] = session_id
         return keys
 
-    async def acquire(self, user_id: Optional[str] = None, ip: Optional[str] = None,
-                      session_id: Optional[str] = None, cost: int = 1,
-                      tenant_id: Optional[str] = None) -> None:
+    async def acquire(self, user_id: str | None = None, ip: str | None = None,
+                      session_id: str | None = None, cost: int = 1,
+                      tenant_id: str | None = None) -> None:
         """检查并扣减五层令牌桶；超限抛 RateLimitExceeded。
 
         Redis 故障 → fail-closed：降级到本地保守限流（50% 限额）而非放行。
@@ -350,7 +350,7 @@ class RedisTokenBucketLimiter:
             # fail-closed 降级：本地保守限流（同步、线程安全）
             self._local.acquire(layer_keys, cost)
 
-    async def _acquire_redis(self, layer_keys: Dict[str, str], cost: int) -> None:
+    async def _acquire_redis(self, layer_keys: dict[str, str], cost: int) -> None:
         redis_client = self._get_redis()
         layers = [layer for layer in LAYER_ORDER if layer in layer_keys]
         keys = [f"{self._prefix}:{layer}:{layer_keys[layer]}" for layer in layers]
@@ -384,7 +384,7 @@ class RedisTokenBucketLimiter:
     # ── 并发闸门（真实 Semaphore）─────────────────────
 
     @contextlib.asynccontextmanager
-    async def concurrency(self, timeout: Optional[float] = None):
+    async def concurrency(self, timeout: float | None = None):
         """并发闸门：async with limiter.concurrency(): ...
 
         timeout 秒内拿不到并发额度抛 RateLimitExceeded(layer='concurrency')。
@@ -394,10 +394,10 @@ class RedisTokenBucketLimiter:
         else:
             try:
                 await asyncio.wait_for(self._semaphore.acquire(), timeout=timeout)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 raise RateLimitExceeded(
                     layer="concurrency", retry_after=1.0,
-                    message=f"Too many concurrent requests (max {self._max_concurrency})")
+                    message=f"Too many concurrent requests (max {self._max_concurrency})") from None
         self._active += 1
         try:
             yield
@@ -407,7 +407,7 @@ class RedisTokenBucketLimiter:
 
     # ── 观测 ─────────────────────────────────────────
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         with self._stats_lock:
             return {
                 "degraded": self._degraded,
@@ -429,7 +429,7 @@ class MultiLevelRateLimiter:
         self._active = 0
         self._lock = threading.Lock()
         self._user_max = max(1, int(user_max_requests))
-        self._users: Dict[str, int] = {}
+        self._users: dict[str, int] = {}
 
     def acquire(self, user_id: str) -> None:
         with self._lock:
@@ -445,7 +445,7 @@ class MultiLevelRateLimiter:
             if self._active > 0:
                 self._active -= 1
 
-    def get_stats(self) -> Dict[str, int]:
+    def get_stats(self) -> dict[str, int]:
         return {"active_requests": self._active,
                 "max_concurrent_requests": self._max,
                 "available_concurrency": self._max - self._active}
@@ -455,7 +455,7 @@ class MultiLevelRateLimiter:
 # 全局实例（延迟创建，避免 import 即建 Semaphore 绑定错误事件循环）
 # ─────────────────────────────────────────────────────
 
-_rate_limiter: Optional[RedisTokenBucketLimiter] = None
+_rate_limiter: RedisTokenBucketLimiter | None = None
 _rate_limiter_lock = threading.Lock()
 
 

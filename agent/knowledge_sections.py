@@ -1,4 +1,3 @@
-﻿# -*- coding: utf-8 -*-
 """knowledge_sections — 知识库章节解析与黄金小节推导（评测用，只读）。
 
 把 knowledge/*.md 解析为章节列表，并按“黄金要点是否出现在章节文本中”
@@ -8,9 +7,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$", re.MULTILINE)
 
@@ -37,7 +36,7 @@ def _bigram_overlap_ratio(needle: str, haystack: str) -> float:
     return len(nb & hb) / len(nb)
 
 
-def parse_markdown_sections(md_text: str) -> List[Dict]:
+def parse_markdown_sections(md_text: str) -> list[dict]:
     """按 heading 切分 markdown；无 heading 的正文归入 (doc, intro) 一节。
 
     Returns: [{"id", "title", "level", "text", "start"}]
@@ -45,7 +44,7 @@ def parse_markdown_sections(md_text: str) -> List[Dict]:
     if not md_text:
         return []
     matches = list(HEADING_RE.finditer(md_text))
-    sections: List[Dict] = []
+    sections: list[dict] = []
     if not matches:
         if md_text.strip():
             sections.append({"id": "intro", "title": "（文档引言）",
@@ -69,7 +68,7 @@ def parse_markdown_sections(md_text: str) -> List[Dict]:
 
 
 @lru_cache(maxsize=8)
-def load_sections(source: str, kb_dir: Optional[Path] = None) -> List[Dict]:
+def load_sections(source: str, kb_dir: Path | None = None) -> list[dict]:
     """读取单个知识文件并解析章节。source 为文件名 stem。"""
     kb_dir = Path(kb_dir) if kb_dir else Path(__file__).resolve().parent.parent / "knowledge"
     md = kb_dir / f"{source}.md"
@@ -78,16 +77,16 @@ def load_sections(source: str, kb_dir: Optional[Path] = None) -> List[Dict]:
     return parse_markdown_sections(md.read_text(encoding="utf-8"))
 
 
-def load_all_sections(kb_dir: Optional[Path] = None) -> Dict[str, List[Dict]]:
+def load_all_sections(kb_dir: Path | None = None) -> dict[str, list[dict]]:
     """source -> [section...]"""
     kb_dir = Path(kb_dir) if kb_dir else Path(__file__).resolve().parent.parent / "knowledge"
-    out: Dict[str, List[Dict]] = {}
+    out: dict[str, list[dict]] = {}
     for md in sorted(kb_dir.glob("*.md")):
         out[md.stem] = parse_markdown_sections(md.read_text(encoding="utf-8"))
     return out
 
 
-def derive_golden_sections(item: Dict, kb_dir: Optional[Path] = None) -> List[str]:
+def derive_golden_sections(item: dict, kb_dir: Path | None = None) -> list[str]:
     """由 golden_context_ids + key_points/reference_points 推导黄金章节标题。
 
     只把“要点文本确实出现在该文件某章节”的章节算作黄金章节；
@@ -103,12 +102,12 @@ def derive_golden_sections(item: Dict, kb_dir: Optional[Path] = None) -> List[st
                                  or item.get("reference_points") or [])
     if not sources or not key_points:
         return []
-    hits: List[str] = []
+    hits: list[str] = []
     for kp in key_points:
         kp_norm = normalize(str(kp))
         if not kp_norm:
             continue
-        best: Optional[Tuple[float, str]] = None  # (score, src::title)
+        best: tuple[float, str] | None = None  # (score, src::title)
         for src in sources:
             for sec in load_sections(src, kb_dir):
                 sec_norm = normalize(sec.get("text", ""))
@@ -132,12 +131,12 @@ def derive_golden_sections(item: Dict, kb_dir: Optional[Path] = None) -> List[st
     return sorted(set(hits))
 
 
-def chunk_sections(source: str, chunk_text: str, kb_dir: Optional[Path] = None) -> List[str]:
+def chunk_sections(source: str, chunk_text: str, kb_dir: Path | None = None) -> list[str]:
     """chunk 文本命中的章节标题（chunk 与章节文本有 ≥1 个有效 token 重叠）。"""
     if not chunk_text or not source:
         return []
     chunk_norm = normalize(chunk_text)
-    out: List[str] = []
+    out: list[str] = []
     for sec in load_sections(source, kb_dir):
         sec_norm = normalize(sec.get("text", ""))
         if not sec_norm:

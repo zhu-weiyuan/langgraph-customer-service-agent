@@ -1,9 +1,8 @@
-# -*- coding: utf-8 -*-
 """Rule-based multi-turn query rewriting for the Xiaomi/Redmi support corpus."""
 from __future__ import annotations
 
 import re
-from typing import Any, Dict
+from typing import Any
 
 _MODEL_RE = re.compile(
     "(?:\u5c0f\u7c73\\s*(?:1[345](?:\\s*(?:Pro|Ultra|T|S))?|MIX\\s*\\d+|Civi\\s*\\d+)|"
@@ -40,7 +39,7 @@ def _dedupe(values: list[str], limit: int = 6) -> list[str]:
     return out
 
 
-def rewrite_query_with_history(query: str, item: Dict[str, Any] | None) -> str:
+def rewrite_query_with_history(query: str, item: dict[str, Any] | None) -> str:
     """Append recent support entities only for context-dependent questions."""
     raw_query = str(query or "").strip()
     conversation = item.get("conversation") if isinstance(item, dict) else None

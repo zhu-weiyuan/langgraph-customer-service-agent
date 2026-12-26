@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import random
 import time
-from typing import Any, Dict
+from typing import Any
 
 
-def generate_degraded_response(request_id: str) -> Dict[str, Any]:
+def generate_degraded_response(request_id: str) -> dict[str, Any]:
     """当所有模型不可用时，返回结构化的降级响应。
 
     遵循 JavaGuide "Graceful Degradation" 最佳实践：
@@ -52,7 +52,7 @@ def retry_with_backoff(
         max_delay: 最大延迟秒数
     """
     last_exception = None
-    
+
     for attempt in range(max_retries + 1):
         try:
             return func(*args, **kwargs)
@@ -65,5 +65,5 @@ def retry_with_backoff(
                 delay = min(base_delay * (2 ** attempt), max_delay)
                 delay += random.uniform(0, 0.5)  # jitter
                 time.sleep(delay)
-    
+
     raise last_exception

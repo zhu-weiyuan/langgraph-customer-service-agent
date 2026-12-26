@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 Context Compaction — 对话历史压缩
 
@@ -28,18 +27,18 @@ Usage:
     # result.messages → 裁剪后的消息列表
 """
 
+import hashlib
 import json
 import logging
-import hashlib
 import os
 from collections import OrderedDict
-from typing import List, Optional, Dict, Any
 from dataclasses import dataclass
+from typing import Any
 
 # 三方守卫：langchain_core 缺席时降级为等价的轻量消息类型（仅用于 isinstance
 # 分流与 .content 读取）。纯 stdlib 单测无需安装 langchain 即可导入本模块。
 try:
-    from langchain_core.messages import HumanMessage, AIMessage
+    from langchain_core.messages import AIMessage, HumanMessage
 except Exception:  # pragma: no cover
     class _BaseMessage:
         def __init__(self, content: str = "", **kwargs):
@@ -56,7 +55,9 @@ except Exception:  # pragma: no cover
 
 logger = logging.getLogger(__name__)
 
-from .token_estimator import estimate_messages_tokens as _unified_estimate_messages_tokens
+from .token_estimator import (
+    estimate_messages_tokens as _unified_estimate_messages_tokens,
+)
 from .token_estimator import estimate_tokens as _unified_estimate_tokens
 
 # Lazy import for LLMGateway (avoid circular import at module load time)
@@ -94,7 +95,7 @@ MAX_SUMMARY_CHARS = 800
 class CompactionResult:
     """压缩结果"""
     summary: str                    # 对话摘要（注入 system prompt）
-    messages: List                  # 裁剪后的消息列表
+    messages: list                  # 裁剪后的消息列表
     compacted: bool                 # 是否执行了压缩
     tokens_saved: int               # 节省的 Token 估算
     old_count: int                  # 原始消息数
@@ -110,7 +111,7 @@ def _estimate_tokens(text: str) -> int:
     return _unified_estimate_tokens(text)
 
 
-def _estimate_messages_tokens(messages: List) -> int:
+def _estimate_messages_tokens(messages: list) -> int:
     """Compatibility wrapper for callers/tests; uses the unified estimator."""
     return _unified_estimate_messages_tokens(messages)
 
@@ -168,10 +169,10 @@ class ContextCompactor:
             self._summary_cache_max = max(1, int(os.getenv("CONTEXT_SUMMARY_CACHE_SIZE", "512")))
         except (TypeError, ValueError):
             self._summary_cache_max = 512
-        self._summary_cache: "OrderedDict[str, str]" = OrderedDict()
+        self._summary_cache: OrderedDict[str, str] = OrderedDict()
 
     @staticmethod
-    def _summary_cache_key(session_id: str, middle_messages: List) -> str:
+    def _summary_cache_key(session_id: str, middle_messages: list) -> str:
         """Build a deterministic cache key from session, source content and format."""
         normalized = []
         for message in middle_messages:
@@ -188,7 +189,7 @@ class ContextCompactor:
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
-    def _cache_get(self, key: str) -> Optional[str]:
+    def _cache_get(self, key: str) -> str | None:
         value = self._summary_cache.pop(key, None)
         if value is not None:
             self._summary_cache[key] = value  # LRU touch
@@ -208,7 +209,7 @@ class ContextCompactor:
 
     def maybe_compact(
         self,
-        messages: List,
+        messages: list,
         session_id: str = "",
         force: bool = False,
     ) -> CompactionResult:
@@ -306,14 +307,14 @@ class ContextCompactor:
         )
 
     @staticmethod
-    def _first_user_index(messages: List) -> Optional[int]:
+    def _first_user_index(messages: list) -> int | None:
         """返回第一个 HumanMessage 的下标；找不到返回 None。"""
         for i, msg in enumerate(messages):
             if isinstance(msg, HumanMessage):
                 return i
         return None
 
-    def _compact_old_messages(self, old_messages: List) -> str:
+    def _compact_old_messages(self, old_messages: list) -> str:
         """用 LLM 对旧消息做结构化摘要（优先走 Gateway 的 balanced tier 省成本）。"""
         import re
 
@@ -380,7 +381,7 @@ class ContextCompactor:
 
         return summary[:MAX_SUMMARY_CHARS]
 
-    def _format_summary(self, data: Dict[str, Any]) -> str:
+    def _format_summary(self, data: dict[str, Any]) -> str:
         """将结构化摘要格式化为自然语言。"""
         parts = []
 
@@ -410,7 +411,7 @@ class ContextCompactor:
 
         return "【对话历史摘要】\n" + "\n".join(parts) if parts else "【对话历史摘要】用户与客服进行了多轮对话。"
 
-    def _fallback_summary(self, old_messages: List) -> str:
+    def _fallback_summary(self, old_messages: list) -> str:
         """LLM 不可用时的降级方案：简单提取关键词。"""
         # 提取所有用户消息的前 50 字
         user_snippets = []
@@ -424,7 +425,7 @@ class ContextCompactor:
 
         return "【对话历史摘要】（压缩失败，使用空摘要）"
 
-    def get_cache_stats(self) -> Dict[str, Any]:
+    def get_cache_stats(self) -> dict[str, Any]:
         """获取缓存统计。"""
         return {"cached_sessions": len(self._summary_cache)}
 
@@ -433,7 +434,7 @@ class ContextCompactor:
 # 全局单例
 # ─────────────────────────────────────────────────────
 
-_compactor_instance: Optional[ContextCompactor] = None
+_compactor_instance: ContextCompactor | None = None
 
 
 def get_compactor() -> ContextCompactor:

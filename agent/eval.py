@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 RAG Evaluation Module
 
@@ -13,15 +12,14 @@ Usage:
     # or import and call evaluate() programmatically
 """
 
-from typing import List, Dict, Tuple, Optional
-from .rag import retrieve, _load_knowledge_base
 
+from .rag import _load_knowledge_base, retrieve
 
 # ─── Ground Truth Test Dataset ────────────────────────────────────────
 # Each entry: (query, expected_doc_titles) where doc titles are keywords
 # that should appear in the retrieved results' source/title fields.
 
-GROUND_TRUTH: List[Tuple[str, List[str]]] = [
+GROUND_TRUTH: list[tuple[str, list[str]]] = [
     # Product manual queries
     ("小米手机怎么连接WiFi", ["product-manual"]),
     ("设备离线怎么办", ["troubleshooting"]),
@@ -58,7 +56,7 @@ GROUND_TRUTH: List[Tuple[str, List[str]]] = [
 ]
 
 
-def _matches(result: dict, expected_sources: List[str]) -> bool:
+def _matches(result: dict, expected_sources: list[str]) -> bool:
     """Check if a retrieval result matches any expected source."""
     title_lower = (result.get("title", "") + " " + result.get("source", "")).lower()
     for src in expected_sources:
@@ -73,9 +71,9 @@ def _matches(result: dict, expected_sources: List[str]) -> bool:
 
 
 def evaluate(
-    queries: Optional[List[Tuple[str, List[str]]]] = None,
+    queries: list[tuple[str, list[str]]] | None = None,
     top_k: int = 3,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Run RAG evaluation against ground truth dataset.
 
     Args:
@@ -145,7 +143,7 @@ def evaluate(
     }
 
 
-def print_report(metrics: Dict[str, float]) -> None:
+def print_report(metrics: dict[str, float]) -> None:
     """Print a formatted evaluation report."""
     print("=" * 60)
     print("RAG Evaluation Report")

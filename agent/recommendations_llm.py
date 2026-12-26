@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ RECOMMENDATION_SYSTEM_PROMPT = """你是小米手机客服的智能问题推荐�
 # 简化版提示词（用于无 LLM 兜底）
 # ============================================================
 
-FALLBACK_RECOMMENDATIONS: Dict[str, List[Dict[str, str]]] = {
+FALLBACK_RECOMMENDATIONS: dict[str, list[dict[str, str]]] = {
     "warranty": [
         {"title": "换机流程", "text": "15天内换机需要什么条件？", "category": "warranty", "reason": "保修后自然延伸"},
         {"title": "维修价格", "text": "屏幕碎了维修大概多少钱？", "category": "warranty", "reason": "常见人为损坏咨询"},
@@ -114,7 +114,7 @@ def _intent_to_category(intent: str, intent_detail: str = "") -> str:
     return "general"
 
 
-def _emotion_to_priority(emotion: str, intensity: int) -> List[str]:
+def _emotion_to_priority(emotion: str, intensity: int) -> list[str]:
     """根据情绪调整推荐优先级。"""
     if emotion in ("angry", "sad") and intensity >= 3:
         return ["warranty", "troubleshooting", "account"]  # 愤怒/难过→投诉/维修/安全
@@ -133,15 +133,15 @@ async def generate_recommendations_llm(
     *,
     user_message: str,
     assistant_reply: str,
-    rag_results: Optional[List[Dict[str, Any]]] = None,
+    rag_results: list[dict[str, Any]] | None = None,
     intent: str = "",
     intent_detail: str = "",
     emotion: str = "neutral",
     emotion_intensity: int = 1,
-    conversation_history: Optional[List[Dict[str, str]]] = None,
+    conversation_history: list[dict[str, str]] | None = None,
     model: str = "gpt-4o-mini",
     temperature: float = 0.3,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """调用 LLM 生成个性化推荐问题。
 
     Args:
@@ -233,7 +233,7 @@ def _generate_fallback_recommendations(
     intent_detail: str,
     emotion: str,
     emotion_intensity: int,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """基于规则的兜底推荐。"""
     category = _intent_to_category(intent, intent_detail)
     priorities = _emotion_to_priority(emotion, emotion_intensity)
@@ -282,15 +282,15 @@ async def recommend_questions_intelligent(
     *,
     user_message: str = "",
     assistant_reply: str = "",
-    rag_results: Optional[List[Dict[str, Any]]] = None,
+    rag_results: list[dict[str, Any]] | None = None,
     intent: str = "",
     intent_detail: str = "",
     emotion: str = "neutral",
     emotion_intensity: int = 1,
-    conversation_history: Optional[List[Dict[str, str]]] = None,
+    conversation_history: list[dict[str, str]] | None = None,
     use_llm: bool = True,
     limit: int = 4,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """智能问题推荐主入口（供 API 调用）。
 
     三层策略：
@@ -360,10 +360,10 @@ def recommend_questions_compat(
     intent_detail: str = "",
     emotion: str = "",
     emotion_intensity: int = 1,
-    rag_results: Optional[List[Dict[str, Any]]] = None,
-    user_history: Optional[List[str]] = None,
+    rag_results: list[dict[str, Any]] | None = None,
+    user_history: list[str] | None = None,
     limit: int = 4,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """兼容旧同步接口（不调用 LLM，仅规则+兜底）。"""
     limit = max(1, min(int(limit), 5))
 

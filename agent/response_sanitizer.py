@@ -8,7 +8,7 @@ but never expose those internal markers in the chat reply or SSE token stream.
 from __future__ import annotations
 
 import re
-from typing import Iterable
+from collections.abc import Iterable
 
 # ``[1]``, ``[3][4]``, ``[1,2]``, ``[1-3]`` and full-width ``【1】`` variants.
 _CITATION_RE = re.compile(

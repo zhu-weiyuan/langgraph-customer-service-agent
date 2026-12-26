@@ -12,7 +12,8 @@ import logging
 import os
 import time
 import uuid
-from typing import Any, Awaitable, Callable, Dict, Optional
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 logger = logging.getLogger("agent.task_queue")
 
@@ -68,10 +69,10 @@ def _get_sync_client():
     return _sync_client
 
 
-def enqueue_task_sync(task_type: str, payload: Dict[str, Any], *,
+def enqueue_task_sync(task_type: str, payload: dict[str, Any], *,
                       tenant_id: str = "default",
-                      task_id: Optional[str] = None,
-                      max_retries: int = 3) -> Optional[str]:
+                      task_id: str | None = None,
+                      max_retries: int = 3) -> str | None:
     """Enqueue a job using a synchronous Redis client. Returns task_id or None."""
     if not task_queue_enabled():
         return None
@@ -105,10 +106,10 @@ def enqueue_task_sync(task_type: str, payload: Dict[str, Any], *,
         return None
 
 
-async def enqueue_task(task_type: str, payload: Dict[str, Any], *,
+async def enqueue_task(task_type: str, payload: dict[str, Any], *,
                        tenant_id: str = "default",
-                       task_id: Optional[str] = None,
-                       max_retries: int = 3) -> Optional[str]:
+                       task_id: str | None = None,
+                       max_retries: int = 3) -> str | None:
     """Async enqueue used by FastAPI endpoints."""
     if not task_queue_enabled():
         return None
@@ -147,7 +148,7 @@ async def enqueue_task(task_type: str, payload: Dict[str, Any], *,
         return None
 
 
-def get_task_status_sync(task_id: str) -> Optional[Dict[str, Any]]:
+def get_task_status_sync(task_id: str) -> dict[str, Any] | None:
     try:
         data = _get_sync_client().hgetall(_status_key(task_id))
         return data or None
@@ -156,7 +157,7 @@ def get_task_status_sync(task_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-async def get_task_status(task_id: str) -> Optional[Dict[str, Any]]:
+async def get_task_status(task_id: str) -> dict[str, Any] | None:
     try:
         import redis.asyncio as aioredis
         client = aioredis.from_url(redis_url(), decode_responses=True,
@@ -172,14 +173,14 @@ async def get_task_status(task_id: str) -> Optional[Dict[str, Any]]:
 
 
 async def set_task_status(task_id: str, status: str, *,
-                          result: Any = None, error: Optional[str] = None,
-                          worker: Optional[str] = None) -> None:
+                          result: Any = None, error: str | None = None,
+                          worker: str | None = None) -> None:
     try:
         import redis.asyncio as aioredis
         client = aioredis.from_url(redis_url(), decode_responses=True,
                                    socket_connect_timeout=1.0, socket_timeout=2.0)
         try:
-            mapping: Dict[str, Any] = {
+            mapping: dict[str, Any] = {
                 "status": status,
                 "updated_at": str(time.time()),
             }
@@ -201,10 +202,10 @@ async def set_task_status(task_id: str, status: str, *,
 class StreamTaskConsumer:
     """Consumer-group reader with retry and dead-letter handling."""
 
-    def __init__(self, consumer_name: Optional[str] = None,
-                 stream: Optional[str] = None,
-                 group: Optional[str] = None,
-                 dead_stream: Optional[str] = None):
+    def __init__(self, consumer_name: str | None = None,
+                 stream: str | None = None,
+                 group: str | None = None,
+                 dead_stream: str | None = None):
         self.consumer_name = consumer_name or f"worker-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         self.stream = stream or stream_name()
         self.group = group or group_name()
@@ -243,8 +244,8 @@ class StreamTaskConsumer:
         except Exception:
             pass
 
-    async def process_entry(self, entry_id: str, fields: Dict[str, Any],
-                            handler: Callable[[Dict[str, Any]], Awaitable[Any]]) -> str:
+    async def process_entry(self, entry_id: str, fields: dict[str, Any],
+                            handler: Callable[[dict[str, Any]], Awaitable[Any]]) -> str:
         """Handle one stream entry. Returns succeeded/retried/dead/failed."""
         client = await self._get_client()
         job_id = str(fields.get("job_id") or "")
@@ -307,7 +308,7 @@ class StreamTaskConsumer:
             self._record_metric("dead", job_type)
             return "dead"
 
-    async def read_and_process(self, handler: Callable[[Dict[str, Any]], Awaitable[Any]],
+    async def read_and_process(self, handler: Callable[[dict[str, Any]], Awaitable[Any]],
                                *, block_ms: int = 5000, count: int = 4) -> int:
         """Read up to ``count`` entries and process them. Returns entries read."""
         client = await self._get_client()

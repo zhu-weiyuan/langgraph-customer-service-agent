@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Prompt injection detection and defense.
 
@@ -10,13 +9,12 @@ Strategies:
 
 import re
 from dataclasses import dataclass
-from typing import List
 
 
 @dataclass
 class ScanResult:
     is_safe: bool
-    threats: List[str]
+    threats: list[str]
     cleaned: str
 
 

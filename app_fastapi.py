@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """FastAPI production entrypoint for the customer-service agent.
 
 This module owns HTTP routing, authentication, health/readiness checks, metrics,
@@ -20,48 +19,83 @@ except ImportError:
     pass
 
 import asyncio
+import sys
+
+if sys.platform == "win32":
+    # psycopg v3 async pools (LangGraph checkpointer/store) cannot run on Windows ProactorEventLoop.
+    try:
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    except Exception:
+        pass
 import contextlib
 import hashlib
 import hmac
 import json
-import re
 import logging
 import os
+import re
 import threading
 import time
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Dict, Optional
+from typing import Any
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
-                               PlainTextResponse, Response, StreamingResponse)
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from pydantic import BaseModel, Field
 
 # Agent-layer imports.
 from agent import refresh_tokens, runner
 from agent.auth import AuthMiddleware
-from agent.voice import handle_voice_websocket
-from agent.http_helpers import (FEEDBACK_DDL, FEEDBACK_INSERT, RATINGS_DDL,
-                                RATINGS_INSERT, REACTIONS_DDL, REACTIONS_INSERT,
-                                admin_auth_status, admin_prompt_action,
-                                idempotency_key_from_headers, query_analytics,
-                                query_session_detail, query_sessions, sse_format)
-from agent.llm_gateway import BudgetExceededError, ContextOverflowError
-from agent.logging_setup import (bind_request_context, clear_request_context,
-                                 setup_logging)
 from agent.background_queue import BoundedAsyncJobQueue
-from agent.metrics import (metrics, record_background_drop, record_http_request,
-                            record_rate_limit_event)
-from agent.observability import (TraceSession, alert_service, get_trace_service,
-                                 get_trace_writer, shutdown_trace_writer)
+from agent.http_helpers import (
+    FEEDBACK_DDL,
+    FEEDBACK_INSERT,
+    RATINGS_DDL,
+    RATINGS_INSERT,
+    REACTIONS_DDL,
+    REACTIONS_INSERT,
+    admin_auth_status,
+    admin_prompt_action,
+    idempotency_key_from_headers,
+    query_analytics,
+    query_session_detail,
+    sse_format,
+)
+from agent.llm_gateway import BudgetExceededError, ContextOverflowError
+from agent.logging_setup import (
+    bind_request_context,
+    clear_request_context,
+    setup_logging,
+)
+from agent.metrics import (
+    metrics,
+    record_background_drop,
+    record_http_request,
+    record_rate_limit_event,
+)
+from agent.observability import (
+    TraceSession,
+    alert_service,
+    get_trace_writer,
+    shutdown_trace_writer,
+)
 from agent.otel_setup import setup_otel
 from agent.rate_limiter import RateLimitExceeded, get_rate_limiter
-from agent.runtime_db import (close_pools, connect as pg_connect,
-                               init_runtime_schema, pool_stats)
+from agent.runtime_db import close_pools, init_runtime_schema, pool_stats
+from agent.runtime_db import connect as pg_connect
+from agent.voice import handle_voice_websocket
 
 # Optional dependencies are guarded below.
 try:
@@ -76,17 +110,17 @@ except Exception:  # pragma: no cover
 
 try:
     from agent.feedback_store import FeedbackStore
-    feedback_store: Optional[Any] = FeedbackStore()
+    feedback_store: Any | None = FeedbackStore()
 except Exception:  # pragma: no cover
     feedback_store = None
 
 try:
     from agent.prompt_registry import PromptRegistry, seed_default_prompts
-    prompt_registry: Optional[Any] = PromptRegistry()
+    prompt_registry: Any | None = PromptRegistry()
 except Exception:  # pragma: no cover
     prompt_registry = None
 
-    def seed_default_prompts(_reg: Any) -> Dict[str, int]:  # type: ignore
+    def seed_default_prompts(_reg: Any) -> dict[str, int]:  # type: ignore
         return {}
 
 logger = logging.getLogger("app_fastapi")
@@ -101,18 +135,18 @@ CONCURRENCY_WAIT_SECONDS = float(os.getenv("CONCURRENCY_WAIT_SECONDS", "10"))
 # Request lifecycle bookkeeping.
 _inflight = 0
 _redis_available = False
-_alert_task: Optional[asyncio.Task] = None
-_memory_backfill_task: Optional[asyncio.Task] = None
-_implicit_signal_queue: Optional[BoundedAsyncJobQueue] = None
-_readiness_cache: Optional[tuple[float, int, Dict[str, Any]]] = None
-_readiness_lock: Optional[asyncio.Lock] = None
-_readiness_lock_loop: Optional[asyncio.AbstractEventLoop] = None
-_health_cache: Optional[tuple[float, Dict[str, Any]]] = None
-_health_lock: Optional[asyncio.Lock] = None
-_health_lock_loop: Optional[asyncio.AbstractEventLoop] = None
-_metrics_cache: Optional[tuple[float, str, str]] = None
-_metrics_lock: Optional[asyncio.Lock] = None
-_metrics_lock_loop: Optional[asyncio.AbstractEventLoop] = None
+_alert_task: asyncio.Task | None = None
+_memory_backfill_task: asyncio.Task | None = None
+_implicit_signal_queue: BoundedAsyncJobQueue | None = None
+_readiness_cache: tuple[float, int, dict[str, Any]] | None = None
+_readiness_lock: asyncio.Lock | None = None
+_readiness_lock_loop: asyncio.AbstractEventLoop | None = None
+_health_cache: tuple[float, dict[str, Any]] | None = None
+_health_lock: asyncio.Lock | None = None
+_health_lock_loop: asyncio.AbstractEventLoop | None = None
+_metrics_cache: tuple[float, str, str] | None = None
+_metrics_lock: asyncio.Lock | None = None
+_metrics_lock_loop: asyncio.AbstractEventLoop | None = None
 
 # These endpoints are intentionally cheap, public probes.  They still pass
 # through the HTTP metrics collector so the observability panel remains
@@ -152,7 +186,7 @@ class _AuthRateLimiter:
     def __init__(self, max_attempts: int = 10, window_seconds: float = 60.0):
         self._max_attempts = max_attempts
         self._window_seconds = window_seconds
-        self._attempts: Dict[str, list[float]] = {}  # ip -> [timestamps]
+        self._attempts: dict[str, list[float]] = {}  # ip -> [timestamps]
         self._lock = threading.Lock()
 
     def _clean(self, ip: str, now: float) -> None:
@@ -171,7 +205,7 @@ class _AuthRateLimiter:
             self._clean(ip, now)
             self._attempts.setdefault(ip, []).append(now)
 
-    def is_blocked(self, ip: str) -> Optional[float]:
+    def is_blocked(self, ip: str) -> float | None:
         """Return ``retry_after`` seconds if *ip* is blocked, else ``None``."""
         now = time.monotonic()
         with self._lock:
@@ -342,7 +376,8 @@ async def _check_redis() -> bool:
 async def lifespan(app: FastAPI):
     global _redis_available, _alert_task, _memory_backfill_task
     global _implicit_signal_queue
-    import os, time  # must come first to avoid UnboundLocalError
+    import os
+    import time  # must come first to avoid UnboundLocalError
 
     # 1. logging (OTel provider/instrumentation are attached at module load above)
     setup_logging(os.getenv("LOG_LEVEL", "INFO"))
@@ -480,6 +515,18 @@ async def lifespan(app: FastAPI):
     # 7. Alert rules + background loop
     _register_alert_rules()
     _alert_task = asyncio.create_task(_alert_loop())
+
+    # Pre-warm MacBERT intent model in background thread so first user message
+    # does not pay ~7s cold model load inside identify_intent.
+    async def _warmup_intent_model():
+        try:
+            from agent.intent_classifier import classify_intent_macbert
+            res = await asyncio.to_thread(classify_intent_macbert, "手机保修多久")
+            logger.info("intent MacBERT pre-warmed: %s", res)
+        except Exception as exc:
+            logger.warning("intent MacBERT pre-warm failed (will lazy-load on demand): %s",
+                           exc, exc_info=True)
+    asyncio.create_task(_warmup_intent_model())
 
     logger.info("app started (port=%s, redis=%s, graph=%s, database=postgresql)",
                 PORT, _redis_available, graph_ok)
@@ -620,8 +667,10 @@ def _is_production_public_endpoint(path: str) -> bool:
         "/api/health", "/api/ready", "/api/metrics",
         "/api/auth/login", "/api/auth/register", "/api/auth/token",
         "/api/auth/refresh", "/api/auth/logout", "/api/auth/me",
+        "/api/catalog/models", "/api/catalog/meta",
     }
-    return path in public_paths or path.startswith("/static/")
+    return (path in public_paths or path.startswith("/static/")
+            or path.startswith("/assets/") or path.startswith("/api/catalog/"))
 
 
 def _refresh_cookie_samesite() -> str:
@@ -834,7 +883,7 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
-    session_id: Optional[str] = None
+    session_id: str | None = None
     stream: bool = False
 
 
@@ -877,14 +926,14 @@ class TokenRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=128)
-    password: Optional[str] = Field(default=None, max_length=256)
+    password: str | None = Field(default=None, max_length=256)
     tenant_id: str = Field(default="default", min_length=1, max_length=128)
 
 
 class RegisterRequest(BaseModel):
     username: str = Field(min_length=1, max_length=128)
-    password: Optional[str] = Field(default=None, max_length=256)
-    display_name: Optional[str] = Field(default=None, max_length=128)
+    password: str | None = Field(default=None, max_length=256)
+    display_name: str | None = Field(default=None, max_length=128)
     tenant_id: str = Field(default="default", min_length=1, max_length=128)
 
 
@@ -902,8 +951,8 @@ async def recommendations(
     assistant_reply: str = "",  # 助手回答
     limit: int = 4,
 ) -> dict[str, Any]:
-    from agent.recommendations_llm import recommend_questions_intelligent
     from agent.recommendations import recommended_questions
+    from agent.recommendations_llm import recommend_questions_intelligent
 
     # 解析 RAG 结果
     parsed_rag = None
@@ -1026,22 +1075,46 @@ async def voice_websocket(websocket: WebSocket, session_id: str):
     await handle_voice_websocket(websocket, session_id, user_id, tenant_id, _voice_graph_runner)
 
 
-# Root page.
-# 根路径：保留旧前端归档说明。
+# Root page: serve the rebuilt Vue workspace from FastAPI when built, with legacy fallback.
+
+def _index_response() -> HTMLResponse:
+    built = ROOT / "frontend" / "dist" / "index.html"
+    if built.is_file():
+        return HTMLResponse(built.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+    notice = ROOT / "archive" / "legacy-frontend-7860.html"
+    return HTMLResponse(notice.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+
 
 @app.get("/", response_class=HTMLResponse)
 @app.get("/index.html", response_class=HTMLResponse)
 async def index() -> HTMLResponse:
-    """Show the archive notice for the retired 7860 web UI.
+    """Serve the rebuilt frontend/dist shell (falls back to archive notice)."""
+    return _index_response()
 
-    Port 7860 remains the FastAPI backend/API. The active Vue development UI
-    runs separately at http://localhost:5173/ and proxies /api requests here.
-    The former 7860 page is preserved under archive/ and is no longer served
-    as the default application shell.
-    """
-    notice = ROOT / "archive" / "legacy-frontend-7860.html"
-    return HTMLResponse(notice.read_text(encoding="utf-8"),
-                        headers={"Cache-Control": "no-store"})
+
+@app.get("/api/catalog/models")
+async def catalog_models(
+    q: str = "", brand: str = "all", series: str = "all", network: str = "all",
+    catalog_kind: str = "all", channel_type: str = "all",
+    min_price: int | None = None, max_price: int | None = None,
+    min_battery: int | None = None, wireless_only: bool = False,
+    sort: str = "newest", limit: int = 60, prefer_db: bool = True,
+):
+    from agent.phone_catalog import query_catalog
+    payload = await asyncio.to_thread(
+        query_catalog, q=q, brand=brand, series=series, network=network,
+        catalog_kind=catalog_kind, channel_type=channel_type, min_price=min_price,
+        max_price=max_price, min_battery=min_battery, wireless_only=wireless_only,
+        sort=sort, limit=limit, prefer_db=prefer_db,
+    )
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/catalog/meta")
+async def catalog_meta_endpoint():
+    from agent.phone_catalog import catalog_meta
+    payload = await asyncio.to_thread(catalog_meta)
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/analytics", response_class=HTMLResponse)
@@ -1112,7 +1185,7 @@ def _metrics_lock_for_current_loop() -> asyncio.Lock:
     return _metrics_lock
 
 
-def _readiness_response(status_code: int, body: Dict[str, Any], *,
+def _readiness_response(status_code: int, body: dict[str, Any], *,
                         cache_state: str, age: float = 0.0) -> JSONResponse:
     content = dict(body)
     content["cache"] = {
@@ -1128,8 +1201,8 @@ def _readiness_response(status_code: int, body: Dict[str, Any], *,
     )
 
 
-async def _probe_readiness() -> tuple[int, Dict[str, Any]]:
-    checks: Dict[str, Any] = {}
+async def _probe_readiness() -> tuple[int, dict[str, Any]]:
+    checks: dict[str, Any] = {}
     ok = True
 
     def _probe(conn) -> bool:
@@ -1253,7 +1326,7 @@ async def health() -> JSONResponse:
                                              "X-Health-Cache": "hit"})
 
         llm_ok = await _llm_reachable()
-        db: Dict[str, Any]
+        db: dict[str, Any]
         try:
             stats = await db_read(query_analytics)
             db = {"conversations": stats["total_conversations"],
@@ -1261,7 +1334,7 @@ async def health() -> JSONResponse:
                   "avg_rating": stats["ratings"]["average"]}
         except Exception as exc:
             db = {"error": str(exc)}
-        limiter_stats: Dict[str, Any] = {}
+        limiter_stats: dict[str, Any] = {}
         with contextlib.suppress(Exception):
             limiter_stats = get_rate_limiter().get_stats()
         body = {"ok": True, "service": "LangGraph Customer Service Agent",
@@ -1344,7 +1417,7 @@ async def metrics_endpoint(request: Request) -> Response:
 # /api/chat
 # Chat request guards.
 
-def _guard_chat(message: str) -> Optional[JSONResponse]:
+def _guard_chat(message: str) -> JSONResponse | None:
     if not message:
         return JSONResponse(status_code=400,
                             content={"error": "Message cannot be empty"})
@@ -1368,7 +1441,7 @@ def _record_implicit_signals(session_id: str, message: str) -> None:
 
 
 async def _record_escalation(session_id: str, message: str,
-                             result: Dict[str, Any]) -> None:
+                             result: dict[str, Any]) -> None:
     if feedback_store is None:
         return
     last_reply = ""
@@ -1383,9 +1456,9 @@ async def _record_escalation(session_id: str, message: str,
 
 async def _run_with_overflow_retry(session_id: str, message: str,
                                    trace: TraceSession,
-                                   idem_key: Optional[str],
+                                   idem_key: str | None,
                                    user_id: str = "",
-                                    tenant_id: str = "default") -> Dict[str, Any]:
+                                    tenant_id: str = "default") -> dict[str, Any]:
     """Map a context overflow to one compression retry, then return HTTP 413."""
     try:
         return await runner.run(session_id, message, trace_session=trace,
@@ -1433,6 +1506,60 @@ async def chat(request: Request, payload: ChatRequest):
     await limiter.acquire(user_id=limiter_user_id, ip=_client_ip(request),
                           session_id=limiter_session_id, tenant_id=tenant_id)
 
+    # ── 前置 Token 日额度预检（不预占、只检查）──────────────────────────
+    # 修前：预算只在最后 LLM 生成时才 reserve，超额的请求先白跑 5~7s 意图/RAG，
+    # 最后收到英文 error 帧且没有 done 帧，并且全员共用一个 default 桶。
+    # 现在：按用户隔离 Redis 账本 + 检索前预检，超额立刻返回中文提示和 done 帧。
+    try:
+        from agent.llm_gateway import get_llm_gateway
+        budget_chk = await get_llm_gateway().check_daily_budget(tenant_id, user_id=memory_user_id)
+    except Exception as exc:
+        logger.warning("pre-flight budget check failed, allowing request with warning: %s",
+                       exc, exc_info=True)
+        budget_chk = {"allowed": True, "used": -1, "limit": -1, "retry_after": 0}
+
+    if not budget_chk.get("allowed", True):
+        retry_after = int(budget_chk.get("retry_after") or 3600)
+        logger.warning(
+            "chat quota exceeded (pre-flight): user=%s tenant=%s used=%s limit=%s",
+            memory_user_id, tenant_id, budget_chk.get("used"), budget_chk.get("limit"),
+        )
+        metrics.record_tenant_chat(tenant_id, "quota_exceeded")
+        quota_msg = "今日对话额度已用完，请明天再试，或联系客服管理员调整额度。"
+        if not payload.stream:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": quota_msg,
+                    "reason": "budget_exceeded",
+                    "used": budget_chk.get("used"),
+                    "limit": budget_chk.get("limit"),
+                    "retry_after": retry_after,
+                },
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        async def _quota_sse():
+            yield sse_format({"token": quota_msg})
+            yield sse_format({
+                "done": True,
+                "reply_type": "quota_exceeded",
+                "reason": "budget_exceeded",
+                "used": budget_chk.get("used"),
+                "limit": budget_chk.get("limit"),
+            })
+            try:
+                await get_trace_writer().submit(trace)
+            except Exception as exc:
+                logger.warning("failed to submit quota trace: %s", exc, exc_info=True)
+
+        return StreamingResponse(
+            _quota_sse(),
+            media_type="text/event-stream; charset=utf-8",
+            headers={"Cache-Control": "no-cache", "Connection": "keep-alive",
+                     "X-Accel-Buffering": "no"},
+        )
+
     idem_key = idempotency_key_from_headers(request.headers)
     trace = TraceSession(request_id=getattr(request.state, "request_id", "")
                          or uuid4().hex,
@@ -1467,12 +1594,12 @@ async def chat(request: Request, payload: ChatRequest):
         metrics.record_tenant_chat(tenant_id, "quota_exceeded")
         retry_after = max(1, int(getattr(exc, "retry_after", 60) or 60))
         return JSONResponse(status_code=429,
-                            content={"error": "budget exhausted; please retry later",
+                            content={"error": "今日对话额度已用完，请明天再试，或联系客服管理员调整额度。",
                                      "reason": "budget_exceeded"},
                             headers={"Retry-After": str(retry_after)})
     except ContextOverflowError:
         return JSONResponse(status_code=413,
-                            content={"error": "瀵硅瘽涓婁笅鏂囪繃闀匡紝璇峰紑鍚柊浼氳瘽"})
+                            content={"error": "对话上下文过长，请开启新会话后再试。", "reason": "context_overflow"})
     except runner.GraphCapacityExceeded:
         metrics.record_tenant_chat(tenant_id, "busy")
         alert_service.record("chat_error", 1)
@@ -1481,7 +1608,7 @@ async def chat(request: Request, payload: ChatRequest):
             content={"error": "service busy; please retry shortly"},
             headers={"Retry-After": "1"},
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         alert_service.record("chat_error", 1)
         return JSONResponse(status_code=504,
                             content={"error": "请求处理超时，请稍后再试"})
@@ -1498,7 +1625,7 @@ async def chat(request: Request, payload: ChatRequest):
 
 async def _chat_sse(request: Request, session_id: str, message: str,
                     trace: TraceSession,
-                    idem_key: Optional[str],
+                    idem_key: str | None,
                     user_id: str = "",
                      tenant_id: str = "default") -> AsyncIterator[str]:
     """Stream SSE events such as progress, token, done, and error.
@@ -1508,6 +1635,7 @@ underlying async stream in finally.
 """
     limiter = get_rate_limiter()
     gen = None
+    token_emitted = False
     try:
         async with limiter.concurrency(timeout=CONCURRENCY_WAIT_SECONDS):
             gen = runner.run_stream(session_id, message, trace_session=trace,
@@ -1518,6 +1646,8 @@ underlying async stream in finally.
                     logger.info("SSE client disconnected; cancelling run "
                                 "(session=%s)", session_id)
                     break
+                if frame.get("token"):
+                    token_emitted = True
                 if frame.get("done") and frame.get("interrupted"):
                     frame["reply_type"] = "escalated"
                     await _record_escalation(session_id, message,
@@ -1529,9 +1659,20 @@ underlying async stream in finally.
         yield sse_format({"error": "request rate limited; please retry later",
                           "retry_after": round(exc.retry_after, 1)})
     except BudgetExceededError:
-        yield sse_format({"error": "budget exhausted; please retry later"})
+        logger.warning("BudgetExceededError surfaced inside SSE run (post pre-flight race)")
+        metrics.record_tenant_chat(tenant_id, "quota_exceeded")
+        # Always terminate with a standard done frame and clear Chinese guidance.
+        if not token_emitted:
+            yield sse_format({"token": "今日对话额度已用完，请明天再试，或联系客服管理员调整额度。"})
+        else:
+            yield sse_format({"token": "\n\n（今日对话额度已用完，本次回复已停止。请明天再试。）"})
+        yield sse_format({
+            "done": True,
+            "reply_type": "quota_exceeded",
+            "reason": "budget_exceeded",
+        })
     except ContextOverflowError:
-        yield sse_format({"error": "context too long; please start a new session"})
+        yield sse_format({"error": "对话上下文过长，请开启新会话后再试。", "reason": "context_overflow"})
     except runner.GraphCapacityExceeded:
         metrics.record_tenant_chat(tenant_id, "busy")
         alert_service.record("chat_error", 1)
@@ -1539,7 +1680,7 @@ underlying async stream in finally.
             "error": "service busy; please retry shortly",
             "retry_after": 1,
         })
-    except asyncio.TimeoutError:
+    except TimeoutError:
         alert_service.record("chat_error", 1)
         yield sse_format({"error": "request timed out; please retry later"})
     except Exception as exc:
@@ -1560,7 +1701,7 @@ class TaskRequest(BaseModel):
     message: str = Field(default="", max_length=8000)
     user_id: str = Field(default="", max_length=128)
     timeout: float = Field(default=120.0, ge=1.0, le=300.0)
-    payload: Dict[str, Any] = Field(default_factory=dict)
+    payload: dict[str, Any] = Field(default_factory=dict)
 
 
 @app.post("/api/tasks")
@@ -1571,7 +1712,7 @@ async def create_task(request: Request, data: TaskRequest) -> dict:
         raise HTTPException(status_code=503, detail="Task queue is disabled")
     tenant_id = _tenant_for_request(request)
     session_id = data.session_id or _session_id_for_request(request) or f"task-{uuid4().hex[:12]}"
-    payload: Dict[str, Any] = dict(data.payload or {})
+    payload: dict[str, Any] = dict(data.payload or {})
     if data.task_type == "agent_task":
         if not data.message.strip():
             raise HTTPException(status_code=422, detail="message is required for agent_task")
@@ -1703,7 +1844,7 @@ sessions visible to that identity.
         return {"user_id": user_id, "sessions": [], "error": str(exc)}
 
 
-def _session_owner(session_id: str) -> Optional[str]:
+def _session_owner(session_id: str) -> str | None:
     from agent import memory
     return memory.get_session_owner(session_id)
 
@@ -1786,7 +1927,7 @@ async def memory_backfill(request: Request, limit: int = 100) -> dict:
     try:
         from agent.user_memory import get_memory_store
     except Exception:
-        raise HTTPException(status_code=503, detail="memory store unavailable")
+        raise HTTPException(status_code=503, detail="memory store unavailable") from None
     user_id = _user_id_for_request(request)
     tenant = _tenant_for_request(request)
     res = await asyncio.to_thread(
@@ -1801,7 +1942,7 @@ async def memory_delete(request: Request, memory_id: str) -> dict:
     try:
         from agent.user_memory import get_memory_store
     except Exception:
-        raise HTTPException(status_code=503, detail="memory store unavailable")
+        raise HTTPException(status_code=503, detail="memory store unavailable") from None
     user_id = _user_id_for_request(request)
     tenant = _tenant_for_request(request)
     ok = await asyncio.to_thread(
@@ -1847,7 +1988,7 @@ async def token_exchange(data: TokenRequest):
 
 # Lightweight user login, registration, and identity endpoints.
 
-def _issue_user_token(user_id: str, tenant_id: str) -> Optional[str]:
+def _issue_user_token(user_id: str, tenant_id: str) -> str | None:
     """Issue a JWT when JWT_SECRET is configured; otherwise return no token."""
     try:
         from agent.auth import create_access_token
@@ -1947,7 +2088,7 @@ A successful response contains user_id and, when configured, an access JWT.
     except Exception as exc:
         logger.exception("auth_login failed for %s", user_id)
         raise HTTPException(status_code=500,
-                            detail=f"login failed: {type(exc).__name__}: {exc}")
+                            detail=f"login failed: {type(exc).__name__}: {exc}") from exc
     payload = {"ok": True, "user_id": user_id, "registered": res["registered"],
                "access_token": token, "token_type": "bearer",
                "session_id": f"user-{hashlib.sha256(user_id.encode()).hexdigest()[:24]}"}

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Enhanced Evaluation & Feedback System
 
@@ -20,23 +19,20 @@ Usage:
 """
 
 import json
-import time
-import hashlib
-from typing import List, Dict, Any, Optional
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-from .rag import retrieve, _load_knowledge_base
-from .llm_client import get_llm_client
-from .eval import GROUND_TRUTH, evaluate
+from .eval import GROUND_TRUTH
 from .json_parsing import parse_json_object
-
+from .llm_client import get_llm_client
+from .rag import _load_knowledge_base, retrieve
 
 # ─── RAGAS-style Metrics ──────────────────────────────────────────────
 # These are computed locally without external API dependencies.
 # For production, swap with actual RAGAS/TruLens SDK calls.
 
-def faithfulness_score(query: str, answer: str, contexts: List[str]) -> Optional[float]:
+def faithfulness_score(query: str, answer: str, contexts: list[str]) -> float | None:
     """Return a judge score, or ``None`` when the judge result is unavailable.
 
     ``None`` is intentionally distinct from a real 0.5 score: treating judge
@@ -71,7 +67,7 @@ def faithfulness_score(query: str, answer: str, contexts: List[str]) -> Optional
         return None
 
 
-def context_precision_score(query: str, contexts: List[str], ground_truth: List[str]) -> float:
+def context_precision_score(query: str, contexts: list[str], ground_truth: list[str]) -> float:
     """
     RAGAS Context Precision: Are the retrieved contexts relevant?
     
@@ -80,7 +76,7 @@ def context_precision_score(query: str, contexts: List[str], ground_truth: List[
     """
     if not contexts:
         return 0.0
-    
+
     relevant = 0
     for ctx in contexts:
         ctx_lower = ctx.lower()
@@ -88,11 +84,11 @@ def context_precision_score(query: str, contexts: List[str], ground_truth: List[
             if gt.lower() in ctx_lower:
                 relevant += 1
                 break
-    
+
     return relevant / len(contexts) if contexts else 0.0
 
 
-def context_recall_score(query: str, ground_truth_docs: List[str], retrieved_docs: List[str]) -> float:
+def context_recall_score(query: str, ground_truth_docs: list[str], retrieved_docs: list[str]) -> float:
     """
     RAGAS Context Recall: Did we retrieve all relevant documents?
     
@@ -100,14 +96,14 @@ def context_recall_score(query: str, ground_truth_docs: List[str], retrieved_doc
     """
     if not ground_truth_docs:
         return 1.0
-    
+
     found = 0
     for gt_doc in ground_truth_docs:
         for ret_doc in retrieved_docs:
             if gt_doc.lower() in ret_doc.lower():
                 found += 1
                 break
-    
+
     return found / len(ground_truth_docs)
 
 
@@ -118,7 +114,7 @@ def response_relevancy_score(query: str, answer: str) -> float:
     Implementation: LLM judges answer relevance on a 0-1 scale.
     """
     client = get_llm_client()
-    
+
     prompt = f"""评估以下回答与问题的相关性（0-1分）：
     
 问题：{query}
@@ -131,7 +127,7 @@ def response_relevancy_score(query: str, answer: str) -> float:
 0.0 - 完全不相关
 
 只返回数字。"""
-    
+
     try:
         result = client.chat([{"role": "user", "content": prompt}], max_tokens=10)
         score = float(result.strip())
@@ -191,7 +187,7 @@ JUDGE_RUBRIC = """你是一个专业的客服质量评估员。请从以下维�
 只返回JSON。"""
 
 
-def llm_judge_score(query: str, answer: str, context: str = "") -> Dict[str, Any]:
+def llm_judge_score(query: str, answer: str, context: str = "") -> dict[str, Any]:
     """
     LLM-as-Judge: Use LLM to evaluate response quality.
     Returns scores for multiple dimensions.
@@ -202,7 +198,7 @@ def llm_judge_score(query: str, answer: str, context: str = "") -> Dict[str, Any
         answer=answer,
         context=context[:1000] if context else "N/A"
     )
-    
+
     try:
         result = client.chat([{"role": "user", "content": prompt}], max_tokens=500)
         data = parse_json_object(result, required_keys=("overall",))
@@ -210,35 +206,35 @@ def llm_judge_score(query: str, answer: str, context: str = "") -> Dict[str, Any
             return data
     except Exception as e:
         return {"error": str(e)}
-    
+
     return {"error": "Failed to parse judge response"}
 
 
 # ─── Evaluation Pipeline ───────────────────────────────────────────────
 
-def run_ragas_evaluation(top_k: int = 3) -> Dict[str, Any]:
+def run_ragas_evaluation(top_k: int = 3) -> dict[str, Any]:
     """
     Run RAGAS-style evaluation on the ground truth dataset.
     """
     _load_knowledge_base()
-    
+
     results = {
         "timestamp": datetime.now().isoformat(),
         "queries": [],
         "aggregate": {}
     }
-    
+
     faith_scores = []
     precision_scores = []
     recall_scores = []
     relevancy_scores = []
-    
+
     for query, expected_docs in GROUND_TRUTH:
         # Retrieve
         retrieved = retrieve(query, top_k=top_k, use_vector=False)
         contexts = [r.get("text", "") for r in retrieved]
         retrieved_titles = [r.get("source", "") for r in retrieved]
-        
+
         # Generate answer
         client = get_llm_client()
         context_text = "\n".join(contexts[:3])
@@ -247,19 +243,19 @@ def run_ragas_evaluation(top_k: int = 3) -> Dict[str, Any]:
             {"role": "system", "content": "你是小米客服助手，简洁回答用户问题。"},
             {"role": "user", "content": answer_prompt}
         ], max_tokens=200)
-        
+
         # Compute metrics
         faith = faithfulness_score(query, answer, contexts)
         precision = context_precision_score(query, contexts, expected_docs)
         recall = context_recall_score(query, expected_docs, retrieved_titles)
         relevancy = response_relevancy_score(query, answer)
-        
+
         if faith is not None:
             faith_scores.append(faith)
         precision_scores.append(precision)
         recall_scores.append(recall)
         relevancy_scores.append(relevancy)
-        
+
         results["queries"].append({
             "query": query,
             "answer": answer[:100],
@@ -271,7 +267,7 @@ def run_ragas_evaluation(top_k: int = 3) -> Dict[str, Any]:
             "retrieved_docs": len(retrieved),
             "expected_docs": expected_docs
         })
-    
+
     n = len(precision_scores)
     results["aggregate"] = {
         "faithfulness": round(sum(faith_scores) / len(faith_scores), 3) if faith_scores else None,
@@ -282,16 +278,16 @@ def run_ragas_evaluation(top_k: int = 3) -> Dict[str, Any]:
         "response_relevancy": round(sum(relevancy_scores) / n, 3) if n else 0,
         "total_queries": n
     }
-    
+
     return results
 
 
-def run_judge_evaluation(sample_size: int = 5) -> Dict[str, Any]:
+def run_judge_evaluation(sample_size: int = 5) -> dict[str, Any]:
     """
     Run LLM-as-Judge evaluation on sample queries.
     """
     _load_knowledge_base()
-    
+
     # Sample queries for judging
     sample = GROUND_TRUTH[:sample_size]
     results = {
@@ -299,25 +295,25 @@ def run_judge_evaluation(sample_size: int = 5) -> Dict[str, Any]:
         "type": "llm_judge",
         "scores": []
     }
-    
-    for query, expected_docs in sample:
+
+    for query, _expected_docs in sample:
         retrieved = retrieve(query, top_k=3, use_vector=False)
         contexts = [r.get("text", "") for r in retrieved]
         context_text = "\n".join(contexts[:3])
-        
+
         # Generate answer
         client = get_llm_client()
         answer = client.chat([
             {"role": "system", "content": "你是小米客服助手，简洁回答用户问题。"},
             {"role": "user", "content": f"信息：{context_text}\n\n问题：{query}"}
         ], max_tokens=200)
-        
+
         # Judge
         scores = llm_judge_score(query, answer, context_text)
         scores["query"] = query
         scores["answer_preview"] = answer[:80]
         results["scores"].append(scores)
-    
+
     # Aggregate
     valid = [s for s in results["scores"] if "error" not in s]
     if valid:
@@ -330,7 +326,7 @@ def run_judge_evaluation(sample_size: int = 5) -> Dict[str, Any]:
             "avg_overall": round(sum(s.get("overall", 0) for s in valid) / len(valid), 2),
             "total_judged": len(valid)
         }
-    
+
     return results
 
 
@@ -341,7 +337,7 @@ FEEDBACK_DIR = Path("eval_results")
 def save_feedback(session_id: str, query: str, answer: str, rating: int, comment: str = ""):
     """Save user feedback for analysis."""
     FEEDBACK_DIR.mkdir(exist_ok=True)
-    
+
     feedback = {
         "timestamp": datetime.now().isoformat(),
         "session_id": session_id,
@@ -350,31 +346,31 @@ def save_feedback(session_id: str, query: str, answer: str, rating: int, comment
         "rating": rating,
         "comment": comment
     }
-    
+
     filepath = FEEDBACK_DIR / f"feedback_{datetime.now().strftime('%Y%m%d')}.jsonl"
     with open(filepath, "a", encoding="utf-8") as f:
         f.write(json.dumps(feedback, ensure_ascii=False) + "\n")
 
 
-def get_feedback_stats() -> Dict[str, Any]:
+def get_feedback_stats() -> dict[str, Any]:
     """Get aggregated feedback statistics."""
     FEEDBACK_DIR.mkdir(exist_ok=True)
-    
+
     all_feedback = []
     for fp in FEEDBACK_DIR.glob("feedback_*.jsonl"):
         with open(fp, encoding="utf-8") as f:
             for line in f:
                 if line.strip():
                     all_feedback.append(json.loads(line))
-    
+
     if not all_feedback:
         return {"total": 0, "avg_rating": 0, "distribution": {}}
-    
+
     ratings = [f["rating"] for f in all_feedback]
     dist = {}
     for r in ratings:
         dist[str(r)] = dist.get(str(r), 0) + 1
-    
+
     return {
         "total": len(all_feedback),
         "avg_rating": round(sum(ratings) / len(ratings), 2),
@@ -391,7 +387,7 @@ def generate_evaluation_report() -> str:
     lines.append("# RAG 评估报告")
     lines.append(f"生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     lines.append("")
-    
+
     # 1. Retrieval metrics
     lines.append("## 1. 检索质量 (RAGAS Metrics)")
     ragas = run_ragas_evaluation()
@@ -407,7 +403,7 @@ def generate_evaluation_report() -> str:
     lines.append(f"- Context Recall: {agg['context_recall']:.1%}")
     lines.append(f"- Response Relevancy: {agg['response_relevancy']:.1%}")
     lines.append("")
-    
+
     # 2. LLM-as-Judge
     lines.append("## 2. 回答质量 (LLM-as-Judge)")
     judge = run_judge_evaluation()
@@ -420,14 +416,14 @@ def generate_evaluation_report() -> str:
         lines.append(f"- Safety: {jagg['avg_safety']}/5")
         lines.append(f"- Overall: {jagg['avg_overall']}/5")
     lines.append("")
-    
+
     # 3. User feedback
     lines.append("## 3. 用户反馈")
     fb = get_feedback_stats()
     lines.append(f"- 总反馈数: {fb['total']}")
     lines.append(f"- 平均评分: {fb['avg_rating']}/5")
     lines.append("")
-    
+
     # 4. Weak queries
     lines.append("## 4. 需要改进的查询")
     for q in ragas["queries"]:
@@ -435,7 +431,7 @@ def generate_evaluation_report() -> str:
             lines.append(f"- ❌ {q['query']} (Recall: {q['context_recall']:.0%})")
         elif q["faithfulness"] is not None and q["faithfulness"] < 0.5:
             lines.append(f"- ⚠️ {q['query']} (Faithfulness: {q['faithfulness']:.0%})")
-    
+
     return "\n".join(lines)
 
 
@@ -443,9 +439,9 @@ def generate_evaluation_report() -> str:
 
 if __name__ == "__main__":
     import sys
-    
+
     args = sys.argv[1:]
-    
+
     if "--ragas" in args:
         print("Running RAGAS evaluation...")
         results = run_ragas_evaluation()
@@ -462,14 +458,14 @@ if __name__ == "__main__":
     else:
         print("Running full evaluation pipeline...")
         print()
-        
+
         print("=" * 50)
         print("1. RAGAS Retrieval Metrics")
         print("=" * 50)
         ragas = run_ragas_evaluation()
         for k, v in ragas["aggregate"].items():
             print(f"  {k}: {v}")
-        
+
         print()
         print("=" * 50)
         print("2. LLM-as-Judge Quality Scores")
@@ -478,13 +474,13 @@ if __name__ == "__main__":
         if "aggregate" in judge:
             for k, v in judge["aggregate"].items():
                 print(f"  {k}: {v}")
-        
+
         print()
         print("=" * 50)
         print("3. User Feedback Summary")
         print("=" * 50)
         fb = get_feedback_stats()
         print(f"  Total: {fb['total']}, Avg Rating: {fb['avg_rating']}")
-        
+
         print()
         print("Full report: python -m agent.eval_enhanced --report")

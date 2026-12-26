@@ -7,7 +7,8 @@ so one unrelated JSON value cannot swallow another one.
 from __future__ import annotations
 
 import json
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 
 def _decoded_values(text: Any, opening: str) -> Iterable[Any]:

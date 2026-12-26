@@ -1,5 +1,4 @@
 import json
-import subprocess
 from pathlib import Path
 
 from scripts.ingest_knowledge import knowledge_files
@@ -109,10 +108,15 @@ def test_generalization_set_multiturn_and_ood_contracts():
 def test_generalization_set_has_no_normalized_query_overlap_with_core():
     rows = load_jsonl(ROOT / "eval" / "golden_set_generalization_v1.jsonl")
     core = load_jsonl(ROOT / "eval" / "golden_set_v2.jsonl")
-    normalize = lambda value: "".join(ch for ch in str(value or "").lower() if ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
+    def normalize(value):
+        return "".join(ch for ch in str(value or "").lower() if ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
     core_queries = {normalize(row["query"]) for row in core}
     assert not [row["id"] for row in rows if normalize(row["query"]) in core_queries]
-from scripts.run_intent_emotion_rag_eval import expected_evidence, retrieval_rank, predict_intent
+from scripts.run_intent_emotion_rag_eval import (
+    expected_evidence,
+    predict_intent,
+    retrieval_rank,
+)
 
 
 def test_generalization_evidence_ids_are_used_and_reportable():

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Agentic RAG — Let the LLM decide how to search.
 
@@ -12,18 +11,17 @@ This is a function-level agent — no LangGraph node needed here.
 The calling node passes user_query and gets back enriched context.
 """
 
-from typing import Any, Dict, List, Tuple
-
-from functools import lru_cache
 import json
 import logging
+from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger("agent.agentic_rag")
 
-from .rag import retrieve as rag_retrieve
-from .llm_client import get_llm_client
 from .json_parsing import parse_json_array
+from .llm_client import get_llm_client
+from .rag import retrieve as rag_retrieve
 
 # RAG_BACKEND=tfidf|hybrid|pgvector 后端选择（含运行期优雅降级 TF-IDF）。
 # rag_backend 不可用时保持旧行为（直接走 rag.retrieve）。
@@ -94,32 +92,30 @@ EVALUATE_PROMPT = """你是一个信息质量评估专家。下面是一次知�
 - 如果不确定但有一定相关性 → sufficient: true（宁可多给一点上下文）"""
 
 
-def _is_low_confidence(hits: List[dict], threshold: float = 0.35) -> bool:
-    """判定检索置信度是否过低（需触发改写）。
-    
-    低置信信号（语义 rerank 场景）：
-    1. 无结果（被 rerank 门槛全滤掉）
-    2. top rerank_score < threshold（错字/弱匹配）
-    
-    实测：干净查询 top score ≥ 0.644，未知错字 ≤ 0.058，0.35 阈值清晰分开。
-    """
+def _gate_score(h: dict) -> float:
+    """Read raw cross-encoder score for thresholds (boosted rerank_score is ranking-only)."""
+    val = h.get("cross_encoder_score")
+    if val is None:
+        val = h.get("rerank_score", 0)
+    return float(val or 0.0)
+
+
+def _is_low_confidence(hits: list[dict], threshold: float = 0.35) -> bool:
+    """判定检索置信度是否过低（需触发改写），读取未加 boost 的原始重排分。"""
     if not hits:
         return True
-    top_score = max((float(h.get("rerank_score", 0) or 0) for h in hits), default=0.0)
+    top_score = max((_gate_score(h) for h in hits), default=0.0)
     return top_score < threshold
 
 
-def _is_better_retrieval(original: List[dict], retry: List[dict]) -> bool:
-    """判定 retry 检索是否优于 original（防改写变差）。
-    
-    优先级：retry 有结果 > retry top 分更高。
-    """
+def _is_better_retrieval(original: list[dict], retry: list[dict]) -> bool:
+    """判定 retry 检索是否优于 original（防改写变差）。"""
     if not retry:
         return False
     if not original:
         return True
-    orig_top = max((float(h.get("rerank_score", 0) or 0) for h in original), default=0.0)
-    retry_top = max((float(h.get("rerank_score", 0) or 0) for h in retry), default=0.0)
+    orig_top = max((_gate_score(h) for h in original), default=0.0)
+    retry_top = max((_gate_score(h) for h in retry), default=0.0)
     return retry_top > orig_top
 
 
@@ -131,7 +127,7 @@ def _lowconf_rewrite_enabled() -> bool:
 
 def agentic_rag(user_query: str, max_rounds: int = 2, *, tenant_id: str = "default",
                 emotion: str = "neutral", emotion_intensity: int = 1,
-                history_messages: List[dict] | None = None) -> Dict[str, Any]:
+                history_messages: list[dict] | None = None) -> dict[str, Any]:
     """Run the Agentic RAG loop.
 
     Args:
@@ -174,6 +170,7 @@ def agentic_rag(user_query: str, max_rounds: int = 2, *, tenant_id: str = "defau
         "graph_entities": [],
         "graph_hits": 0,
         "graph_used": False,
+        "graph_supervision": [],
     }
 
     current_query = user_query
@@ -185,7 +182,8 @@ def agentic_rag(user_query: str, max_rounds: int = 2, *, tenant_id: str = "defau
             current_query = rewrite_query_with_history(
                 user_query, {"conversation": history_messages}
             ) or user_query
-        except Exception:
+        except Exception as exc:
+            logger.warning("history query rewrite failed, using original query: %s", exc, exc_info=True)
             current_query = user_query
 
     # ── 域外一次性门控（以用户原始措辞判定，改写轮无法绕过）─────────
@@ -217,7 +215,7 @@ def agentic_rag(user_query: str, max_rounds: int = 2, *, tenant_id: str = "defau
         # A non-empty score alone is not evidence. Fast mode still fails closed
         # when a named support object is absent from the retrieved evidence.
         grounded = _has_requested_entity_evidence(normalized, initial_hits)
-        
+
         # ── 低置信触发一次 LLM 改写（语义 rerank 分数低/空结果）──────────
         # 干净查询（top score ≥ 0.644）不触发，零额外延迟；
         # 未知错字（≤ 0.058）或空结果触发一次改写（+1~2s），LLM 修正错字。
@@ -233,16 +231,24 @@ def agentic_rag(user_query: str, max_rounds: int = 2, *, tenant_id: str = "defau
                                                    emotion=emotion,
                                                    emotion_intensity=emotion_intensity)
                     if _is_better_retrieval(initial_hits, retry_hits):
+                        orig_top = max((_gate_score(h) for h in initial_hits), default=0.0)
+                        retry_top = max((_gate_score(h) for h in retry_hits), default=0.0)
                         initial_hits = retry_hits
                         grounded = _has_requested_entity_evidence(normalized, retry_hits)
                         result["rounds"] = 2
                         logger.info("agentic rag fast mode: low-confidence rewrite improved result (top score %.3f → %.3f)",
-                                   max((float(h.get("rerank_score", 0) or 0) for h in (initial_hits or [{}])), default=0.0) if initial_hits != retry_hits else 0.0,
-                                   max((float(h.get("rerank_score", 0) or 0) for h in retry_hits), default=0.0))
+                                    orig_top, retry_top)
             except Exception as exc:
                 logger.warning("agentic rag fast mode: low-confidence rewrite failed, using original result: %s", exc)
-        
+
         result["context"] = _build_context_string(initial_hits) if grounded else ""
+        if not grounded:
+            initial_hits = _supplement_missing_aspect_evidence(
+                normalized, initial_hits, result,
+                tenant_id=tenant_id, emotion=emotion, emotion_intensity=emotion_intensity,
+            )
+            grounded = _has_requested_entity_evidence(normalized, initial_hits)
+            result["context"] = _build_context_string(initial_hits) if grounded else ""
         result["sufficient"] = grounded
         return result
 
@@ -322,7 +328,7 @@ _DEFAULT_ENTITY_RULES = (
 )
 
 
-def _normalise_aliases(value: Any) -> Tuple[str, ...]:
+def _normalise_aliases(value: Any) -> tuple[str, ...]:
     """Normalize an alias list, keeping order and discarding invalid values."""
     if not isinstance(value, list):
         return ()
@@ -335,7 +341,7 @@ def _normalise_aliases(value: Any) -> Tuple[str, ...]:
 
 
 @lru_cache(maxsize=1)
-def _load_entity_grounding_rules() -> Tuple[Tuple[Tuple[str, Tuple[str, ...], Tuple[str, ...]], ...], Tuple[str, ...]]:
+def _load_entity_grounding_rules() -> tuple[tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...], tuple[str, ...]]:
     """Load named-entity grounding rules, falling back safely on bad config.
 
     The JSON file is an operational configuration seam: adding a product entity
@@ -379,14 +385,167 @@ def _load_entity_grounding_rules() -> Tuple[Tuple[Tuple[str, Tuple[str, ...], Tu
         return _DEFAULT_ENTITY_RULES, _DEFAULT_NEGATIVE_PHRASES
 
 
-def _has_requested_entity_evidence(query: str, hits: List[dict]) -> bool:
-    """Require affirmative evidence for configured named support objects.
+import re as _re
+
+_MODEL_TOKEN_BRAND_RE = _re.compile(
+    r"(?:小米|红米|xiaomi|redmi)\s*(?:(?:k|note|turbo)\s*\d{2,3}|\d{2,3})"
+    r"(?:\s*(?:ultra|pro\s*max|promax|pro|max|plus|t|s|se|fold|flip))*",
+    _re.I,
+)
+_MODEL_TOKEN_CODE_RE = _re.compile(
+    r"(?<![a-z0-9])(?:k|note|turbo)\s*\d{2,3}(?:\s*(?:ultra|pro\s*max|pro|max|s|至尊版))*"
+    r"|(?<![a-z0-9])civi\s*\d(?:\s*(?:pro|s))?",
+    _re.I,
+)
+_MODEL_COMPACT_STRIP_RE = _re.compile(r"[\s\-—_/()（）·]+")
+
+
+def _model_nc(text: Any) -> str:
+    return _MODEL_COMPACT_STRIP_RE.sub("", str(text or "").lower())
+
+
+def _brand_variants(token_compact: str) -> set[str]:
+    out = {token_compact}
+    for zh, en in (("小米", "xiaomi"), ("红米", "redmi")):
+        if token_compact.startswith(zh):
+            out.add(en + token_compact[len(zh):])
+        if token_compact.startswith(en):
+            out.add(zh + token_compact[len(en):])
+    return out
+
+
+@lru_cache(maxsize=4)
+def _model_catalog_index(signature: tuple = ()) -> tuple[list[tuple[str, str, frozenset]], dict]:
+    """Build non-overlapping catalog alias list and canonical->aliases mapping.
+
+    Uses phone_catalog items (cached per signature of model names) so grounding
+    checks real model identities rather than generic words like "小米"/"手机".
+    """
+    from .phone_catalog import load_items
+    items, _ = load_items(prefer_db=True)
+    alias_pairs: list[tuple[str, str]] = []
+    model_map: dict[str, set] = {}
+    for m in items:
+        name = m["model_name"]
+        raw_als = {m.get("model_name"), m.get("model_id"), *(m.get("aliases") or [])}
+        extra = set()
+        for a in list(raw_als):
+            if a:
+                a2 = _re.sub(r"^(?:REDMI|Redmi|红米|Xiaomi|小米)\s*", "", str(a)).strip()
+                if len(_model_nc(a2)) >= 3:
+                    extra.add(a2)
+        als_c = set()
+        for a in raw_als | extra:
+            ca = _model_nc(a)
+            if len(ca) >= 3:
+                alias_pairs.append((ca, name))
+                als_c.add(ca)
+        model_map[name] = als_c
+    alias_pairs = sorted(set(alias_pairs), key=lambda x: (-len(x[0]), x[0]))
+    return alias_pairs, model_map
+
+
+def _extract_query_models(query: str) -> list[tuple[str, frozenset]]:
+    """Extract named model entities in query -> [(label, compact_alias_set)]."""
+    q = query or ""
+    try:
+        from .phone_catalog import load_items
+        items, _ = load_items(prefer_db=True)
+        sig = tuple(sorted(m["model_name"] for m in items))
+        alias_pairs, model_map = _model_catalog_index(sig)
+    except Exception as exc:
+        logger.warning("model catalog index unavailable for grounding: %s", exc, exc_info=True)
+        return []
+
+    cq = _model_nc(q)
+    c2o = []
+    for oi, ch in enumerate(q.lower()):
+        if not _MODEL_COMPACT_STRIP_RE.match(ch):
+            c2o.append(oi)
+    spans = []
+    for ca, name in alias_pairs:
+        pos = cq.find(ca)
+        while pos >= 0:
+            end = pos + len(ca)
+            nxt = cq[end] if end < len(cq) else ""
+            if not (nxt and nxt.isascii() and nxt.isalnum()) and pos < len(c2o) and end - 1 < len(c2o):
+                os_i, oe_i = c2o[pos], c2o[end - 1] + 1
+                if not any(s <= os_i and oe_i <= e for s, e, _ in spans):
+                    spans.append((os_i, oe_i, name))
+            pos = cq.find(ca, pos + 1)
+    spans.sort(key=lambda x: (x[0], -(x[1] - x[0])))
+    clean = []
+    for sp in spans:
+        if not any(sp[0] < c[1] and c[0] < sp[1] for c in clean):
+            clean.append(sp)
+
+    out: list[tuple[str, frozenset]] = []
+    used_names = set()
+    for _, _, name in clean:
+        if name not in used_names:
+            used_names.add(name)
+            out.append((name, frozenset(model_map[name])))
+
+    # Also catch model-shaped tokens not in 1-year catalog (e.g. 小米15 Ultra or 虚构 小米99 Ultra)
+    seen_tokens = []
+    for pat in (_MODEL_TOKEN_BRAND_RE, _MODEL_TOKEN_CODE_RE):
+        for m in pat.finditer(q):
+            os_i, oe_i = m.span()
+            # skip if overlapping a catalog model span OR an already accepted larger token span
+            if any(os_i < c[1] and c[0] < oe_i for c in clean):
+                continue
+            if any(os_i >= s and oe_i <= e for s, e in seen_tokens):
+                continue
+            tok_c = _model_nc(m.group(0))
+            if not any(ch.isdigit() for ch in tok_c):
+                continue
+            seen_tokens.append((os_i, oe_i))
+            out.append((tok_c, frozenset(_brand_variants(tok_c))))
+    return out
+
+
+def _model_present_in_hits(aliases: frozenset, hits: list[dict]) -> bool:
+    for h in hits:
+        if not isinstance(h, dict):
+            continue
+        child_txt = " ".join(str(x) for x in (h.get("child_evidence") or []) if x)
+        txt = _model_nc(f"{h.get('title', '')} {h.get('text', '')} {child_txt}")
+        for al in aliases:
+            if len(al) < 4 and not al.startswith(("小米", "红米", "xiaomi", "redmi")):
+                continue
+            idx = txt.find(al)
+            while idx >= 0:
+                end = idx + len(al)
+                nxt = txt[end] if end < len(txt) else ""
+                if not (nxt and nxt.isascii() and nxt.isalpha() and nxt in "pmsut"):
+                    return True
+                idx = txt.find(al, idx + 1)
+    return False
+
+
+def _models_supported(query: str, hits: list[dict]) -> bool:
+    """Require every explicitly named phone model to appear in retrieved evidence."""
+    models = _extract_query_models(query)
+    if not models:
+        return True
+    missing = [label for label, als in models if not _model_present_in_hits(als, hits)]
+    if missing:
+        logger.info("grounding model-identity gate rejected: missing models=%s query=%s",
+                    missing, (query or "")[:60])
+        return False
+    return True
+
+
+def _has_requested_entity_evidence(query: str, hits: list[dict]) -> bool:
+    """Require affirmative evidence for configured named support objects AND explicit model identities.
 
     A configured rule applies only when its ``query_aliases`` occur in the user
     query.  Its ``evidence_aliases`` must then occur affirmatively in retrieved
     chunks. A negative mention invalidates only that local mention window, so a
     negative chunk cannot hide an affirmative chunk elsewhere in the evidence.
     """
+    if not _models_supported(query, hits):
+        return False
     if not hits:
         return False
     evidence = " ".join(
@@ -427,8 +586,8 @@ def _has_requested_entity_evidence(query: str, hits: List[dict]) -> bool:
     return True
 
 
-def _retrieve_queries(queries: List[str], result: Dict[str, Any], *, tenant_id: str = "default",
-                      emotion: str = "neutral", emotion_intensity: int = 1) -> List[dict]:
+def _retrieve_queries(queries: list[str], result: dict[str, Any], *, tenant_id: str = "default",
+                      emotion: str = "neutral", emotion_intensity: int = 1) -> list[dict]:
     """Retrieve each query, add grounded graph evidence, then deduplicate hits.
 
     Graph traversal is deliberately after the normal retrieval: it can only add
@@ -438,7 +597,7 @@ def _retrieve_queries(queries: List[str], result: Dict[str, Any], *, tenant_id: 
     seen_titles = set()
     for q in queries:
         result["queries_tried"].append(q)
-        hits = _backend_retrieve(q, top_k=3, emotion=emotion,
+        hits = _backend_retrieve(q, top_k=6, emotion=emotion,
                                  emotion_intensity=emotion_intensity)
         hits = _augment_with_graph(q, hits, result, tenant_id=tenant_id)
         for h in hits:
@@ -452,37 +611,179 @@ def _retrieve_queries(queries: List[str], result: Dict[str, Any], *, tenant_id: 
         1 if x.get("graph_supplement") else 0,
         -float(x.get("rerank_score") or x.get("score") or 0),
     ))
-    selected = all_results[:5]
+    base_items = [h for h in all_results if not h.get("graph_supplement")]
+    graph_items = [h for h in all_results if h.get("graph_supplement")]
+    # Reserve up to 2 slots for graph-only evidence so supplement is never 100%
+    # crowded out by a full set of 5 base hits; fill remaining slots from base.
+    chosen_graph = graph_items[:2]
+    base_quota = max(3, 5 - len(chosen_graph))
+    chosen_base = base_items[:base_quota]
+    if len(chosen_base) + len(chosen_graph) < 5:
+        chosen_graph = graph_items[: max(0, 5 - len(chosen_base))]
+    selected = (chosen_base + chosen_graph)[:5]
     _remember_hits(result, selected)
     return selected
 
 
-def _augment_with_graph(query: str, base_hits: List[dict], result: Dict[str, Any], *, tenant_id: str) -> List[dict]:
+_ASPECT_SUPPLEMENT_QUERIES = {
+    "battery": ("电池容量 续航 mAh", "电池容量 {model}"),
+    "charging": ("有线充电功率 快充", "{model} 有线充电功率"),
+    "price": ("官方售价 起售价", "{model} 官方价格"),
+    "soc": ("处理器芯片 型号", "{model} 处理器"),
+    "screen": ("屏幕尺寸 分辨率 刷新率", "{model} 屏幕参数"),
+    "camera": ("后置相机 像素 主摄", "{model} 相机参数"),
+    "memory": ("内存 存储 规格", "{model} 内存存储"),
+    "warranty": ("整机保修期限 全国联保 保修政策", "{model} 保修政策"),
+    "refund": ("七天无理由退货政策 退款条件", "{model} 退货政策"),
+    "shipping": ("发货时间 物流配送时效", "{model} 发货物流"),
+}
+
+
+def _supplement_missing_aspect_evidence(
+    query: str, hits: list[dict], result: dict[str, Any], *,
+    tenant_id: str, emotion: str, emotion_intensity: int,
+) -> list[dict]:
+    """For multi-aspect questions ONLY: fetch evidence for an explicitly asked
+    aspect missing from the merged top-5, so a secondary policy term (e.g. 保修)
+    does not cause otherwise grounded facts (e.g. 电池容量) to be discarded.
+
+    Keeps fail-closed semantics: returns the merged pool to the unchanged
+    ``_has_requested_entity_evidence`` gate, which still decides ``sufficient``
+    and ``context`` (``""`` when any required rule remains unsupported).
+    """
+    try:
+        import re as _re
+
+        from .graph_supervisor import query_aspects
+    except Exception as exc:
+        logger.warning("aspect query analyzer unavailable, skip supplement: %s", exc, exc_info=True)
+        return hits
+    aspects = query_aspects(query)
+    if len(aspects) < 2:
+        return hits  # single-aspect queries keep original single-shot behavior
+
+    def _blob(hs: list[dict]) -> str:
+        return " ".join(f"{h.get('title', '')} {h.get('text', '') or h.get('content', '')}" for h in hs)
+
+    blob = _blob(hits)
+    missing = [name for name, pat in aspects.items() if not _re.search(pat, blob, _re.I)]
+    if not missing:
+        return hits
+
+    # Identify target model anchor so sibling-model catalog cards are not
+    # preferred ahead of the exact requested model's chunks.
+    model_label = ""
+    try:
+        from .knowledge_graph import _is_model_entity, extract_entities
+        models = [e for e in extract_entities(query) if _is_model_entity(e)]
+        model_label = models[0] if models else ""
+    except Exception:
+        model_label = ""
+
+    base_sorted = sorted(
+        hits or [],
+        key=lambda h: 0 if (model_label and model_label.lower() in _blob([h]).lower()) else 1,
+    )
+    added: list[dict] = []
+    seen = {(h.get("id") or h.get("title"), h.get("source")) for h in base_sorted}
+    for name in missing[:2]:
+        spec = _ASPECT_SUPPLEMENT_QUERIES.get(name)
+        if not spec:
+            continue
+        policy_q, model_q = spec
+        # Store-wide policy aspects use pure policy phrasing so generic
+        # warranty/refund docs are not drowned out by phone spec tables;
+        # model-specific spec aspects include the target model anchor.
+        if name in {"warranty", "refund", "shipping"} or not model_label:
+            eq = policy_q
+        else:
+            eq = model_q.format(model=model_label)
+        result.setdefault("queries_tried", []).append(eq)
+        try:
+            extra = _backend_retrieve(eq, top_k=3, emotion=emotion, emotion_intensity=emotion_intensity) or []
+        except Exception as exc:
+            logger.warning("aspect supplement retrieve failed for query=%s: %s", eq, exc, exc_info=True)
+            extra = []
+        rx = _re.compile(aspects[name], _re.I)
+        for h in extra:
+            text = f"{h.get('title', '')} {h.get('text', '') or h.get('content', '')}"
+            key = (h.get("id") or h.get("title"), h.get("source"))
+            if key not in seen and rx.search(text):
+                seen.add(key)
+                added.append(h)
+                break
+        if len(added) >= 2:
+            break
+
+    if not added:
+        return hits
+    merged = base_sorted[: max(0, 5 - len(added))] + added[:2]
+    return merged[:5]
+
+
+def _augment_with_graph(query: str, base_hits: list[dict], result: dict[str, Any], *, tenant_id: str) -> list[dict]:
     """Supplement a retrieval round with source-backed graph traversal.
+
+    With ``GRAPH_SUPERVISOR_ENABLED`` (default on), a sufficiency supervisor steps
+    hop-by-hop: it stops after hop 1 when evidence already covers the asked
+    aspects, and only takes up to ``GRAPH_SUPERVISOR_MAX_EXTRA_HOPS`` (default 2)
+    extra hops when evidence is insufficient — filtering noise hits.  Set the
+    flag to 0 to fall back to legacy fixed max_hops=2 expansion.
 
     Any database outage remains isolated to Graph-RAG and therefore preserves
     the established pgvector/TF-IDF answer path.
     """
     try:
-        from .knowledge_graph import (PostgresKnowledgeGraph, extract_entities,
-                                      merge_evidence)
+        import os as _os
+        if _os.getenv("GRAPH_RAG_ENABLED", "1").strip().lower() in {"0", "false", "no", "off"}:
+            return base_hits
+        from .knowledge_graph import (
+            PostgresKnowledgeGraph,
+            extract_entities,
+            merge_evidence,
+        )
         entities = extract_entities(query)
         for entity in entities:
             if entity not in result["graph_entities"]:
                 result["graph_entities"].append(entity)
         if not entities:
             return base_hits
-        graph_hits = PostgresKnowledgeGraph().expand(
-            query, tenant_id=tenant_id, max_hops=2, limit=5)
+        flag = _os.getenv("GRAPH_SUPERVISOR_ENABLED", "1").strip().lower()
+        if flag in {"0", "false", "no", "off"}:
+            graph_hits = PostgresKnowledgeGraph().expand(
+                query, tenant_id=tenant_id, max_hops=2, limit=5)
+            result["graph_hits"] += len(graph_hits)
+            result["graph_used"] = bool(result["graph_used"] or graph_hits)
+            # Pass full pool size so graph-only chunks are NOT sliced off here;
+            # _retrieve_queries reserves up to 2 Top-5 slots for graph supplements.
+            return merge_evidence(base_hits, graph_hits,
+                                  limit=len(base_hits) + max(1, len(graph_hits)))
+
+        from .graph_supervisor import retrieve_supervised_graph
+        try:
+            max_extra = int(_os.getenv("GRAPH_SUPERVISOR_MAX_EXTRA_HOPS", "2"))
+        except (TypeError, ValueError):
+            max_extra = 2
+        try:
+            sup_limit = max(1, int(_os.getenv("GRAPH_SUPERVISOR_LIMIT", "3")))
+        except (TypeError, ValueError):
+            sup_limit = 3
+        graph_hits, trace = retrieve_supervised_graph(
+            query, tenant_id=tenant_id, limit=sup_limit, max_extra_hops=max_extra,
+        )
+        trace_list = result.setdefault("graph_supervision", [])
+        if isinstance(trace_list, list) and len(trace_list) < 6:
+            trace_list.append(trace)
         result["graph_hits"] += len(graph_hits)
         result["graph_used"] = bool(result["graph_used"] or graph_hits)
-        return merge_evidence(base_hits, graph_hits, limit=5)
-    except Exception:
-        logger.debug("graph rag augmentation unavailable", exc_info=True)
+        return merge_evidence(base_hits, graph_hits,
+                              limit=len(base_hits) + max(1, len(graph_hits)))
+    except Exception as exc:
+        logger.warning("graph rag augmentation degraded, using base hits: %s", exc, exc_info=True)
         return base_hits
 
 
-def _remember_hits(result: Dict[str, any], hits: List[dict]) -> None:
+def _remember_hits(result: dict[str, any], hits: list[dict]) -> None:
     """Keep a compact, deduplicated copy of retrieval hits for observability."""
     stored = result.setdefault("hits", [])
     seen = {(h.get("title"), h.get("source")) for h in stored if isinstance(h, dict)}
@@ -515,7 +816,7 @@ def _remember_hits(result: Dict[str, any], hits: List[dict]) -> None:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _rewrite_query(llm, query: str) -> List[str]:
+def _rewrite_query(llm, query: str) -> list[str]:
     """Ask LLM to generate alternative search queries."""
     try:
         # 修复：LLMClient.chat(messages, temperature=..., max_tokens=...) 没有
@@ -557,7 +858,7 @@ def _evaluate(llm, query: str, results_text: str) -> dict:
         return {"sufficient": True, "reason": "evaluation unavailable", "new_queries": []}
 
 
-def _format_results(results: List[dict]) -> str:
+def _format_results(results: list[dict]) -> str:
     """Format retrieval results for LLM evaluation."""
     lines = []
     for i, r in enumerate(results, 1):
@@ -566,7 +867,7 @@ def _format_results(results: List[dict]) -> str:
     return "\n\n".join(lines)
 
 
-def _build_context_string(results: List[dict]) -> str:
+def _build_context_string(results: list[dict]) -> str:
     """Build the final context string to inject into system prompt."""
     if not results:
         return ""
@@ -585,8 +886,31 @@ def _build_context_string(results: List[dict]) -> str:
         text = "\n\n".join(evidence)
         if len(text) > 900:
             text = text[:900] + "..."
-        parts.append(f"\n### 资料：{r['title']}\n{text}\n")
+        graph_line = _format_graph_evidence(r.get("graph_evidence"))
+        parts.append(f"\n### 资料：{r['title']}\n{text}{graph_line}\n")
     return "".join(parts)
+
+
+def _format_graph_evidence(ge: Any) -> str:
+    """Render graph relation triples into LLM-readable evidence lines (never silently drop)."""
+    if not ge:
+        return ""
+    items = ge if isinstance(ge, list) else [ge]
+    lines = []
+    for item in items[:3]:
+        if not isinstance(item, dict):
+            continue
+        subj = str(item.get("subject") or "").strip()
+        obj = str(item.get("object") or "").strip()
+        pred = str(item.get("predicate") or "related_to").strip()
+        if not (subj and obj):
+            continue
+        quote = str(item.get("quote") or "").strip().replace("\n", " ")
+        line = f"知识图谱关系：{subj} —{pred}→ {obj}"
+        if quote:
+            line += f"（关系原文摘录：{quote[:120]}）"
+        lines.append(line)
+    return ("\n" + "\n".join(lines)) if lines else ""
 
 
 def _truncate(text: str, max_len: int) -> str:
@@ -596,7 +920,7 @@ def _truncate(text: str, max_len: int) -> str:
     return text[:max_len]
 
 
-def _fallback_queries(query: str) -> List[str]:
+def _fallback_queries(query: str) -> list[str]:
     """Generate search query variants without LLM — used when rewrite fails.
 
     Strips common stop words and generates keyword combinations.

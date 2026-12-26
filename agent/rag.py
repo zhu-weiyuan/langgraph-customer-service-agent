@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Enhanced RAG Module — BM25 + TF-IDF + Vector Hybrid Retrieval
 
@@ -18,9 +17,8 @@ Optimized parameters:
 import math
 import re
 from pathlib import Path
-from typing import List, Dict, Tuple
-import jieba
 
+import jieba
 
 # Knowledge base directory
 KB_DIR = Path(__file__).parent.parent / "knowledge"
@@ -90,7 +88,7 @@ _ngram_index = []       # Precomputed n-gram counts per section
 _ngram_df = {}          # Precomputed document frequency for n-grams
 
 
-def _load_knowledge_base() -> List[dict]:
+def _load_knowledge_base() -> list[dict]:
     """Load all markdown files from knowledge/ directory."""
     global _documents, _bm25_index, _doc_lengths, _avg_doc_length
 
@@ -148,7 +146,7 @@ def _parse_markdown(text: str, title: str) -> dict:
     return {"title": title, "content": text, "sections": sections}
 
 
-def _tokenize_jieba(text: str) -> List[str]:
+def _tokenize_jieba(text: str) -> list[str]:
     """Tokenize using jieba for proper Chinese word segmentation."""
     words = list(jieba.cut(text))
     filtered = []
@@ -165,7 +163,7 @@ def _tokenize_jieba(text: str) -> List[str]:
     return filtered
 
 
-def _tokenize_ngram(text: str) -> List[str]:
+def _tokenize_ngram(text: str) -> list[str]:
     """Fallback n-gram tokenizer for terms jieba might miss."""
     chinese_runs = re.findall(r'[\u4e00-\u9fff]+', text)
     english_words = re.findall(r'[a-zA-Z]+', text)
@@ -230,7 +228,7 @@ def _build_index():
     print(f"[RAG Hybrid] Index built: {len(_bm25_index)} terms, {section_id} sections")
 
 
-def _bm25_score(query_tokens: List[str], doc_id: int) -> float:
+def _bm25_score(query_tokens: list[str], doc_id: int) -> float:
     """Compute BM25 score."""
     N = len(_doc_lengths)
     if N == 0 or doc_id >= N:
@@ -263,7 +261,7 @@ def _bm25_score(query_tokens: List[str], doc_id: int) -> float:
     return score
 
 
-def _tfidf_score(query_tokens: List[str], doc_id: int) -> float:
+def _tfidf_score(query_tokens: list[str], doc_id: int) -> float:
     """Compute TF-IDF score with cached n-gram index (fast)."""
     if not query_tokens or doc_id >= len(_doc_lengths):
         return 0.0
@@ -304,7 +302,7 @@ def _get_section(doc_id: int) -> dict:
 
 
 def retrieve(query: str, top_k: int = 3, use_vector: bool = True,
-             apply_diversity: bool = True) -> List[dict]:
+             apply_diversity: bool = True) -> list[dict]:
     """Retrieve most relevant sections using hybrid BM25 + TF-IDF + Vector (RRF fusion).
 
     Args:
@@ -382,8 +380,8 @@ def retrieve(query: str, top_k: int = 3, use_vector: bool = True,
             return scored_sections[:top_k]
 
 
-def _rrf_fusion(bm25_results: List[dict], vector_results: List[dict],
-                top_k: int = 10, k_constant: int = RRF_K_CONSTANT) -> List[dict]:
+def _rrf_fusion(bm25_results: list[dict], vector_results: list[dict],
+                top_k: int = 10, k_constant: int = RRF_K_CONSTANT) -> list[dict]:
     """Reciprocal Rank Fusion (RRF) for combining keyword and vector retrieval.
 
     RRF score = 1 / (k + rank_bm25) + 1 / (k + rank_vector)
@@ -427,7 +425,7 @@ def _rrf_fusion(bm25_results: List[dict], vector_results: List[dict],
     return fused[:top_k]
 
 
-def _apply_diversity(results: List[dict], top_k: int = 5) -> List[dict]:
+def _apply_diversity(results: list[dict], top_k: int = 5) -> list[dict]:
     """Apply source diversity filtering to results.
 
     Args:

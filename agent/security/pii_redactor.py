@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 PII (Personally Identifiable Information) detection and redaction.
 
@@ -11,7 +10,6 @@ Detects and masks:
 
 import re
 from dataclasses import dataclass, field
-from typing import List
 
 
 @dataclass
@@ -25,7 +23,7 @@ class PIIFinding:
 @dataclass
 class RedactionResult:
     redacted_text: str
-    found_pii: List[PIIFinding] = field(default_factory=list)
+    found_pii: list[PIIFinding] = field(default_factory=list)
 
 
 # ── 业务标识白名单(订单号/工单号/物流单号等不是 PII，误脱敏会让事后
@@ -124,7 +122,7 @@ def scan_and_log(text: str) -> bool:
     """Scan text for PII and log warning if found. Returns True if PII detected."""
     result = redact(text)
     if result.found_pii:
-        pii_types = set(f.pii_type for f in result.found_pii)
+        pii_types = {f.pii_type for f in result.found_pii}
         print(f"[PII Warning] Detected {len(result.found_pii)} PII items (types: {', '.join(pii_types)})")
         return True
     return False

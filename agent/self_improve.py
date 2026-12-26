@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Self-Improvement Loop — Agent 自我优化框架
 
@@ -21,11 +20,10 @@ import difflib
 import json
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
-
+from typing import Any
 
 # Runtime data must never be emitted into the repository root.
 DEFAULT_BAD_CASE_PATH = Path(__file__).resolve().parent.parent / "data" / "bad_cases.jsonl"
@@ -40,9 +38,9 @@ class BadCase:
     query: str
     difficulty: str
     category: str
-    ground_truth: List[str]
-    retrieved_sources: List[str]
-    metrics: Dict[str, float]
+    ground_truth: list[str]
+    retrieved_sources: list[str]
+    metrics: dict[str, float]
     failure_type: str = ""  # retrieval_miss / hallucination / irrelevant / other
 
 
@@ -52,7 +50,7 @@ class BadCaseCollector:
     使用 JSONL 格式存储（每行一个 JSON），方便增量追加和流式处理。
     """
 
-    def __init__(self, storage_path: Optional[str] = None):
+    def __init__(self, storage_path: str | None = None):
         # Callers can inject a path for tests or exports. The default is ignored
         # runtime data, not a JSONL artifact beside the application source files.
         self.storage_path = Path(storage_path) if storage_path else DEFAULT_BAD_CASE_PATH
@@ -73,12 +71,12 @@ class BadCaseCollector:
         with open(self.storage_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(data, ensure_ascii=False) + "\n")
 
-    def get_all_cases(self) -> List[Dict]:
+    def get_all_cases(self) -> list[dict]:
         """读取所有 bad cases。"""
         if not self.storage_path.exists():
             return []
         cases = []
-        with open(self.storage_path, "r", encoding="utf-8") as f:
+        with open(self.storage_path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if line:
@@ -89,7 +87,7 @@ class BadCaseCollector:
         return cases
 
     def get_bad_cases(self, metric_name: str = "faithfulness",
-                      threshold: float = 0.5, limit: int = 50) -> List[Dict]:
+                      threshold: float = 0.5, limit: int = 50) -> list[dict]:
         """获取某个指标低于阈值的案例。"""
         all_cases = self.get_all_cases()
         result = []
@@ -103,7 +101,7 @@ class BadCaseCollector:
                         break
         return result
 
-    def failure_pattern_analysis(self) -> Dict[str, Any]:
+    def failure_pattern_analysis(self) -> dict[str, Any]:
         """分析失败模式。
 
         Returns:
@@ -199,10 +197,10 @@ class PromptOptimizer:
 
     def __init__(self, base_prompt: str):
         self.base_prompt = base_prompt
-        self.version_history: List[Dict] = []
+        self.version_history: list[dict] = []
 
-    def analyze_and_suggest(self, bad_cases: List[Dict],
-                            pattern_stats: Dict[str, Any]) -> Dict[str, Any]:
+    def analyze_and_suggest(self, bad_cases: list[dict],
+                            pattern_stats: dict[str, Any]) -> dict[str, Any]:
         """分析 bad cases，给出 prompt 优化建议。
 
         Args:
@@ -247,7 +245,7 @@ class PromptOptimizer:
             "avg_metrics": avg_metrics,
         }
 
-    def generate_improved_prompt(self, suggestions: List[Dict]) -> str:
+    def generate_improved_prompt(self, suggestions: list[dict]) -> str:
         """根据建议生成改进版 prompt。"""
         if not suggestions:
             return self.base_prompt
@@ -279,7 +277,7 @@ class KnowledgeGapDetector:
         self.kb_dir = Path(kb_dir)
         self.kb_topics = self._extract_topics()
 
-    def _extract_topics(self) -> Set[str]:
+    def _extract_topics(self) -> set[str]:
         """从现有知识库提取主题关键词。"""
         topics = set()
         if not self.kb_dir.exists():
@@ -300,7 +298,7 @@ class KnowledgeGapDetector:
 
         return topics
 
-    def detect_gaps(self, bad_cases: List[Dict]) -> List[Dict]:
+    def detect_gaps(self, bad_cases: list[dict]) -> list[dict]:
         """分析 bad cases，发现知识缺口。
 
         Returns:
@@ -383,7 +381,7 @@ class SelfImprovementPipeline:
     def __init__(self, evaluator=None, collector=None,
                  prompt_optimizer=None, gap_detector=None,
                  base_prompt: str = "",
-                 kb_dir: Optional[Path] = None):
+                 kb_dir: Path | None = None):
         from pathlib import Path as _Path
 
         project_root = _Path(__file__).parent.parent
@@ -395,7 +393,7 @@ class SelfImprovementPipeline:
         )
         self.prompt_optimizer = prompt_optimizer or PromptOptimizer(base_prompt)
 
-    def run_improvement_cycle(self, dataset: List[Dict]) -> Dict[str, Any]:
+    def run_improvement_cycle(self, dataset: list[dict]) -> dict[str, Any]:
         """执行一轮完整的自我优化。
 
         流程：
@@ -521,7 +519,7 @@ class SelfImprovementPipeline:
 
         return report
 
-    def _get_retrieval_suggestions(self, pattern_stats: Dict) -> List[str]:
+    def _get_retrieval_suggestions(self, pattern_stats: dict) -> list[str]:
         """基于失败模式生成检索优化建议。"""
         suggestions = []
         weak_sources = pattern_stats.get("weakest_knowledge_sources", [])
@@ -549,7 +547,7 @@ class SelfImprovementPipeline:
 # candidate 强制携带与父版本的结构化 diff（difflib 逐段对比）。
 
 
-def structured_diff(parent_text: str, candidate_text: str) -> Dict[str, Any]:
+def structured_diff(parent_text: str, candidate_text: str) -> dict[str, Any]:
     """与父版本的结构化 diff：逐段(双换行分段)对比 + 统一 diff 行。"""
     parent_segments = [s for s in re.split(r"\n{2,}", parent_text) if s.strip()]
     cand_segments = [s for s in re.split(r"\n{2,}", candidate_text) if s.strip()]
@@ -574,7 +572,7 @@ def structured_diff(parent_text: str, candidate_text: str) -> Dict[str, Any]:
     }
 
 
-def feedback_rows_to_cases(rows: List[Dict]) -> List[Dict]:
+def feedback_rows_to_cases(rows: list[dict]) -> list[dict]:
     """把 feedback_store.bad_cases 行适配成 PromptOptimizer/pattern 分析的 case 形状。
 
     映射约定：
@@ -587,7 +585,7 @@ def feedback_rows_to_cases(rows: List[Dict]) -> List[Dict]:
     for r in rows:
         signal = r.get("signal_type", "")
         score = r.get("score")
-        metrics: Dict[str, float] = {}
+        metrics: dict[str, float] = {}
         category = "normal"
         difficulty = "L1"
         if signal == "rating" and score is not None:
@@ -619,7 +617,7 @@ def feedback_rows_to_cases(rows: List[Dict]) -> List[Dict]:
     return cases
 
 
-def analyze_feedback(rows: List[Dict]) -> Dict[str, Any]:
+def analyze_feedback(rows: list[dict]) -> dict[str, Any]:
     """对反馈行做失败模式分析（与 failure_pattern_analysis 同形状）。"""
     cases = feedback_rows_to_cases(rows)
     if not cases:
@@ -648,7 +646,7 @@ def run_improvement_cycle_programmatic(
     batch_limit: int = 500,
     min_cases: int = 3,
     mark_processed: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """P4 闭环第一段：反馈 → 分析 → 候选版本（candidate + 结构化 diff）。
 
     Args:
@@ -666,7 +664,7 @@ def run_improvement_cycle_programmatic(
     pattern_stats = analyze_feedback(rows)
     cases = pattern_stats.pop("cases", [])
 
-    report: Dict[str, Any] = {
+    report: dict[str, Any] = {
         "timestamp": datetime.now().isoformat(),
         "analyzed": len(rows),
         "pattern_stats": pattern_stats,
@@ -723,8 +721,8 @@ class ExperimentTracker:
         if not self.history_path.exists():
             self.history_path.write_text("[]", encoding="utf-8")
 
-    def log_experiment(self, name: str, metrics: Dict[str, float],
-                       changes_made: Optional[Dict] = None) -> None:
+    def log_experiment(self, name: str, metrics: dict[str, float],
+                       changes_made: dict | None = None) -> None:
         """记录一次实验。"""
         self._ensure_file()
         history = json.loads(self.history_path.read_text(encoding="utf-8"))
@@ -740,7 +738,7 @@ class ExperimentTracker:
             json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
-    def get_history(self) -> List[Dict]:
+    def get_history(self) -> list[dict]:
         """获取实验历史。"""
         self._ensure_file()
         return json.loads(self.history_path.read_text(encoding="utf-8"))
@@ -769,7 +767,7 @@ class ExperimentTracker:
 
         return "\n".join(lines)
 
-    def best_config(self) -> Optional[Dict]:
+    def best_config(self) -> dict | None:
         """返回历史最优配置（按 HitRate@3 排序）。"""
         history = self.get_history()
         if not history:
@@ -784,8 +782,8 @@ if __name__ == "__main__":
     print("Self-Improvement Pipeline Demo")
     print("=" * 60)
 
+    from eval.benchmark_dataset import get_with_ground_truth
     from eval.ragas_eval_v2 import RagasEvaluatorV2
-    from eval.benchmark_dataset import BENCHMARK_DATASET, get_with_ground_truth
 
     evaluator = RagasEvaluatorV2()
     pipeline = SelfImprovementPipeline(evaluator=evaluator)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 纯 stdlib 单测 — hybrid_rag 混合检索模块（无三方依赖，unittest 直接可跑）
 

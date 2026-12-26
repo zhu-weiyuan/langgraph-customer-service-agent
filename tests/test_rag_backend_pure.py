@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 纯 stdlib 单测 — RAG 后端选择 / EmbeddingClient / ingest dry-run
 
@@ -22,10 +21,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from agent import rag_backend  # noqa: E402
-from agent.embedding_client import (  # noqa: E402
-    EmbeddingClient, batched, build_headers)
+from agent.embedding_client import EmbeddingClient, batched, build_headers  # noqa: E402
 from agent.pgvector_hybrid import PgHybridStore
-
 
 # ---------------------------------------------------------------------------
 # 1. 后端选择 env 矩阵

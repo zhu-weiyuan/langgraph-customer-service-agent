@@ -10,7 +10,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from typing import Awaitable, Callable, Generic, Optional, TypeVar
+from collections.abc import Awaitable, Callable
+from typing import Generic, TypeVar
 
 logger = logging.getLogger("agent.background_queue")
 
@@ -72,7 +73,7 @@ class BoundedAsyncJobQueue(Generic[T]):
             finally:
                 self._queue.task_done()
 
-    async def drain(self, timeout: Optional[float] = None) -> bool:
+    async def drain(self, timeout: float | None = None) -> bool:
         """Wait for submitted work; return False if the deadline expires."""
         if not self._tasks:
             return True
@@ -83,10 +84,10 @@ class BoundedAsyncJobQueue(Generic[T]):
             else:
                 await asyncio.wait_for(waiter, timeout=max(0.0, timeout))
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False
 
-    async def stop(self, timeout: Optional[float] = None) -> bool:
+    async def stop(self, timeout: float | None = None) -> bool:
         """Drain best-effort work, then stop the worker task."""
         drained = await self.drain(timeout)
         if not drained:

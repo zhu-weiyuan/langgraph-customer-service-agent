@@ -3,7 +3,6 @@
 import os
 from unittest.mock import MagicMock, patch
 
-
 from agent.auth import AuthMiddleware
 
 
@@ -41,7 +40,7 @@ def test_check_api_key_valid_header():
     """Valid API key in Authorization header should pass."""
     handler = MagicMock()
     handler.headers = {"Authorization": "Bearer valid-key"}
-    
+
     with patch.dict(os.environ, {"API_KEYS": "valid-key"}):
         assert AuthMiddleware.check_api_key(handler) == True
 
@@ -50,7 +49,7 @@ def test_check_api_key_valid_x_api_key():
     """Valid API key in X-API-Key header should pass."""
     handler = MagicMock()
     handler.headers = {"X-API-Key": "valid-key"}
-    
+
     with patch.dict(os.environ, {"API_KEYS": "valid-key"}):
         assert AuthMiddleware.check_api_key(handler) == True
 
@@ -60,7 +59,7 @@ def test_check_api_key_invalid():
     handler = MagicMock()
     handler.headers = {"Authorization": "Bearer invalid-key"}
     handler.path = "/api/chat"
-    
+
     with patch.dict(os.environ, {"API_KEYS": "valid-key"}):
         assert AuthMiddleware.check_api_key(handler) == False
 
@@ -70,7 +69,7 @@ def test_check_api_key_no_headers():
     handler = MagicMock()
     handler.headers = {}
     handler.path = "/api/chat"
-    
+
     with patch.dict(os.environ, {"API_KEYS": "valid-key"}):
         assert AuthMiddleware.check_api_key(handler) == False
 
@@ -79,7 +78,7 @@ def test_multiple_api_keys():
     """Multiple API keys (comma-separated) should work."""
     handler = MagicMock()
     handler.headers = {"X-API-Key": "key2"}
-    
+
     with patch.dict(os.environ, {"API_KEYS": "key1,key2,key3"}):
         assert AuthMiddleware.check_api_key(handler) == True
 
@@ -87,7 +86,7 @@ def test_multiple_api_keys():
 def test_validate_key_constant_time_comparison():
     """_validate_key should use hmac.compare_digest (constant-time) not plain ==."""
     import hmac as _hmac
-    import agent.auth as auth_mod
+
 
     # Patch hmac.compare_digest to track calls
     originalCompare = _hmac.compare_digest
@@ -233,6 +232,7 @@ def test_auth_rate_limiter_clear_resets():
 def test_auth_rate_limiter_window_expiry():
     """Expired entries should be cleaned up."""
     import time as _time
+
     from app_fastapi import _AuthRateLimiter
     limiter = _AuthRateLimiter(max_attempts=2, window_seconds=0.1)  # 100ms window
     ip = "10.0.0.1"

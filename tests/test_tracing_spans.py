@@ -1,12 +1,11 @@
-# -*- coding: utf-8 -*-
 """agent.tracing 单测：未配置时 no-op；配置 InMemory exporter 时 span 名称/父子关系正确。"""
 import sys
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import pytest
-
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor

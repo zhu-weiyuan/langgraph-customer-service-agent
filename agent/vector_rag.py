@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Real Vector RAG — 真正的语义向量检索
 
@@ -12,7 +11,6 @@ import json
 import math
 import os
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 # 确保 .env 被加载，以便读取 EMBEDDING_API_KEY 等配置
 try:
@@ -53,7 +51,7 @@ def _get_api_key() -> str:
     config_path = Path.home() / ".openclaw" / "openclaw.json"
     if config_path.exists():
         try:
-            with open(config_path, "r", encoding="utf-8") as f:
+            with open(config_path, encoding="utf-8") as f:
                 config = json.load(f)
 
             # Navigate to the embedding API key
@@ -87,7 +85,7 @@ def _get_model() -> str:
             or EMBEDDING_MODEL)
 
 
-def _get_embedding(text: str, max_retries: int = 3) -> Optional[List[float]]:
+def _get_embedding(text: str, max_retries: int = 3) -> list[float] | None:
     """Get embedding vector from OpenRouter API.
 
     Args:
@@ -161,13 +159,13 @@ class SimpleVectorStore:
         self.metadata = []      # List of metadata dicts (title, source, text)
         self._built = False
 
-    def add(self, vector: List[float], metadata: Dict) -> None:
+    def add(self, vector: list[float], metadata: dict) -> None:
         """Add a vector with metadata."""
         self.vectors.append(vector)
         self.metadata.append(metadata)
         self._built = False
 
-    def search(self, query_vector: List[float], top_k: int = 5) -> List[Dict]:
+    def search(self, query_vector: list[float], top_k: int = 5) -> list[dict]:
         """Search for most similar vectors using cosine similarity.
 
         Args:
@@ -211,7 +209,7 @@ _indexed = False
 KB_DIR = Path(__file__).parent.parent / "knowledge"
 
 
-def _cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
+def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     """Compute cosine similarity between two vectors."""
     if len(vec_a) != len(vec_b):
         return 0.0
@@ -226,7 +224,7 @@ def _cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
     return dot_product / (norm_a * norm_b)
 
 
-def _load_knowledge_base() -> List[Dict]:
+def _load_knowledge_base() -> list[dict]:
     """Load and parse knowledge base markdown files."""
     global _indexed
 
@@ -252,9 +250,8 @@ def _load_knowledge_base() -> List[Dict]:
     return all_sections
 
 
-def _parse_markdown(text: str, source: str) -> List[Dict]:
+def _parse_markdown(text: str, source: str) -> list[dict]:
     """Parse markdown into sections."""
-    import re
     sections = []
     lines = text.split("\n")
     current_heading = source
@@ -361,7 +358,7 @@ def build_index():
         print(f"[Vector RAG] Cache write failed (non-fatal): {exc}")
 
 
-def vector_retrieve(query: str, top_k: int = 3) -> List[Dict]:
+def vector_retrieve(query: str, top_k: int = 3) -> list[dict]:
     """Retrieve relevant sections using semantic similarity.
 
     Args:

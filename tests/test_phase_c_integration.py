@@ -5,7 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from agent.context_assembler import ContextAssembler, ContextPiece, TokenBudgetAllocator
 from agent.prompt_registry import PromptRegistry
-from tests.eval_harness import CustomerServiceEvaluator, EvaluationRunner
+from tests.eval_harness import EvaluationRunner
 
 
 @pytest.fixture

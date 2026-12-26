@@ -77,7 +77,7 @@ def test_legacy_interface_compatible():
     """旧接口应该向后兼容。"""
     recs = recommended_questions(last_intent="product_catalog", limit=4)
     assert 1 <= len(recs) <= 5
-    ids = [r["id"] for r in recs]
+    _ids = [r["id"] for r in recs]
     # 手机目录意图应该优先返回产品相关问题。
     product_recs = [r for r in recs if r["category"] == "product"]
     assert len(product_recs) >= 2

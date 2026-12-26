@@ -9,7 +9,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from typing import Any, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 logger = logging.getLogger("agent.knowledge_graph")
 
@@ -63,6 +64,98 @@ PHONE_MODEL_ENTITIES = frozenset({
     "Redmi 14R 5G",
 })
 
+
+def _load_catalog_model_aliases() -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
+    """Build dynamic model aliases from data/phone_catalog.json (read-only, optional)."""
+    import json
+    from pathlib import Path
+
+    aliases_by_canonical: dict[str, tuple[str, ...]] = {}
+    lookup: dict[str, str] = {}
+    path = Path(__file__).resolve().parents[1] / "data" / "phone_catalog.json"
+    try:
+        models = json.loads(path.read_text(encoding="utf-8")).get("models", [])
+    except Exception:
+        models = []
+    for item in models:
+        name = str(item.get("model_name") or "").strip()
+        if not name:
+            continue
+        if name.startswith("Xiaomi "):
+            rest = name[len("Xiaomi "):]
+            brands = ("Xiaomi", "xiaomi", "小米")
+        elif name.startswith("REDMI "):
+            rest = name[len("REDMI "):]
+            brands = ("REDMI", "Redmi", "redmi", "红米")
+        else:
+            rest = name
+            brands = (name,)
+        names = {name}
+        for b in brands:
+            names.add(f"{b} {rest}")
+            names.add(f"{b}{rest}")
+            names.add(f"{b}{rest.replace(' ', '')}")
+        # Series tokens like "Note 18 Pro Max" / "K90 至尊版" / "Turbo 5" are distinctive.
+        if rest and rest[0].isascii() and rest[0].isalpha() and not rest.startswith("R"):
+            names.add(rest)
+            names.add(rest.replace(" ", ""))
+        ordered = tuple(sorted(names, key=len, reverse=True))
+        aliases_by_canonical[name] = ordered
+        for alias in names:
+            lookup[re.sub(r"\s+", "", alias).lower()] = name
+    return aliases_by_canonical, lookup
+
+
+_CATALOG_MODEL_ALIASES, _CATALOG_ALIAS_LOOKUP = _load_catalog_model_aliases()
+_ALL_MODEL_ENTITIES = frozenset(PHONE_MODEL_ENTITIES) | frozenset(_CATALOG_MODEL_ALIASES.keys())
+
+# Fallback for phone models outside the catalog snapshot, e.g. "小米16 Pro" or "Note 16".
+_DYNAMIC_MODEL_FALLBACK_RE = re.compile(
+    r"(?i)(?<![a-z0-9])(?:"
+    r"(?:小米|xiaomi)\s*\d{1,2}[a-z]?(?:\s*(?:ultra|pro\s*max|pro|max|plus|t\s*pro|t|fold|flip))*"
+    r"|(?:redmi|红米)\s*(?:k\s*\d{2,3}|note\s*\d{1,2}|turbo\s*\d)(?:\s*(?:至尊版|焕新版|pro\s*max|pro\s*\+?|max|ultra|5g))*"
+    r")(?:\+)?(?![a-z])"
+)
+
+
+def _canonical_dynamic_model(raw: str) -> str:
+    compact = re.sub(r"\s+", " ", str(raw or "").strip())
+    key = re.sub(r"\s+", "", compact).lower()
+    if key in _CATALOG_ALIAS_LOOKUP:
+        return _CATALOG_ALIAS_LOOKUP[key]
+    low = compact.lower()
+    if low.startswith("xiaomi"):
+        rest = compact[6:].lstrip()
+        compact = f"小米{rest}"
+    elif low.startswith("小米"):
+        compact = f"小米{compact[2:].lstrip()}"
+    elif low.startswith("redmi"):
+        compact = f"REDMI {compact[5:].lstrip()}"
+    elif low.startswith("红米"):
+        compact = f"REDMI {compact[2:].lstrip()}"
+    return compact
+
+
+def _is_model_entity(name: str) -> bool:
+    if name in _ALL_MODEL_ENTITIES:
+        return True
+    return bool(_DYNAMIC_MODEL_FALLBACK_RE.fullmatch(str(name or "").strip()))
+
+
+def _dynamic_model_candidates(lowered: str) -> list[tuple[int, int, str]]:
+    candidates: list[tuple[int, int, str]] = []
+    for canonical, aliases in _CATALOG_MODEL_ALIASES.items():
+        for alias in aliases:
+            needle = alias.lower()
+            start = lowered.find(needle)
+            while start != -1:
+                candidates.append((start, start + len(needle), canonical))
+                start = lowered.find(needle, start + 1)
+    for m in _DYNAMIC_MODEL_FALLBACK_RE.finditer(lowered):
+        canon = _canonical_dynamic_model(m.group(0))
+        candidates.append((m.start(), m.end(), canon))
+    return candidates
+
 # Predicates are only attached when the direction is obvious: a phone model
 # points to its attribute/component. Generic co-occurrence stays ``related_to``.
 ATTRIBUTE_PREDICATES: dict[str, str] = {
@@ -107,6 +200,10 @@ def normalize_entity(value: str) -> str:
             return canonical
         if key in {re.sub(r"\s+", "", alias).lower() for alias in aliases}:
             return canonical
+    if key in _CATALOG_ALIAS_LOOKUP:
+        return _CATALOG_ALIAS_LOOKUP[key]
+    if _DYNAMIC_MODEL_FALLBACK_RE.fullmatch(str(value or "").strip()):
+        return _canonical_dynamic_model(str(value))
     return key
 
 
@@ -132,6 +229,7 @@ def extract_entities(text: str) -> list[str]:
             while start != -1:
                 candidates.append((start, start + len(needle), canonical))
                 start = lowered.find(needle, start + 1)
+    candidates.extend(_dynamic_model_candidates(lowered))
 
     candidates.sort(key=lambda item: (item[0], -(item[1] - item[0])))
     selected: list[tuple[int, str]] = []
@@ -151,18 +249,22 @@ def extract_entities(text: str) -> list[str]:
 
 def entity_id(tenant_id: str, canonical_name: str) -> str:
     """Return a deterministic entity key scoped to one tenant."""
-    raw = f"{tenant_id}\0{canonical_name}".encode("utf-8")
+    raw = f"{tenant_id}\0{canonical_name}".encode()
     return "ent-" + hashlib.sha256(raw).hexdigest()[:32]
 
 
 def relation_id(tenant_id: str, subject: str, predicate: str, object_: str) -> str:
-    raw = f"{tenant_id}\0{subject}\0{predicate}\0{object_}".encode("utf-8")
+    raw = f"{tenant_id}\0{subject}\0{predicate}\0{object_}".encode()
     return "rel-" + hashlib.sha256(raw).hexdigest()[:32]
 
 
 def entity_aliases(canonical_name: str) -> list[str]:
     """Return normalized, stable aliases kept with a graph entity."""
-    aliases = ENTITY_ALIASES.get(canonical_name, (canonical_name,))
+    aliases = (
+        ENTITY_ALIASES.get(canonical_name)
+        or _CATALOG_MODEL_ALIASES.get(canonical_name)
+        or (canonical_name,)
+    )
     return list(dict.fromkeys([canonical_name, *aliases]))
 
 
@@ -240,6 +342,9 @@ def sync_document_graph(cur: Any, *, doc_id: str, children: Iterable[Mapping[str
             logger.debug(f"Skip relation: {subject} --{relation['predicate']}--> {object_} (entity not in doc entities)")
             continue
 
+        # Use the ACTUAL stored relation_id: ON CONFLICT on (tenant, subject_id,
+        # predicate, object_id) may keep a pre-existing relation_id that differs
+        # from a freshly hashed one when aliases normalized to the same triple.
         cur.execute(
             """
             INSERT INTO kg_relations
@@ -247,11 +352,14 @@ def sync_document_graph(cur: Any, *, doc_id: str, children: Iterable[Mapping[str
             VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (tenant_id, subject_id, predicate, object_id) DO UPDATE SET
                 confidence = GREATEST(kg_relations.confidence, EXCLUDED.confidence)
+            RETURNING relation_id
             """,
             (relation["relation_id"], scoped_tenant,
              entity_id(scoped_tenant, subject), relation["predicate"],
              entity_id(scoped_tenant, object_), relation["confidence"]),
         )
+        row = cur.fetchone()
+        stored_rid = str(row[0]) if row and row[0] else str(relation["relation_id"])
         cur.execute(
             """
             INSERT INTO kg_evidence
@@ -261,7 +369,7 @@ def sync_document_graph(cur: Any, *, doc_id: str, children: Iterable[Mapping[str
                 tenant_id = EXCLUDED.tenant_id, parent_id = EXCLUDED.parent_id,
                 doc_id = EXCLUDED.doc_id, quote = EXCLUDED.quote
             """,
-            (scoped_tenant, relation["relation_id"], relation["chunk_id"],
+            (scoped_tenant, stored_rid, relation["chunk_id"],
              relation["parent_id"] or None, relation["doc_id"] or doc_id,
              relation["quote"]),
         )
@@ -306,8 +414,8 @@ def _iter_text_segments(text: str) -> Iterable[str]:
 
 
 def _segment_pairs(entities: Sequence[str]) -> list[tuple[str, str, str, float]]:
-    subjects = [name for name in entities if name in PHONE_MODEL_ENTITIES]
-    others = [name for name in entities if name not in PHONE_MODEL_ENTITIES]
+    subjects = [name for name in entities if _is_model_entity(name)]
+    others = [name for name in entities if not _is_model_entity(name)]
     pairs: list[tuple[str, str, str, float]] = []
     if subjects:
         # Only model -> attribute/component is asserted with a specific predicate.
@@ -340,18 +448,32 @@ def extract_relations(text: str, *, tenant_id: str = "public", chunk_id: str = "
     """
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
+    tag_match = re.match(r"^\s*【([^】]+)】", text or "")
+    ctx_models: list[str] = []
+    if tag_match:
+        ctx_models = [
+            e for e in extract_entities(tag_match.group(1)) if _is_model_entity(e)
+        ]
     for segment in _iter_text_segments(text):
+        if tag_match and segment.startswith("【"):
+            continue
         entities = extract_entities(segment)
+        if ctx_models:
+            # Breadcrumb-prefixed chunks are self-contained statements about the
+            # model named in 【...】; table rows inside the chunk inherit that model.
+            entities = list(dict.fromkeys([*ctx_models, *entities]))
         if len(entities) < 2:
             continue
         for subject, predicate, obj, confidence in _segment_pairs(entities):
-            key = (subject, predicate, obj)
-            if subject == obj or key in seen:
+            subj_n = normalize_entity(subject)
+            obj_n = normalize_entity(obj)
+            key = (subj_n, predicate, obj_n)
+            if subj_n == obj_n or key in seen:
                 continue
             seen.add(key)
-            rid = relation_id(tenant_id, subject, predicate, obj)
+            rid = relation_id(tenant_id, subj_n, predicate, obj_n)
             out.append({"relation_id": rid, "tenant_id": tenant_id,
-                        "subject": subject, "predicate": predicate, "object": obj,
+                        "subject": subj_n, "predicate": predicate, "object": obj_n,
                         "chunk_id": chunk_id, "parent_id": parent_id, "doc_id": doc_id,
                         "quote": segment[:800], "confidence": confidence})
     return out
@@ -458,6 +580,88 @@ class PostgresKnowledgeGraph:
         except Exception:
             logger.info("Graph-RAG unavailable; using hybrid RAG fallback", exc_info=True)
             return []
+
+    def expand_step(
+        self,
+        frontier_names: Sequence[str],
+        *,
+        tenant_id: str = "default",
+        limit: int = 40,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Expand ONE hop from the given frontier entity names (supervisor stepping).
+
+        Unlike legacy ``expand`` (a single fixed recursive CTE), this performs a
+        bounded single-hop join from ``frontier_names`` and returns only chunks with
+        persisted ``kg_evidence`` provenance, preferring fresh content from the
+        currently active v2 index.  Also returns neighboring canonical entity names
+        for the supervisor's next hop frontier.  Never raises on DB outages.
+        """
+        names = [str(n).strip() for n in frontier_names if str(n or "").strip()]
+        if not names:
+            return [], []
+        try:
+            from .runtime_db import connection
+            with connection() as conn:
+                rows = conn.execute(
+                    """
+                    WITH seed AS (
+                      SELECT entity_id, tenant_id, canonical_name
+                      FROM kg_entities
+                      WHERE tenant_id IN ('public', %s)
+                        AND (canonical_name = ANY(%s) OR aliases && %s)
+                    )
+                    SELECT DISTINCT c.chunk_id AS chunk_id,
+                           COALESCE(c2.parent_id, c.parent_id) AS parent_id,
+                           COALESCE(c2.doc_id, c.doc_id) AS doc_id,
+                           COALESCE(c2.title, c.title) AS title,
+                           COALESCE(c2.source, c.source) AS source,
+                           COALESCE(c2.section, c.section) AS section,
+                           COALESCE(c2.content, c.content) AS content,
+                           r.relation_id AS relation_id,
+                           se.canonical_name AS subject_name,
+                           oe.canonical_name AS object_name,
+                           r.predicate AS predicate, e.quote AS quote,
+                           r.confidence AS confidence
+                    FROM seed s
+                    JOIN kg_relations r
+                      ON r.tenant_id = s.tenant_id
+                     AND (r.subject_id = s.entity_id OR r.object_id = s.entity_id)
+                    JOIN kg_entities se
+                      ON se.entity_id = r.subject_id
+                     AND se.tenant_id = r.tenant_id
+                    JOIN kg_entities oe
+                      ON oe.entity_id = r.object_id
+                     AND oe.tenant_id = r.tenant_id
+                    JOIN kg_evidence e
+                      ON e.relation_id = r.relation_id
+                     AND e.tenant_id = r.tenant_id
+                    JOIN rag_chunks c
+                      ON c.chunk_id = e.chunk_id
+                    LEFT JOIN rag_chunks_v2 c2
+                      ON c2.chunk_id = e.chunk_id
+                     AND c2.index_version = (
+                         SELECT index_version FROM rag_index_versions
+                         WHERE status = 'active' ORDER BY activated_at DESC LIMIT 1
+                     )
+                    WHERE (c.tenant_id IS NULL OR c.tenant_id = r.tenant_id)
+                      AND (c.tenant_id IS NULL OR c.tenant_id IN ('public', %s))
+                    ORDER BY r.confidence DESC, r.relation_id
+                    LIMIT %s
+                    """,
+                    (tenant_id, names, names, tenant_id, max(1, int(limit))),
+                ).fetchall()
+            hits = _rows_to_hits(rows)
+            frontier_set = set(names)
+            neighbors: list[str] = []
+            for row in rows:
+                for key in ("subject_name", "object_name"):
+                    value = str(row.get(key) or "").strip()
+                    if value and value not in frontier_set and value not in neighbors:
+                        neighbors.append(value)
+            return hits, neighbors
+        except Exception:
+            logger.info("Graph-RAG step unavailable", exc_info=True)
+            return [], []
 
 
 def _rows_to_hits(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:

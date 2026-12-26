@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """CS-04：finalize 仅在用户明确满意（satisfaction is True）时标记 resolved。
 
 三条进入 finalize 的路径：

@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 from agent.observability import TraceService, get_trace_service
 
@@ -28,14 +29,14 @@ logger = logging.getLogger("agent.trace_replay")
 
 # 注入式 retriever 签名: fn(query: str) -> List[dict|str]
 # 返回项建议为 {"text":..., "score":..., "source":...}; 也接受纯字符串。
-RetrieverFn = Callable[[str], List[Any]]
+RetrieverFn = Callable[[str], list[Any]]
 
 
-def _service(service: Optional[TraceService]) -> TraceService:
+def _service(service: TraceService | None) -> TraceService:
     return service or get_trace_service()
 
 
-def _parse(row: Optional[dict]) -> Optional[dict]:
+def _parse(row: dict | None) -> dict | None:
     """把 DB 行的 trace_json 解析成完整 trace dict。"""
     if not row:
         return None
@@ -65,16 +66,16 @@ def _parse(row: Optional[dict]) -> Optional[dict]:
 
 
 # ── load ──────────────────────────────────────────────────────
-def load_trace(request_id: str, service: Optional[TraceService] = None) -> Optional[dict]:
+def load_trace(request_id: str, service: TraceService | None = None) -> dict | None:
     """读回完整 trace (含全部结构化分区)。找不到返回 None。"""
     svc = _service(service)
     return _parse(svc.get_trace_by_id(request_id))
 
 
 # ── inspect: 结构化时间线 ─────────────────────────────────────
-def build_timeline(trace: dict) -> List[dict]:
+def build_timeline(trace: dict) -> list[dict]:
     """从 trace 结构组装有序 span 列表: name / kind / duration_ms / input / output。"""
-    spans: List[dict] = []
+    spans: list[dict] = []
 
     # 1) 事件流 (保留时序)
     for ev in trace.get("events") or []:
@@ -131,7 +132,7 @@ def build_timeline(trace: dict) -> List[dict]:
 
 def format_timeline(trace: dict) -> str:
     """把时间线渲染成可读文本 (供 CLI / inspect 打印)。"""
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append("=" * 68)
     lines.append("TRACE %s" % trace.get("request_id", "?"))
     lines.append("  user=%s session=%s tenant=%s scene=%s"
@@ -179,7 +180,7 @@ def _short(value: Any, limit: int = 160) -> str:
 
 
 # ── rerun: 用记录的 query 重新检索并对比 ──────────────────────
-def rerun_retrieval(trace: dict, retriever: Optional[RetrieverFn]) -> dict:
+def rerun_retrieval(trace: dict, retriever: RetrieverFn | None) -> dict:
     """用 trace 记录的 query 重新走一遍检索, 返回 recorded vs current 对比。
 
     retriever 为注入式可调用: fn(query)->list(dict|str)。不传则只回放 recorded。
@@ -192,7 +193,7 @@ def rerun_retrieval(trace: dict, retriever: Optional[RetrieverFn]) -> dict:
          "text_summary": c.get("text_summary")}
         for c in (retr.get("chunks") or [])
     ]
-    out: Dict[str, Any] = {
+    out: dict[str, Any] = {
         "query": query,
         "recorded": recorded,
         "recorded_sources": [c.get("source") for c in recorded],
@@ -203,7 +204,7 @@ def rerun_retrieval(trace: dict, retriever: Optional[RetrieverFn]) -> dict:
         return out
 
     current_raw = retriever(query) or []
-    current: List[dict] = []
+    current: list[dict] = []
     for i, item in enumerate(current_raw):
         if isinstance(item, dict):
             current.append({"source": item.get("source", ""),
@@ -226,15 +227,15 @@ def rerun_retrieval(trace: dict, retriever: Optional[RetrieverFn]) -> dict:
 # ── diff: 对比两个 trace ──────────────────────────────────────
 def diff_traces(a: dict, b: dict) -> dict:
     """对比两个 trace 的关键字段, 返回差异 dict。"""
-    def _sum_tokens(t: dict) -> Dict[str, int]:
+    def _sum_tokens(t: dict) -> dict[str, int]:
         ins = sum(int(m.get("input_tokens") or 0) for m in t.get("model") or [])
         outs = sum(int(m.get("output_tokens") or 0) for m in t.get("model") or [])
         return {"input_tokens": ins, "output_tokens": outs}
 
-    def _retr_sources(t: dict) -> List[str]:
+    def _retr_sources(t: dict) -> list[str]:
         return [c.get("source") for c in ((t.get("retrieval") or {}).get("chunks") or [])]
 
-    diff: Dict[str, Any] = {"a": a.get("request_id"), "b": b.get("request_id"),
+    diff: dict[str, Any] = {"a": a.get("request_id"), "b": b.get("request_id"),
                             "fields": {}}
     fields = diff["fields"]
 
@@ -273,9 +274,9 @@ def diff_traces(a: dict, b: dict) -> dict:
 
 # ── replay: 统一入口 ──────────────────────────────────────────
 def replay(request_id: str, mode: str = "inspect", *,
-           service: Optional[TraceService] = None,
-           retriever: Optional[RetrieverFn] = None,
-           other: Optional[str] = None,
+           service: TraceService | None = None,
+           retriever: RetrieverFn | None = None,
+           other: str | None = None,
            echo: bool = True) -> Any:
     """回放一次请求。
 
@@ -313,8 +314,8 @@ def replay(request_id: str, mode: str = "inspect", *,
 
 
 # ── list_traces: 过滤检索 ─────────────────────────────────────
-def list_traces(filters: Optional[Dict[str, Any]] = None,
-                service: Optional[TraceService] = None) -> List[dict]:
+def list_traces(filters: dict[str, Any] | None = None,
+                service: TraceService | None = None) -> list[dict]:
     """按过滤条件列出 trace 摘要 (供"捞出所有差评/失败请求回放分析")。
 
     filters 支持:
@@ -342,7 +343,7 @@ def list_traces(filters: Optional[Dict[str, Any]] = None,
     want_failed = filters.get("failed")
     want_low = filters.get("low_score")
 
-    out: List[dict] = []
+    out: list[dict] = []
     for row in rows:
         failed = bool(row.get("failed"))
         low = bool(row.get("low_score"))

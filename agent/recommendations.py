@@ -5,13 +5,10 @@
 """
 from __future__ import annotations
 
-import hashlib
-import json
-import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 # Layer 3: 手机领域推荐模板。id 稳定，便于前端埋点与历史报告关联。
-_BASE_TEMPLATES: List[Dict[str, Any]] = [
+_BASE_TEMPLATES: list[dict[str, Any]] = [
     {"id": "product-catalog", "title": "查看产品系列", "text": "小米和 Redmi 目前有哪些手机系列？", "icon": "▦", "category": "product", "intent": "product_catalog", "keywords": ["小米", "Redmi", "系列", "产品"]},
     {"id": "product-compare", "title": "产品对比", "text": "小米 15 和 Redmi K80 有什么区别？", "icon": "⚖", "category": "product", "intent": "product_compare", "keywords": ["对比", "区别", "哪个"]},
     {"id": "product-recommend", "title": "产品推荐", "text": "按我的预算推荐一款小米或 Redmi 手机", "icon": "⭐", "category": "product", "intent": "product_recommend", "keywords": ["推荐", "预算", "适合"]},
@@ -38,7 +35,7 @@ _BASE_TEMPLATES: List[Dict[str, Any]] = [
     {"id": "complaint", "title": "我要投诉", "text": "我的手机售后体验很差，想要投诉", "icon": "⚠", "category": "support", "intent": "complaint", "keywords": ["投诉", "不满", "差评"]},
 ]
 
-INTENT_DEFAULT_RECOMMENDATIONS: Dict[str, List[str]] = {
+INTENT_DEFAULT_RECOMMENDATIONS: dict[str, list[str]] = {
     "product_catalog": ["product-catalog", "product-compare", "product-recommend", "purchase-channel"],
     "product_compare": ["product-compare", "product-recommend", "product-specs", "promotion-tradein"],
     "product_recommend": ["product-recommend", "product-compare", "product-specs", "promotion-tradein"],
@@ -66,7 +63,7 @@ INTENT_DEFAULT_RECOMMENDATIONS: Dict[str, List[str]] = {
     "consult": ["product-catalog", "product-recommend", "purchase-channel", "warranty"],
 }
 
-EMOTION_RECOMMENDATIONS: Dict[str, List[str]] = {
+EMOTION_RECOMMENDATIONS: dict[str, list[str]] = {
     "angry": ["complaint", "repair", "warranty"],
     "sad": ["warranty", "repair", "complaint"],
     "anxious": ["repair", "charge-fault", "order-progress"],
@@ -74,7 +71,7 @@ EMOTION_RECOMMENDATIONS: Dict[str, List[str]] = {
     "neutral": ["product-catalog", "product-recommend", "warranty", "order-progress"],
 }
 
-SOURCE_TO_RECOMMENDATIONS: Dict[str, List[str]] = {
+SOURCE_TO_RECOMMENDATIONS: dict[str, list[str]] = {
     "product-info": ["product-catalog", "product-compare", "product-recommend", "product-specs"],
     "shipping-logistics": ["order-progress", "order-cancel", "returns"],
     "returns-refunds": ["returns", "order-refund", "complaint"],
@@ -95,9 +92,9 @@ SOURCE_TO_RECOMMENDATIONS: Dict[str, List[str]] = {
 
 
 def _score_rag_recommendations(
-    rag_results: Optional[List[Dict[str, Any]]],
+    rag_results: list[dict[str, Any]] | None,
     top_k: int = 3,
-) -> List[Tuple[str, float]]:
+) -> list[tuple[str, float]]:
     """从 RAG 结果中提取推荐问题并打分。
 
     打分逻辑：
@@ -108,7 +105,7 @@ def _score_rag_recommendations(
     if not rag_results:
         return []
 
-    scores: Dict[str, float] = {}
+    scores: dict[str, float] = {}
 
     for result in rag_results:
         source = result.get("source", "") or result.get("title", "")
@@ -143,9 +140,9 @@ def _score_intent_emotion_recommendations(
     intent_detail: str = "",
     emotion: str = "",
     emotion_intensity: int = 1,
-    user_history: Optional[List[str]] = None,
+    user_history: list[str] | None = None,
     top_k: int = 3,
-) -> List[Tuple[str, float]]:
+) -> list[tuple[str, float]]:
     """基于意图和情绪生成推荐问题并打分。
 
     打分逻辑：
@@ -154,7 +151,7 @@ def _score_intent_emotion_recommendations(
     - 用户历史去重：如果用户之前问过相关问题 → 降权 0.2
     - 情绪强度加权：高情绪强度（≥3）时，对应情绪的推荐 +0.15
     """
-    scores: Dict[str, float] = {}
+    scores: dict[str, float] = {}
 
     # 1. 意图推荐
     # intent 是旧调用方常用的别名；intent_detail 优先保留更细粒度分类。
@@ -197,7 +194,7 @@ def _score_intent_emotion_recommendations(
 def _fallback_recommendations(
     last_intent: str = "",
     limit: int = 4,
-) -> List[str]:
+) -> list[str]:
     """当 RAG 和意图推荐都为空时，返回通用推荐。"""
     # 没有可靠意图时也只返回当前手机客服领域的问题。
     return ["product-catalog", "product-recommend", "purchase-channel", "warranty"]
@@ -214,10 +211,10 @@ def recommended_questions(
     intent_detail: str = "",
     emotion: str = "",
     emotion_intensity: int = 1,
-    rag_results: Optional[List[Dict[str, Any]]] = None,
-    user_history: Optional[List[str]] = None,
+    rag_results: list[dict[str, Any]] | None = None,
+    user_history: list[str] | None = None,
     limit: int = 4,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """智能问题推荐主入口。
 
     三层融合推荐：
@@ -240,8 +237,8 @@ def recommended_questions(
     limit = max(1, min(int(limit), 5))
 
     # 收集所有候选推荐及其分数
-    candidate_scores: Dict[str, float] = {}
-    candidate_sources: Dict[str, List[str]] = {}
+    candidate_scores: dict[str, float] = {}
+    candidate_sources: dict[str, list[str]] = {}
 
     # --- Layer 1: RAG 推荐 ---
     rag_recs = _score_rag_recommendations(rag_results, top_k=3)
@@ -298,7 +295,7 @@ def recommended_questions_legacy(
     *,
     last_intent: str = "",
     limit: int = 4,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """旧接口：仅基于意图的简单排序推荐（向后兼容）。"""
     return recommended_questions(
         last_intent=last_intent,

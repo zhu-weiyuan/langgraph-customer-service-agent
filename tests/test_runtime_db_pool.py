@@ -1,9 +1,6 @@
-# -*- coding: utf-8 -*-
 """Pure tests for the PostgreSQL runtime connection-pool adapter."""
 
 from __future__ import annotations
-
-from contextlib import contextmanager
 
 import pytest
 
@@ -71,7 +68,7 @@ def runtime_db(monkeypatch):
 def test_connect_reuses_pool_and_separates_autocommit(runtime_db):
     first = runtime_db.connect()
     second = runtime_db.connect()
-    auto = runtime_db.connect(autocommit=True)
+    _auto = runtime_db.connect(autocommit=True)
 
     assert first is second is FakePool.created[0].connection
     assert len(FakePool.created) == 2

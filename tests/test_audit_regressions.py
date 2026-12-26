@@ -182,8 +182,9 @@ def test_api_keys_get_distinct_opaque_subjects(monkeypatch):
 def test_anonymous_client_ids_are_isolated_from_ip(monkeypatch):
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("AUTH_ALLOW_HEADER_FALLBACK", "0")
-    import app_fastapi
     from starlette.requests import Request
+
+    import app_fastapi
 
     def make_request(client_id):
         scope = {

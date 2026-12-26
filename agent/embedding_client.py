@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 EmbeddingClient — OpenAI 兼容 /embeddings 客户端（查询嵌入 + 知识库导入共用）
 
@@ -21,7 +20,8 @@ from __future__ import annotations
 import math
 import os
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
+from typing import Any
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "text-embedding-3-small"
@@ -43,24 +43,24 @@ def _is_retryable_status(status: int) -> bool:
 # MOCK_EMBEDDING=1 时 embed() 返回确定性伪向量，不发 HTTP（否则压测时
 # RAG 那一步仍会打 SiliconFlow，既花钱又把延迟绑死在外部服务上）。
 try:
-    from .mock_llm import (fake_embeddings, mock_embedding_enabled)
+    from .mock_llm import fake_embeddings, mock_embedding_enabled
 except ImportError:                      # pragma: no cover - 脚本方式运行
-    from mock_llm import (fake_embeddings, mock_embedding_enabled)  # type: ignore
+    from mock_llm import fake_embeddings, mock_embedding_enabled  # type: ignore
 
 # transport 签名：fn(url, headers, payload, timeout) -> (status_code, response_json)
-Transport = Callable[[str, Dict[str, str], Dict[str, Any], float],
-                     Tuple[int, Dict[str, Any]]]
+Transport = Callable[[str, dict[str, str], dict[str, Any], float],
+                     tuple[int, dict[str, Any]]]
 
 
 # ── 纯函数 ───────────────────────────────────────────────────
 
-def batched(items: Sequence, size: int) -> List[List]:
+def batched(items: Sequence, size: int) -> list[list]:
     """按 size 分批（纯函数）。size<=0 视为 1。"""
     size = max(1, int(size))
     return [list(items[i:i + size]) for i in range(0, len(items), size)]
 
 
-def build_headers(api_key: str) -> Dict[str, str]:
+def build_headers(api_key: str) -> dict[str, str]:
     """构造认证头（纯函数）。401 修复点：Authorization 必须携带。"""
     return {
         "Authorization": f"Bearer {api_key}",
@@ -68,8 +68,8 @@ def build_headers(api_key: str) -> Dict[str, str]:
     }
 
 
-def _default_transport(url: str, headers: Dict[str, str],
-                       payload: Dict[str, Any], timeout: float):
+def _default_transport(url: str, headers: dict[str, str],
+                       payload: dict[str, Any], timeout: float):
     """httpx 优先 / requests 降级 / 都缺失时报清晰错误。"""
     try:
         import httpx
@@ -84,7 +84,7 @@ def _default_transport(url: str, headers: Dict[str, str],
     except ImportError:
         raise RuntimeError(
             "No HTTP library available for EmbeddingClient: "
-            "install 'httpx' or 'requests' (pip install httpx)")
+            "install 'httpx' or 'requests' (pip install httpx)") from None
 
 
 # ── 客户端 ───────────────────────────────────────────────────
@@ -108,8 +108,8 @@ class EmbeddingClient:
                  batch_size: int = DEFAULT_BATCH_SIZE,
                  timeout: float = DEFAULT_TIMEOUT,
                  max_retries: int = DEFAULT_MAX_RETRIES,
-                 transport: Optional[Transport] = None,
-                 dimensions: Optional[int] = None,
+                 transport: Transport | None = None,
+                 dimensions: int | None = None,
                  allow_truncation: bool = False,
                  retry_base_seconds: float = DEFAULT_RETRY_BASE_SECONDS,
                  retry_max_seconds: float = DEFAULT_RETRY_MAX_SECONDS):
@@ -139,7 +139,7 @@ class EmbeddingClient:
 
     @classmethod
     def from_env(cls, strict: bool = True,
-                 transport: Optional[Transport] = None) -> Optional["EmbeddingClient"]:
+                 transport: Transport | None = None) -> EmbeddingClient | None:
         """从环境变量构造。
 
         缺 OPENAI_API_KEY 时：strict=True 抛 ValueError（列出缺失项）；
@@ -222,10 +222,10 @@ class EmbeddingClient:
     def endpoint(self) -> str:
         return f"{self.base_url}/embeddings"
 
-    def headers(self) -> Dict[str, str]:
+    def headers(self) -> dict[str, str]:
         return build_headers(self.api_key)
 
-    def embed(self, texts: Sequence[str]) -> List[List[float]]:
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """批量嵌入，保持输入顺序。任一批次重试耗尽 → RuntimeError。"""
         # MOCK_EMBEDDING=1：确定性伪向量，不发 HTTP
         if mock_embedding_enabled():
@@ -236,18 +236,18 @@ class EmbeddingClient:
             # mock path.
             return fake_embeddings(list(texts), dim=dim)
 
-        out: List[List[float]] = []
+        out: list[list[float]] = []
         for batch in batched(list(texts), self.batch_size):
             out.extend(self._embed_batch(batch))
         return out
 
-    def embed_one(self, text: str) -> List[float]:
+    def embed_one(self, text: str) -> list[float]:
         vecs = self.embed([text])
         return vecs[0] if vecs else []
 
     # -- internal --
 
-    def _coerce_vectors(self, vectors: List[List[float]]) -> List[List[float]]:
+    def _coerce_vectors(self, vectors: list[list[float]]) -> list[list[float]]:
         """Validate dimensions and optionally reduce oversized vectors.
 
         The PostgreSQL schema is fixed at ``vector(1024)``.  A few local
@@ -260,7 +260,7 @@ class EmbeddingClient:
         if not vectors or not self.dimensions:
             return vectors
         target = self.dimensions
-        coerced: List[List[float]] = []
+        coerced: list[list[float]] = []
         for vector in vectors:
             actual = len(vector)
             if actual == target:
@@ -284,7 +284,7 @@ class EmbeddingClient:
                 f"embedding dim mismatch: requested {target}, got {actual}; {hint}")
         return coerced
 
-    def _embed_batch(self, batch: List[str]) -> List[List[float]]:
+    def _embed_batch(self, batch: list[str]) -> list[list[float]]:
         if not batch:
             return []
         payload = {"model": self.model,

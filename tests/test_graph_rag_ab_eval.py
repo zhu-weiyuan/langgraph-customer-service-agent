@@ -18,8 +18,10 @@ def _load():
 def test_graph_ab_reports_real_increment_and_traceability():
     module = _load()
     cases = [{"id": "q1", "query": "空调支持什么", "golden_context_ids": ["manual"]}]
-    plain = lambda _query, _k: [{"id": "plain", "source": "faq", "text": "无关"}]
-    graph = lambda _query, _k: [{
+    def plain(_query, _k):
+        return [{"id": "plain", "source": "faq", "text": "无关"}]
+    def graph(_query, _k):
+        return [{
         "id": "graph", "source": "manual", "text": "空调支持远程控制",
         "graph_evidence": {"relation_id": "rel-1"},
     }]

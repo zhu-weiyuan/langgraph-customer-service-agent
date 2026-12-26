@@ -12,8 +12,9 @@ Tests:
 Uses app_fastapi (the P2 production entry) as the ASGI target.
 """
 
-import pytest
 import time
+
+import pytest
 
 
 @pytest.fixture
@@ -44,8 +45,9 @@ def client():
          patch("app_fastapi.db_read", _mock_db_read):
         mock_graph.get_state.return_value = None
 
-        import app_fastapi
         from starlette.testclient import TestClient
+
+        import app_fastapi
 
         # FastAPI captures the lifespan at app-creation time via
         # app.router.lifespan_context.  Patch that directly so the
@@ -125,7 +127,7 @@ class TestReadyEndpoint:
 
         assert len(checks) > 0
 
-        for check_name, check_data in checks.items():
+        for _check_name, check_data in checks.items():
             # Each check reports {"ok": True/False} with additional context
             assert "ok" in check_data
             assert isinstance(check_data["ok"], bool)

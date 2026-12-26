@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 OpenAI-compatible LLM client for mimo-v2.5
 
@@ -10,12 +9,11 @@ Usage:
 """
 
 import json
-import os
-import time
-import random
 import logging
+import os
+import random
+import time
 from pathlib import Path
-from typing import List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -23,11 +21,14 @@ logger = logging.getLogger(__name__)
 # MOCK_LLM=1 时 chat/chat_json/chat_stream 不发任何 HTTP，返回固定回复，
 # 延迟由 MOCK_LLM_DELAY_MS 控制。详见 agent/mock_llm.py。
 try:                                     # 包内导入
-    from .mock_llm import (mock_chat, mock_chat_json, mock_llm_enabled,
-                           mock_stream)
+    from .mock_llm import mock_chat, mock_chat_json, mock_llm_enabled, mock_stream
 except ImportError:                      # 直接以脚本方式运行本文件时
-    from mock_llm import (mock_chat, mock_chat_json, mock_llm_enabled,  # type: ignore
-                          mock_stream)
+    from mock_llm import (  # type: ignore
+        mock_chat,
+        mock_chat_json,
+        mock_llm_enabled,
+        mock_stream,
+    )
 
 # ── 重试配置 ─────────────────────────────────────────────
 MAX_RETRIES = 3
@@ -63,13 +64,13 @@ class LLMClient:
 
     def __init__(
         self,
-        base_url: Optional[str] = None,
-        api_key: Optional[str] = None,
-        model: Optional[str] = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        model: str | None = None,
         temperature: float = 0.7,
         max_tokens: int = 2000,  # mimov2.5 needs higher tokens due to reasoning
-        use_gateway: Optional[bool] = None,
-        timeout: Optional[float] = None,
+        use_gateway: bool | None = None,
+        timeout: float | None = None,
     ):
         # An explicit endpoint keeps the legacy direct HTTP client for compatibility;
         # the application singleton (no explicit arguments) uses the unified gateway.
@@ -146,9 +147,9 @@ class LLMClient:
 
     def chat(
         self,
-        messages: List[dict],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
+        messages: list[dict],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
         max_retries: int = MAX_RETRIES,
     ) -> str:
         """Send chat completion request with retry logic.
@@ -163,7 +164,11 @@ class LLMClient:
             return mock_chat(messages)
 
         if self._use_gateway:
-            from .llm_gateway import GatewayRequest, get_gateway_context, get_llm_gateway
+            from .llm_gateway import (
+                GatewayRequest,
+                get_gateway_context,
+                get_llm_gateway,
+            )
             context = get_gateway_context()
             request = GatewayRequest(
                 messages=messages,
@@ -254,7 +259,7 @@ class LLMClient:
                 logger.warning(f"{type(e).__name__}, retrying in {delay:.1f}s")
                 time.sleep(delay)
                 continue
-            except Exception as e:
+            except Exception:
                 # 未知异常，不重试
                 raise
 
@@ -266,11 +271,11 @@ class LLMClient:
 
     def chat_json(
         self,
-        messages: List[dict],
-        system: Optional[str] = None,
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
-        default_response: Optional[dict] = None,
+        messages: list[dict],
+        system: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        default_response: dict | None = None,
     ) -> dict:
         """Send chat completion and parse JSON response with fallback.
 
@@ -382,9 +387,9 @@ class LLMClient:
 
     def chat_stream(
         self,
-        messages: List[dict],
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
+        messages: list[dict],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
     ):
         """True token streaming via SSE, with safe pre-output retries only.
 
@@ -397,7 +402,11 @@ class LLMClient:
             return
 
         if self._use_gateway:
-            from .llm_gateway import GatewayRequest, get_gateway_context, get_llm_gateway
+            from .llm_gateway import (
+                GatewayRequest,
+                get_gateway_context,
+                get_llm_gateway,
+            )
             context = get_gateway_context()
             request = GatewayRequest(
                 messages=messages,
@@ -519,7 +528,7 @@ class LLMClient:
         self,
         user_message: str,
         context: str = "",
-        system_prompt: Optional[str] = None,
+        system_prompt: str | None = None,
     ) -> str:
         """Generate customer service reply with RAG context.
 

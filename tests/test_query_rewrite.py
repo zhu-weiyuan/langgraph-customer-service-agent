@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import unittest
 
 from agent.query_rewrite import rewrite_query_with_history

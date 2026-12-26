@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 agent/user_memory.py — 用户级长期向量记忆（user_id 硬隔离）
 
@@ -36,9 +35,10 @@ import re
 import sqlite3
 import time
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any
 
 # ── 类型别名 ─────────────────────────────────────────────────
 EmbedFn = Callable[[str], Sequence[float]]
@@ -118,7 +118,7 @@ def dedup_key(user_id: str, source_session: str, contents: Sequence[str]) -> str
 
 def extract_from_message(user_id: str, user_message: str,
                          source_session: str = "",
-                         tenant_id: str = "default") -> Dict[str, Any]:
+                         tenant_id: str = "default") -> dict[str, Any]:
     """从单条用户消息中快速抽取值得记住的信息并入库。
 
     纯规则（无 LLM），只对命中关键词的消息仓储。
@@ -175,9 +175,9 @@ def _now_ts() -> float:
     return time.time()
 
 
-def _iso(ts: Optional[float] = None) -> str:
+def _iso(ts: float | None = None) -> str:
     return datetime.fromtimestamp(ts if ts is not None else _now_ts(),
-                                  tz=timezone.utc).isoformat()
+                                  tz=UTC).isoformat()
 
 
 def _parse_ts(value: Any) -> float:
@@ -201,9 +201,9 @@ _PREF_HINT = re.compile(r"(喜欢|偏好|习惯|prefer|like|讨厌|不喜欢|感
 _ISSUE_HINT = re.compile(r"(坏了|故障|投诉|退货|问题|报错|无法|不能|error|broken|退款|失灵|异响|不满|生气|愤怒|差评|不满意|无法使用|死机|卡顿|连不上|断连|没声音|噪音|降价|贵了|不值)")
 
 
-def rule_extract(dialogue_text: str) -> List[Dict[str, Any]]:
+def rule_extract(dialogue_text: str) -> list[dict[str, Any]]:
     """规则降级：从对话文本按行抽取候选记忆（LLM 不可用时）。"""
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for line in dialogue_text.splitlines():
         line = line.strip()
         if not line or len(line) < 4:
@@ -225,7 +225,7 @@ def rule_extract(dialogue_text: str) -> List[Dict[str, Any]]:
     return out
 
 
-def _normalize_items(raw: Any) -> List[Dict[str, Any]]:
+def _normalize_items(raw: Any) -> list[dict[str, Any]]:
     """把 llm_fn 的返回（list[dict] 或 JSON 串）归一化为标准条目列表。"""
     data = raw
     if isinstance(raw, str):
@@ -237,7 +237,7 @@ def _normalize_items(raw: Any) -> List[Dict[str, Any]]:
         data = data.get("memories") or data.get("items") or []
     if not isinstance(data, list):
         return []
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for entry in data:
         if not isinstance(entry, dict):
             continue
@@ -257,6 +257,66 @@ def _normalize_items(raw: Any) -> List[Dict[str, Any]]:
     return items
 
 
+MEMORY_EXTRACTION_SYSTEM = """你是客服系统的长期记忆提炼器。阅读整段对话，只提取对后续会话仍然有用的用户稳定信息。
+
+返回严格 JSON（不要解释、不要 markdown）：
+{"memories": [{"content": "一条原子记忆", "kind": "preference|fact|issue", "importance": 0.0-1.0}]}
+
+规则：
+- 只记用户明确说出的内容：产品偏好、预算、在用设备、购买/售后历史、明确故障或诉求。
+- 不记寒暄、临时情绪、助手说过的话、假设或不确定的表述（如“可能”“如果”）。
+- 每条只写一个事实，尽量保留用户原话中的关键信息，不要编造或推测。
+- 没有值得长期记住的信息时返回 {"memories": []}。"""
+
+
+def _parse_memory_json(raw: str) -> Any:
+    """Parse the first JSON object/array from a model reply (fences allowed)."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    decoder = json.JSONDecoder()
+    for idx, ch in enumerate(text):
+        if ch not in "{[":
+            continue
+        try:
+            obj, _ = decoder.raw_decode(text[idx:])
+            return obj
+        except (ValueError, json.JSONDecodeError):
+            continue
+    return None
+
+
+def extract_memories_with_llm(dialogue_text: str) -> list[dict[str, Any]]:
+    """LLM-backed extractor for the end-of-conversation consolidation job.
+
+    Returns a list of raw memory dicts; failures return an empty list so
+    ``extract_and_store`` falls back to deterministic rule extraction.
+    """
+    if not dialogue_text:
+        return []
+    try:
+        from .llm_client import get_llm_client
+        raw = get_llm_client().chat(
+            [
+                {"role": "system", "content": MEMORY_EXTRACTION_SYSTEM},
+                {"role": "user", "content": f"对话如下：\n{dialogue_text}"},
+            ],
+            temperature=0.1,
+            max_tokens=512,
+        )
+        parsed = _parse_memory_json(raw)
+        if isinstance(parsed, dict):
+            return parsed.get("memories") or parsed.get("items") or []
+        if isinstance(parsed, list):
+            return parsed
+    except Exception:
+        logger.warning("LLM memory consolidation failed; falling back to rules", exc_info=True)
+    return []
+
+
 # ════════════════════════════════════════════════════════════════════
 # MemoryStore
 # ════════════════════════════════════════════════════════════════════
@@ -271,9 +331,9 @@ class MemoryStore:
         ttl_days: 记忆默认有效期（天）；<=0 表示永不过期。
     """
 
-    def __init__(self, db_path: Optional[str] = None,
-                 embed_fn: Optional[EmbedFn] = None,
-                 backend: Optional[str] = None,
+    def __init__(self, db_path: str | None = None,
+                 embed_fn: EmbedFn | None = None,
+                 backend: str | None = None,
                  ttl_days: float = 180.0):
         self._embed_fn = embed_fn
         self.ttl_days = ttl_days
@@ -296,7 +356,7 @@ class MemoryStore:
             self.db_path = "postgresql"
             self._pg = None  # lazy pgvector store
 
-    def _embed(self, text: str) -> List[float]:
+    def _embed(self, text: str) -> list[float]:
         fn = self._embed_fn
         if fn is None:
             fn = self._resolve_embed_fn()
@@ -308,7 +368,7 @@ class MemoryStore:
         except Exception:
             return []
 
-    def _resolve_embed_fn(self) -> Optional[EmbedFn]:
+    def _resolve_embed_fn(self) -> EmbedFn | None:
         """惰性解析 EmbeddingClient（三方守卫）；成功则缓存。"""
         try:
             from .embedding_client import EmbeddingClient
@@ -366,8 +426,9 @@ class MemoryStore:
 
         自动处理连接关闭/超时：每次返回前敲 1 秒探活，不通则重建。
         """
-        from .pgvector_hybrid import PgHybridStore  # noqa: F401 (导入即守卫)
         import psycopg  # noqa: F401
+
+        from .pgvector_hybrid import PgHybridStore  # noqa: F401 (导入即守卫)
         dsn = (os.environ.get("PG_DSN") or os.environ.get("RAG_PG_DSN")
                or os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_DSN")
                or "postgresql://postgres:postgres@localhost:5432/agent")
@@ -438,7 +499,7 @@ class MemoryStore:
             return 1024
         return dim if dim > 0 else 1024
 
-    def _embedding_error(self, vec: Sequence[float]) -> Optional[str]:
+    def _embedding_error(self, vec: Sequence[float]) -> str | None:
         """Return an actionable error if a vector cannot fit pgvector."""
         if not vec:
             return None
@@ -454,8 +515,8 @@ class MemoryStore:
     def add_memory(self, user_id: str, content: str, kind: str = "fact",
                    importance: float = 0.5, tenant_id: str = "default",
                    source_session: str = "",
-                   dedup: Optional[str] = None,
-                   expires_at: Optional[str] = None) -> Optional[str]:
+                   dedup: str | None = None,
+                   expires_at: str | None = None) -> str | None:
         """写入单条记忆（PII 脱敏 + 幂等去重）。返回 id；被去重则返回 None。"""
         if not user_id or not content:
             return None
@@ -502,7 +563,7 @@ class MemoryStore:
 
     def _pg_add(self, mem_id, user_id, tenant_id, content, kind, vec,
                 importance, expires_at, source_session, key,
-                embedding_error: Optional[str] = None) -> Optional[str]:
+                embedding_error: str | None = None) -> str | None:
         conn = self._pg_store()
         emb_literal = "[" + ",".join(f"{float(x):.7g}" for x in vec) + "]" \
             if vec else None
@@ -527,7 +588,7 @@ class MemoryStore:
     def extract_and_store(self, user_id: str, messages: Sequence[Any],
                           source_session: str = "",
                           tenant_id: str = "default",
-                          llm_fn: Optional[LLMFn] = None) -> Dict[str, Any]:
+                          llm_fn: LLMFn | None = None) -> dict[str, Any]:
         """会话结束时提炼结构化记忆并写入。
 
         Args:
@@ -539,7 +600,7 @@ class MemoryStore:
         dialogue = _format_dialogue(messages)
         contents = [c for _, c in _iter_role_content(messages)]
 
-        items: List[Dict[str, Any]] = []
+        items: list[dict[str, Any]] = []
         if llm_fn is not None:
             try:
                 items = _normalize_items(llm_fn(dialogue))
@@ -548,12 +609,16 @@ class MemoryStore:
         if not items:
             items = rule_extract(dialogue)
 
-        stored: List[str] = []
+        stored: list[str] = []
         skipped = 0
         deduped = 0
         seen_keys = set()
         for it in items:
-            content = it["content"]
+            # Redact before hashing so batch extraction and the online
+            # single-message path produce the same key for the same memory.
+            content = redact_pii(it["content"].strip())
+            if not content:
+                continue
             if is_hypothetical(content):
                 skipped += 1
                 continue
@@ -579,9 +644,9 @@ class MemoryStore:
         self,
         user_id: str,
         kind: str,
-        new_embedding: List[float],
+        new_embedding: list[float],
         now: float,
-        exclude_id: Optional[str] = None,
+        exclude_id: str | None = None,
         tenant_id: str = "default",
     ) -> int:
         """Mark same-kind, high-similarity older memories as superseded.
@@ -650,9 +715,9 @@ class MemoryStore:
         self,
         user_id: str,
         kind: str,
-        new_embedding: List[float],
+        new_embedding: list[float],
         now: float,
-        exclude_id: Optional[str] = None,
+        exclude_id: str | None = None,
         tenant_id: str = "default",
     ) -> int:
         """PostgreSQL variant of supersede detection."""
@@ -704,7 +769,7 @@ class MemoryStore:
 
     def recall(self, user_id: str, query: str, top_k: int = 5,
                tenant_id: str = "default",
-               min_score: float = 0.0) -> List[Dict[str, Any]]:
+               min_score: float = 0.0) -> list[dict[str, Any]]:
         """语义召回该 user 的长期记忆，按 relevance×importance×decay 排序。
 
         - 租户 / user_id 硬过滤在 SQL WHERE 层强制（不靠调用方传对）。
@@ -718,7 +783,7 @@ class MemoryStore:
 
         qvec = self._embed(query) if query else []
         now = _now_ts()
-        scored: List[Dict[str, Any]] = []
+        scored: list[dict[str, Any]] = []
         for r in rows:
             emb = r.get("embedding") or []
             if qvec and emb:
@@ -744,7 +809,7 @@ class MemoryStore:
         return scored[:top_k]
 
     def _sqlite_fetch(self, user_id: str, tenant_id: str,
-                      include_deleted: bool = False) -> List[Dict[str, Any]]:
+                      include_deleted: bool = False) -> list[dict[str, Any]]:
         conn = self._connect()
         try:
             sql = """SELECT id, user_id, content, kind, embedding, importance,
@@ -768,7 +833,7 @@ class MemoryStore:
         return out
 
     def _pg_fetch(self, user_id: str, tenant_id: str,
-                  include_deleted: bool = False) -> List[Dict[str, Any]]:
+                  include_deleted: bool = False) -> list[dict[str, Any]]:
         conn = self._pg_store()
         with conn.cursor() as cur:
             sql = """SELECT id, user_id, content, kind, importance,
@@ -797,7 +862,7 @@ class MemoryStore:
     # ── 维护 / 管理（供 /api/memory 用户编辑）─────────────────
 
     def list_memories(self, user_id: str, tenant_id: str = "default",
-                      include_deleted: bool = False) -> List[Dict[str, Any]]:
+                      include_deleted: bool = False) -> list[dict[str, Any]]:
         """列出该 user 的记忆（供用户查看/编辑）。硬过滤 user_id+tenant。"""
         if self.backend == "pgvector":
             rows = self._pg_fetch(user_id, tenant_id, include_deleted=include_deleted)
@@ -808,9 +873,9 @@ class MemoryStore:
                  "created_at": r.get("created_at")} for r in rows]
 
 
-    def backfill_missing_embeddings(self, user_id: Optional[str] = None,
+    def backfill_missing_embeddings(self, user_id: str | None = None,
                                     tenant_id: str = "default",
-                                    limit: int = 100) -> Dict[str, Any]:
+                                    limit: int = 100) -> dict[str, Any]:
         """Backfill NULL pgvector embeddings for existing memories.
 
         Lossless: only fills missing embedding vectors; content/kind/importance
@@ -827,7 +892,7 @@ class MemoryStore:
         conn = self._pg_store()
         where = ["is_deleted = FALSE", "embedding IS NULL",
                  "embedding_error IS NULL", "tenant_id = %s"]
-        params: List[Any] = [tenant_id]
+        params: list[Any] = [tenant_id]
         if user_id:
             where.append("user_id = %s")
             params.append(user_id)
@@ -842,7 +907,7 @@ class MemoryStore:
 
         updated = 0
         skipped = 0
-        errors: List[Dict[str, str]] = []
+        errors: list[dict[str, str]] = []
         for mem_id, content in rows:
             vec = self._embed(str(content or ""))
             if not vec:
@@ -903,7 +968,7 @@ class MemoryStore:
         finally:
             conn.close()
 
-    def purge_expired(self, user_id: Optional[str] = None,
+    def purge_expired(self, user_id: str | None = None,
                       tenant_id: str = "default") -> int:
         """过期软删除（expires_at < now）。返回受影响条数。"""
         now = _iso()
@@ -981,10 +1046,10 @@ def _format_dialogue(messages: Sequence[Any]) -> str:
 
 # ── 全局单例（app 层复用）────────────────────────────────────
 
-_store_singleton: Optional[MemoryStore] = None
+_store_singleton: MemoryStore | None = None
 
 
-def get_memory_store(embed_fn: Optional[EmbedFn] = None) -> MemoryStore:
+def get_memory_store(embed_fn: EmbedFn | None = None) -> MemoryStore:
     global _store_singleton
     if _store_singleton is None:
         _store_singleton = MemoryStore(embed_fn=embed_fn)

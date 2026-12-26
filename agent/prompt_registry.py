@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Versioned Prompt Registry — SQLite 持久化的版本化 prompt 注册表（P4 重写版）。
 
@@ -36,11 +35,13 @@ import json
 import os
 import re
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
-from agent.runtime_db import connect, init_runtime_schema, database_url
+from typing import Any
+
+from agent.runtime_db import connect, database_url, init_runtime_schema
 
 VERSION_STATUSES = ("seed", "released", "candidate", "pending_approval",
                     "approved", "rejected", "retired")
@@ -102,14 +103,14 @@ class PromptVersion:
     version_no: int
     content: str
     variables_schema: tuple = field(default_factory=tuple)
-    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     change_reason: str = "startup load"
     version_id: int = 0
     template_id: int = 0
     kind: str = "system"
     status: str = "released"
-    parent_version_id: Optional[int] = None
-    diff: Optional[dict] = None
+    parent_version_id: int | None = None
+    diff: dict | None = None
 
 
 class _CompatRow(dict):
@@ -232,7 +233,7 @@ class PromptRegistry:
 
     _VARIABLE = re.compile(r"{([A-Za-z_][A-Za-z0-9_]*)}")
 
-    def __init__(self, db_path: Optional[str] = None):
+    def __init__(self, db_path: str | None = None):
         # An explicit non-PostgreSQL path is an intentional isolated test/one-off
         # adapter.  It must win over DATABASE_URL loaded by the application
         # (pytest may import app_fastapi first, which loads .env).  The live
@@ -257,7 +258,7 @@ class PromptRegistry:
                 self.db_path = db_path or ":memory:"
         if not self._use_sqlite:
             init_runtime_schema()
-        self._versions: Dict[str, List[PromptVersion]] = {}
+        self._versions: dict[str, list[PromptVersion]] = {}
         self._reload_mirror()
 
     def _conn(self):
@@ -279,7 +280,7 @@ class PromptRegistry:
         return PromptVersion(
             name=name, version_no=row["version_no"], content=row["content"],
             variables_schema=tuple(json.loads(row["variables_schema"])),
-            created_at=datetime.fromtimestamp(row["created_at"], tz=timezone.utc),
+            created_at=datetime.fromtimestamp(row["created_at"], tz=UTC),
             change_reason=row["change_reason"], version_id=row["id"],
             template_id=row["template_id"], kind=kind, status=row["status"],
             parent_version_id=row["parent_version_id"], diff=diff)
@@ -311,9 +312,9 @@ class PromptRegistry:
         return self.get_version(name, pv.version_no)
 
     def create_version(self, name: str, content: str, *, kind: str = "system",
-                       variables_schema=(), parent_version_id: Optional[int] = None,
+                       variables_schema=(), parent_version_id: int | None = None,
                        status: str = "candidate", change_reason: str = "",
-                       diff: Optional[dict] = None) -> PromptVersion:
+                       diff: dict | None = None) -> PromptVersion:
         """只建版本不发布（候选 prompt 走这里，状态默认 candidate）。"""
         if status not in VERSION_STATUSES:
             raise ValueError(f"invalid status: {status}")
@@ -348,7 +349,7 @@ class PromptRegistry:
         return self.get_version(name, last + 1)
 
     # ── 查询 / 状态 ─────────────────────────────────────────────────
-    def get_version(self, name: str, version_no: Optional[int] = None) -> PromptVersion:
+    def get_version(self, name: str, version_no: int | None = None) -> PromptVersion:
         with self._conn() as conn:
             trow = self._template_row(conn, name)
             if trow is None:
@@ -375,7 +376,7 @@ class PromptRegistry:
                                 (row["template_id"],)).fetchone()
             return self._row_to_version(row, trow["name"], trow["kind"])
 
-    def list_versions(self, name: str) -> List[PromptVersion]:
+    def list_versions(self, name: str) -> list[PromptVersion]:
         self._reload_mirror()
         return list(self._versions.get(name, []))
 
@@ -389,7 +390,7 @@ class PromptRegistry:
 
     # ── 灰度发布 / 全量 / 回滚 ──────────────────────────────────────
     def release(self, name: str, version_no: int, percent: int = 100, *,
-                env: str = "prod", tenant: Optional[str] = None) -> Dict[str, Any]:
+                env: str = "prod", tenant: str | None = None) -> dict[str, Any]:
         """发布某版本到 env×tenant，percent<100 为灰度（叠加在当前全量基线上）。"""
         percent = max(0, min(100, int(percent)))
         pv = self.get_version(name, version_no)
@@ -415,8 +416,8 @@ class PromptRegistry:
         return {"name": name, "version_no": version_no, "percent": percent,
                 "env": env, "tenant": tenant}
 
-    def promote_full(self, name: str, version_no: Optional[int] = None, *,
-                     env: str = "prod", tenant: Optional[str] = None) -> Dict[str, Any]:
+    def promote_full(self, name: str, version_no: int | None = None, *,
+                     env: str = "prod", tenant: str | None = None) -> dict[str, Any]:
         """把当前灰度版本（或指定版本）提为 100% 全量。"""
         if version_no is None:
             canary = self._active_releases(name, env, tenant)["canary"]
@@ -426,7 +427,7 @@ class PromptRegistry:
         return self.release(name, version_no, 100, env=env, tenant=tenant)
 
     def rollback(self, name: str, *, env: str = "prod",
-                 tenant: Optional[str] = None) -> Dict[str, Any]:
+                 tenant: str | None = None) -> dict[str, Any]:
         """一步回滚：停用当前 active 发布，恢复上一个不同版本的全量发布。"""
         with self._conn() as conn:
             trow = self._template_row(conn, name)
@@ -452,7 +453,7 @@ class PromptRegistry:
         return result
 
     def _active_releases(self, name: str, env: str,
-                         tenant: Optional[str]) -> Dict[str, Any]:
+                         tenant: str | None) -> dict[str, Any]:
         """返回 {'full': row|None, 'canary': row|None}；tenant 精确 > 全局(NULL)。"""
         with self._conn() as conn:
             trow = self._template_row(conn, name)
@@ -470,11 +471,11 @@ class PromptRegistry:
 
     @staticmethod
     def _bucket(name: str, session_seed: str) -> int:
-        digest = hashlib.sha256(f"{name}:{session_seed}".encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(f"{name}:{session_seed}".encode()).hexdigest()
         return int(digest[:8], 16) % 100
 
-    def get_active(self, name: str, tenant: Optional[str] = None,
-                   session_seed: Optional[str] = None, *, env: str = "prod",
+    def get_active(self, name: str, tenant: str | None = None,
+                   session_seed: str | None = None, *, env: str = "prod",
                    log_run: bool = False) -> PromptVersion:
         """取当前生效版本：按 session_seed 哈希落灰度桶；无 seed 走全量基线。"""
         rel = self._active_releases(name, env, tenant)
@@ -498,11 +499,11 @@ class PromptRegistry:
                 (pv.template_id, pv.version_id, session_id, time.time()))
 
     # ── 旧接口兼容层 ────────────────────────────────────────────────
-    def get(self, name: str, version_no: Optional[int] = None) -> PromptVersion:
+    def get(self, name: str, version_no: int | None = None) -> PromptVersion:
         return self.get_version(name, version_no)
 
-    def load(self, name: str, *, file_path: Optional[str] = None,
-             env_var: Optional[str] = None, default: Optional[str] = None,
+    def load(self, name: str, *, file_path: str | None = None,
+             env_var: str | None = None, default: str | None = None,
              variables_schema=(), change_reason: str = "startup load") -> PromptVersion:
         content = os.getenv(env_var) if env_var else None
         if content is None and file_path:
@@ -515,7 +516,7 @@ class PromptRegistry:
                              change_reason=change_reason)
 
     def render(self, name: str, variables: Mapping[str, object], *,
-               version_no: Optional[int] = None) -> Tuple[str, PromptVersion]:
+               version_no: int | None = None) -> tuple[str, PromptVersion]:
         prompt = self.get_version(name, version_no)
         missing = [k for k in prompt.variables_schema if k not in variables]
         if missing:
@@ -547,7 +548,7 @@ FALLBACK_SYSTEM_PROMPT = """你是一个专业的智能客服助手，服务于"
 用中文友好回答产品咨询（参数、选购、对比、价格）、售后问题（保修、换机、维修、退换货）、设置配网（数据迁移、账号、查找手机）；投诉先道歉再解决；不确定时诚实说明，不要编造信息。"""
 
 
-def extract_system_prompt_from_nodes(nodes_path: Optional[str] = None) -> Optional[str]:
+def extract_system_prompt_from_nodes(nodes_path: str | None = None) -> str | None:
     """用 ast 从 nodes.py 源码提取 _BASE_SYSTEM_PROMPT 字符串常量（不 import nodes，
     避免拉起 langgraph 等三方依赖）。查找顺序：显式参数 > $P4_NODES_PATH >
     本模块同目录 nodes.py。"""
@@ -577,9 +578,9 @@ def extract_system_prompt_from_nodes(nodes_path: Optional[str] = None) -> Option
 
 
 def seed_default_prompts(registry: PromptRegistry,
-                         nodes_path: Optional[str] = None) -> Dict[str, int]:
+                         nodes_path: str | None = None) -> dict[str, int]:
     """幂等注入 seed 数据：system_prompt(来自 nodes.py) + judge_prompt。"""
-    seeded: Dict[str, int] = {}
+    seeded: dict[str, int] = {}
     if not registry._versions.get("system_prompt"):
         content = extract_system_prompt_from_nodes(nodes_path) or FALLBACK_SYSTEM_PROMPT
         pv = registry.register(

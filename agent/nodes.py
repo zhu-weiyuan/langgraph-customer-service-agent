@@ -10,20 +10,24 @@
 
 import asyncio
 import contextvars
-import time
 import logging
 import threading
-from concurrent.futures import ThreadPoolExecutor
+import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
-from typing import Dict, Any, List, Optional
-from langchain_core.messages import HumanMessage, AIMessage
+from typing import Any
+
+from langchain_core.messages import AIMessage, HumanMessage
 
 from .domain.command_policy import build_command_plan
 from .domain.intent_parser import parse_intent
+from .intent_classifier import classify_intent_macbert
 from .multi_agent import build_multi_agent_plan
 from .token_estimator import (
     estimate_messages_tokens as _estimate_messages_tokens,
+)
+from .token_estimator import (
     estimate_tokens as _unified_estimate_tokens,
 )
 
@@ -44,7 +48,7 @@ def _active_stream_queue():
             or _stream_queue)
 
 
-def _emit_stream_event(event: Dict[str, Any]) -> None:
+def _emit_stream_event(event: dict[str, Any]) -> None:
     stream_queue = _active_stream_queue()
     if stream_queue is not None:
         with suppress(Exception):
@@ -93,7 +97,7 @@ def _is_history_recall_query(user_message: str) -> bool:
         '你说的', '你刚说', '你之前说', '你说过', '我记得', '记得吗',
         '失忆', '忘了', '忘记了', '不记得', '想不起来',
     ]
-    
+
     # Memory-reference patterns
     memory_patterns = [
         ('刚才', True), ('刚刚', True), ('之前', True), ('之前说', True),
@@ -101,32 +105,32 @@ def _is_history_recall_query(user_message: str) -> bool:
         ('你刚说', True), ('你之前说', True), ('你说过', True), ('我记得', True),
         ('记得吗', True), ('失忆', True), ('忘了吗', True), ('忘记了', True),
     ]
-    
+
     message_lower = user_message.lower()
-    
+
     # Check for explicit time/memory references
     for keyword in time_keywords:
         if keyword in message_lower:
             # Additional check: should be a question or recall request
             question_indicators = ['什么', '哪', '哪些', '谁', '为什么', '怎么', '吗', '呢', '？', '?']
             has_question = any(ind in message_lower for ind in question_indicators)
-            
+
             # If contains time reference and appears to be asking something, it's likely a history recall
             if has_question or len(user_message) < 30:  # Short queries are often follow-ups
                 return True
-    
+
     # Pattern matching for common recall phrases
     for pattern, is_recall in memory_patterns:
         if pattern in message_lower:
             return is_recall
-    
+
     return False
 
 # ============================================================
 # Node timing middleware (LangGraph best practice: monitor node latency)
 # ============================================================
 
-_node_timings: Dict[str, deque] = {}  # bounded samples per node
+_node_timings: dict[str, deque] = {}  # bounded samples per node
 
 
 def _time_node(node_name: str):
@@ -154,7 +158,7 @@ def _time_node(node_name: str):
     return timer()
 
 
-def get_node_timings() -> Dict[str, Dict[str, float]]:
+def get_node_timings() -> dict[str, dict[str, float]]:
     """Return aggregated timing stats for all nodes."""
     stats = {}
     for name, times in _node_timings.items():
@@ -172,39 +176,40 @@ def reset_node_timings() -> None:
     _node_timings.clear()
 
 # RAG integration (legacy)
-from .rag import build_context as rag_build_context
 # Agentic RAG — LLM-driven retrieval loop
 from .agentic_rag import agentic_rag
-
-# Sentiment analysis integration
-from .sentiment import analyze as sentiment_analyze, get_tone_adjustment
+from .json_parsing import parse_json_object
+from .llm_gateway import GatewayRequest, get_gateway_context, get_llm_gateway
 
 # Multi-turn memory
 from .memory import (
-    save_conversation,
     build_memory_context,
     mark_resolved,
+    save_conversation,
 )
+
+# Sentiment analysis integration
+from .sentiment import analyze as sentiment_analyze
+from .sentiment import get_tone_adjustment
 
 # Dialogue summary
 from .summary import generate_summary
-from .json_parsing import parse_json_object
-from .llm_gateway import GatewayRequest, get_llm_gateway, get_gateway_context
+
 try:
-    from .metrics import record_rag_query, record_node_duration
+    from .metrics import record_node_duration, record_rag_query
 except Exception:  # metrics must never make chat unavailable
     record_rag_query = None
     record_node_duration = None
 
 # Context Compaction — 对话历史压缩（替代简单截断）
 from .context_compaction import get_compactor
-
-# Security: prompt injection defense
-from .security.prompt_guard import reinforce_system_prompt
 from .response_sanitizer import (
     StreamingCitationFilter,
     strip_citation_markers,
 )
+
+# Security: prompt injection defense
+from .security.prompt_guard import reinforce_system_prompt
 
 # Base system prompt (without security layer)
 _BASE_SYSTEM_PROMPT = """你是一个专业的智能客服助手，服务于"小米科技"公司。
@@ -245,10 +250,10 @@ RAG_SYSTEM_PROMPT_TEMPLATE += """
 - 不确定或资料缺失时，直接说"这个我暂时无法确认"，不要编造"""
 
 
-def _call_llm(messages: List[dict], system: str = SYSTEM_PROMPT,
+def _call_llm(messages: list[dict], system: str = SYSTEM_PROMPT,
               max_tokens: int = 512, *, stream: bool = False) -> str:
     """Call the model gateway and forward every provider token in stream mode."""
-    full_messages: List[dict] = []
+    full_messages: list[dict] = []
     if system:
         full_messages.append({"role": "system", "content": system})
     full_messages.extend(messages or [])
@@ -267,7 +272,7 @@ def _call_llm(messages: List[dict], system: str = SYSTEM_PROMPT,
     if not stream:
         return strip_citation_markers(gateway.chat_sync(request).content)
     _emit_stream_progress("generating")
-    parts: List[str] = []
+    parts: list[str] = []
     citation_filter = StreamingCitationFilter()
     for token in gateway.stream_sync(request):
         cleaned = citation_filter.feed(str(token or ""))
@@ -283,11 +288,11 @@ def _call_llm(messages: List[dict], system: str = SYSTEM_PROMPT,
 
 
 def _call_llm_json(
-    messages: List[dict], system: str, max_tokens: int = 256, *,
+    messages: list[dict], system: str, max_tokens: int = 256, *,
     scene: str = "intent_classification", required_keys: tuple[str, ...] = (),
 ) -> dict:
     """Use the gateway for a structured node response, then decode one JSON object."""
-    full_messages: List[dict] = []
+    full_messages: list[dict] = []
     if system:
         full_messages.append({"role": "system", "content": system})
     full_messages.extend(messages or [])
@@ -329,13 +334,13 @@ INTENT_SYSTEM = """你是一个意图分类器。分析用户消息，判断其�
 注意："谢谢"单独出现 = ending；"谢谢但是..." = 不是 ending（还有问题）。"""
 
 
-def identify_intent(state: Dict[str, Any]) -> Dict[str, Any]:
+def identify_intent(state: dict[str, Any]) -> dict[str, Any]:
     """意图识别节点 — 使用本地 LLM 进行意图分类 + 情感分析。"""
     with _time_node('identify_intent'):
         return _identify_intent_inner(state)
 
 
-def _identify_intent_inner(state: Dict[str, Any]) -> Dict[str, Any]:
+def _identify_intent_inner(state: dict[str, Any]) -> dict[str, Any]:
     messages = state.get('messages', [])
 
     user_message = ''
@@ -347,13 +352,26 @@ def _identify_intent_inner(state: Dict[str, Any]) -> Dict[str, Any]:
     if not user_message:
         return {'intent': 'consult', 'ending': False, 'emotion': 'neutral', 'emotion_intensity': 1}
 
-    # Intent classification
-    result = _call_llm_json(
-        [{"role": "user", "content": user_message}],
-        INTENT_SYSTEM,
-        scene="intent_classification",
-        required_keys=("intent",),
-    )
+    # Intent classification: MacBERT serves the four-class intent when enabled
+    # and confident; otherwise fall back to the LLM classifier. The business
+    # domain parser and rule guard below stay unchanged either way.
+    intent_source = "llm"
+    intent_confidence = None
+    macbert_pred = classify_intent_macbert(user_message)
+    if macbert_pred is not None:
+        result = {
+            "intent": macbert_pred.intent,
+            "ending": macbert_pred.intent == "ending",
+        }
+        intent_source = "macbert"
+        intent_confidence = macbert_pred.confidence
+    else:
+        result = _call_llm_json(
+            [{"role": "user", "content": user_message}],
+            INTENT_SYSTEM,
+            scene="intent_classification",
+            required_keys=("intent",),
+        )
 
     # Keep the legacy four-class intent because current RAG, analytics and
     # historical data depend on it.  The deterministic domain parser supplies
@@ -384,8 +402,9 @@ def _identify_intent_inner(state: Dict[str, Any]) -> Dict[str, Any]:
     emotion = sentiment.get('emotion', 'neutral')
     intensity = sentiment.get('intensity', 1)
 
-    logger.info("intent classified: session=%s intent=%s ending=%s",
-                state.get("session_id", ""), intent, ending)
+    logger.info("intent classified: session=%s intent=%s ending=%s source=%s confidence=%s",
+                state.get("session_id", ""), intent, ending, intent_source,
+                "n/a" if intent_confidence is None else f"{intent_confidence:.3f}")
     logger.debug("sentiment classified: session=%s emotion=%s intensity=%s",
                  state.get("session_id", ""), emotion, intensity)
 
@@ -414,7 +433,7 @@ def estimate_tokens(text: str) -> int:
     return _unified_estimate_tokens(text)
 
 
-def estimate_total_tokens(messages: List, system_prompt: str) -> Dict[str, Any]:
+def estimate_total_tokens(messages: list, system_prompt: str) -> dict[str, Any]:
     """估算整个请求的 Token 用量（与统一估算器保持一致）。
 
     ``messages_tokens`` 包含角色、分隔符等每条消息的结构性开销，因此它
@@ -434,7 +453,7 @@ def estimate_total_tokens(messages: List, system_prompt: str) -> Dict[str, Any]:
     }
 
 
-def _trim_messages(messages: List, keep_last: int = 10) -> List:
+def _trim_messages(messages: list, keep_last: int = 10) -> list:
     """Trim message list to prevent unbounded growth in checkpointer state.
 
     LangGraph best practice (docs.langchain.com/oss/python/langgraph/add-memory):
@@ -456,7 +475,7 @@ def _trim_messages(messages: List, keep_last: int = 10) -> List:
     return messages[-keep_last * 2:]
 
 
-def _trim_messages_by_tokens(messages: List, max_tokens: int) -> List:
+def _trim_messages_by_tokens(messages: list, max_tokens: int) -> list:
     """按 Token 预算裁剪消息，从最旧的开始删。
 
     Args:
@@ -492,8 +511,9 @@ def _trim_messages_by_tokens(messages: List, max_tokens: int) -> List:
 
 from .context_assembler import ContextAssembler
 
+
 def build_reply_context(
-    messages: List,
+    messages: list,
     intent: str = 'consult',
     user_query: str = '',
     session_id: str = '',
@@ -502,9 +522,9 @@ def build_reply_context(
     retry_count: int = 0,
     state: dict = None,
     user_id: str = '',
-    need_rag: Optional[bool] = None,
+    need_rag: bool | None = None,
     registry=None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build context for reply generation (shared between graph node and streaming API).
 
     Token 预算管理流程：
@@ -584,7 +604,7 @@ def build_reply_context(
 
     # Use ContextAssembler to manage full component integration
     assembler = ContextAssembler(registry=registry)
-    
+
     # Prepare state-like structure for assembler input
     assembler_state = {
         "messages": trimmed,
@@ -597,14 +617,14 @@ def build_reply_context(
         ),
         "available_tools": []  # No tools currently used in this agent
     }
-    
+
     # Assemble final context using the progressive assembly pipeline
     bundle = assembler.assemble(
         state=assembler_state,
         user_message=latest_user,
         session_id=session_id
     )
-    
+
     # Extract structured components from bundle
     context_messages = bundle.messages[1:]  # Exclude first system message
     system_prompt = bundle.messages[0]["content"]
@@ -672,7 +692,7 @@ def build_reply_context(
     }
 
 
-def generate_reply(state: Dict[str, Any]) -> Dict[str, Any]:
+def generate_reply(state: dict[str, Any]) -> dict[str, Any]:
     """生成回复节点 — 使用本地 LLM + RAG 生成自然对话回复。"""
     with _time_node('generate_reply'):
         return _generate_reply_inner(state)
@@ -686,7 +706,7 @@ def generate_reply(state: Dict[str, Any]) -> Dict[str, Any]:
 _CHAT_GREETING = "您好，我是您的智能客服助手，请问想咨询哪款小米或 Redmi 手机呢？"
 _ENDING_GOODBYE = "好的，如需继续咨询小米或 Redmi 手机问题，随时可以回来。"
 
-def _get_chat_ending_reply(intent: str, state: Dict[str, Any]) -> Dict[str, Any]:
+def _get_chat_ending_reply(intent: str, state: dict[str, Any]) -> dict[str, Any]:
     """chat/ending 意图的快速回复路径。
     
     - chat: 问候引导，引导用户具体询问
@@ -698,21 +718,21 @@ def _get_chat_ending_reply(intent: str, state: Dict[str, Any]) -> Dict[str, Any]
     messages = state.get("messages", [])
     emotion = state.get("emotion", "neutral")
     emotion_intensity = state.get("emotion_intensity", 1)
-    
+
     if intent == "ending":
         reply_text = _ENDING_GOODBYE
     else:  # intent == "chat"
         reply_text = _CHAT_GREETING
-    
+
     ai_message = AIMessage(content=reply_text)
-    
+
     # Save to memory
     latest_user = ""
     for msg in reversed(messages):
         if isinstance(msg, HumanMessage):
             latest_user = msg.content
             break
-    
+
     if session_id and latest_user:
         save_conversation(
             session_id=session_id,
@@ -723,7 +743,7 @@ def _get_chat_ending_reply(intent: str, state: Dict[str, Any]) -> Dict[str, Any]
             emotion_intensity=emotion_intensity,
             user_id=state.get("user_id", "") or None,
         )
-    
+
     return {
         "messages": [ai_message],
         "bot_reply": reply_text,
@@ -732,10 +752,11 @@ def _get_chat_ending_reply(intent: str, state: Dict[str, Any]) -> Dict[str, Any]
         "graph_entities": [],
         "graph_hits": 0,
         "graph_used": False,
+        "graph_supervision": [],
     }
 
 
-def _generate_reply_inner(state: Dict[str, Any]) -> Dict[str, Any]:
+def _generate_reply_inner(state: dict[str, Any]) -> dict[str, Any]:
     intent = state.get('intent', 'consult')
     retry_count = state.get('retry_count', 0)
     messages = state.get('messages', [])
@@ -799,6 +820,7 @@ def _generate_reply_inner(state: Dict[str, Any]) -> Dict[str, Any]:
         'graph_entities': list(rag_info.get('graph_entities') or []),
         'graph_hits': int(rag_info.get('graph_hits') or 0),
         'graph_used': bool(rag_info.get('graph_used')),
+        'graph_supervision': list(rag_info.get('graph_supervision') or []),
     }
 
 
@@ -856,12 +878,106 @@ def _schedule_long_term_memory_extraction(user_id: str, user_message: str, sessi
         logger.warning("failed to schedule long-term memory indexing: session=%s", session_id, exc_info=True)
 
 
+# End-of-conversation memory consolidation: one LLM extraction over the whole
+# dialogue, queued off the response path and degraded to rules on failure.
+_memory_consolidate_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory-consolidate")
+_memory_consolidate_slots = threading.BoundedSemaphore(value=4)
+
+
+def _serialize_task_messages(messages) -> list[dict[str, str]]:
+    serialized: list[dict[str, str]] = []
+    for msg in messages or []:
+        if isinstance(msg, HumanMessage):
+            role = "user"
+        elif isinstance(msg, AIMessage):
+            role = "assistant"
+        else:
+            continue
+        serialized.append({"role": role, "content": str(msg.content or "")})
+    return serialized
+
+
+def _should_consolidate_memory(state: dict[str, Any]) -> bool:
+    """Only consolidate when this finalize call really closes the conversation.
+
+    A retry turn also reaches finalize (retry_count>0) while the user still
+    owes satisfaction feedback; triggering there would spend the once-per-
+    session budget too early.
+    """
+    if state.get("memory_consolidated"):
+        return False
+    satisfaction = state.get("satisfaction")
+    if satisfaction is True or satisfaction is None:
+        return True
+    if state.get("intent") == "ending" or state.get("escalate"):
+        return True
+    try:
+        retry_count = int(state.get("retry_count", 0) or 0)
+    except (TypeError, ValueError):
+        retry_count = 0
+    return retry_count >= 2
+
+
+def _run_memory_consolidation(user_id: str, session_id: str,
+                              messages: list[dict[str, str]], tenant_id: str) -> None:
+    try:
+        from .user_memory import extract_memories_with_llm, get_memory_store
+        get_memory_store().extract_and_store(
+            user_id,
+            messages,
+            source_session=session_id,
+            tenant_id=tenant_id,
+            llm_fn=extract_memories_with_llm,
+        )
+    except Exception:
+        logger.warning("long-term memory consolidation failed: session=%s", session_id, exc_info=True)
+    finally:
+        _memory_consolidate_slots.release()
+
+
+def _schedule_memory_consolidation(user_id: str, session_id: str,
+                                   messages, tenant_id: str = "default") -> bool:
+    if not (user_id and session_id):
+        return False
+    serialized = _serialize_task_messages(messages)
+    if len(serialized) < 2:
+        return False
+    payload = {
+        "user_id": user_id,
+        "session_id": session_id,
+        "tenant_id": tenant_id or "default",
+        "messages": serialized,
+    }
+    try:
+        from .task_queue import enqueue_task_sync, task_queue_enabled
+        if task_queue_enabled():
+            task_id = enqueue_task_sync(
+                "memory_consolidate", payload, tenant_id=tenant_id or "default",
+                task_id=f"memory-consolidate-{session_id}")
+            if task_id:
+                logger.debug("memory consolidation enqueued: session=%s task=%s", session_id, task_id)
+                return True
+    except Exception:
+        logger.warning("failed to enqueue memory consolidation; using local fallback", exc_info=True)
+    if not _memory_consolidate_slots.acquire(blocking=False):
+        logger.warning("memory consolidation queue full: session=%s", session_id)
+        return False
+    try:
+        _memory_consolidate_executor.submit(
+            _run_memory_consolidation, user_id, session_id, serialized, tenant_id or "default")
+        return True
+    except Exception:
+        _memory_consolidate_slots.release()
+        logger.warning("failed to schedule memory consolidation: session=%s", session_id, exc_info=True)
+        return False
+
+
 def _generate_and_save_ticket_async(
     session_id: str,
-    messages: List[Any],
+    messages: list[Any],
     emotion: str,
     emotion_intensity: int,
-    satisfaction: Optional[bool],
+    satisfaction: bool | None,
 ) -> None:
     """Create a ticket outside the customer-response path (best effort only)."""
     try:
@@ -881,10 +997,10 @@ def _generate_and_save_ticket_async(
 
 def _schedule_ticket_summary(
     session_id: str,
-    messages: List[Any],
+    messages: list[Any],
     emotion: str,
     emotion_intensity: int,
-    satisfaction: Optional[bool],
+    satisfaction: bool | None,
 ) -> None:
     """Queue a ticket summary asynchronously (Redis Streams first, local fallback)."""
     if not (session_id and len(messages) >= 2):
@@ -892,7 +1008,7 @@ def _schedule_ticket_summary(
     try:
         from .task_queue import enqueue_task_sync, task_queue_enabled
         if task_queue_enabled() and isinstance(_ticket_summary_executor, ThreadPoolExecutor):
-            serialized: List[Dict[str, str]] = []
+            serialized: list[dict[str, str]] = []
             for msg in messages:
                 if isinstance(msg, HumanMessage):
                     role = "human"
@@ -931,7 +1047,7 @@ def _schedule_ticket_summary(
         logger.warning("failed to schedule ticket summary: session=%s", session_id, exc_info=True)
 
 
-def check_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
+def check_satisfaction(state: dict[str, Any]) -> dict[str, Any]:
     """Ask for satisfaction without spending an extra model round trip."""
     prompt = "以上信息是否解决了您的问题？如果还需要帮助，请继续告诉我。"
     logger.info("satisfaction prompt generated: session=%s", state.get("session_id", ""))
@@ -953,7 +1069,7 @@ SATISFACTION_SYSTEM = """你是一个满意度判断器。根据用户回复判�
 - 如果用户提出了新问题（不是回答满意度）→ false"""
 
 
-def _classify_satisfaction_rule(message: str) -> tuple[Optional[bool], str]:
+def _classify_satisfaction_rule(message: str) -> tuple[bool | None, str]:
     """Classify obvious feedback; return None for genuinely ambiguous text."""
     text = str(message or "").strip().lower()
     negative = ("不满意", "不好", "不行", "没解决", "还是不行", "问题还在", "继续报错", "没用", "一般")
@@ -968,7 +1084,7 @@ def _classify_satisfaction_rule(message: str) -> tuple[Optional[bool], str]:
     return None, "ambiguous"
 
 
-def process_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
+def process_satisfaction(state: dict[str, Any]) -> dict[str, Any]:
     """Use rules first and the model only when feedback is ambiguous."""
     messages = state.get('messages', [])
     retry_count = state.get('retry_count', 0)
@@ -994,7 +1110,7 @@ def process_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
 # 转人工
 # ============================================================
 
-def escalate_to_human(state: Dict[str, Any]) -> Dict[str, Any]:
+def escalate_to_human(state: dict[str, Any]) -> dict[str, Any]:
     """转人工节点 — 使用 interrupt 挂起等待人工介入。"""
     from langgraph.types import interrupt
 
@@ -1028,7 +1144,7 @@ def escalate_to_human(state: Dict[str, Any]) -> Dict[str, Any]:
 # 推荐后续问题
 # ============================================================
 
-def generate_suggestions(state: Dict[str, Any]) -> Dict[str, Any]:
+def generate_suggestions(state: dict[str, Any]) -> dict[str, Any]:
     """基于当前对话上下文生成后续问题推荐。
 
     推荐逻辑（Layer 1-3）：
@@ -1046,7 +1162,7 @@ def generate_suggestions(state: Dict[str, Any]) -> Dict[str, Any]:
     rag_results = state.get("rag_results") or []
 
     # 从历史消息提取用户问题（用于去重）
-    user_history: List[str] = []
+    user_history: list[str] = []
     for msg in state.get("messages", []):
         if hasattr(msg, "type") and msg.type == "human":
             user_history.append(str(msg.content)[:200])
@@ -1076,7 +1192,7 @@ def generate_suggestions(state: Dict[str, Any]) -> Dict[str, Any]:
 # 结束对话
 # ============================================================
 
-def finalize(state: Dict[str, Any]) -> Dict[str, Any]:
+def finalize(state: dict[str, Any]) -> dict[str, Any]:
     """结束对话节点：使用固定安全结束语，并生成工单摘要。"""
     session_id = state.get('session_id', '')
     messages = state.get('messages', [])
@@ -1104,13 +1220,27 @@ def finalize(state: Dict[str, Any]) -> Dict[str, Any]:
         satisfaction=satisfaction,
     )
 
+    memory_consolidated = False
+    if _should_consolidate_memory(state):
+        tenant_id = str(state.get("tenant_id") or get_gateway_context().get("tenant_id") or "default")
+        memory_consolidated = _schedule_memory_consolidation(
+            user_id=state.get("user_id") or session_id,
+            session_id=session_id,
+            messages=messages,
+            tenant_id=tenant_id,
+        )
+
     # 仅在用户明确满意（satisfaction is True）时才把整会话标记为 resolved；
     # 不满意、重试耗尽、转人工进入 finalize 的路径必须保持 resolved=FALSE。
     if session_id and satisfaction is True:
         mark_resolved(session_id)
 
-    logger.info("conversation finalized: session=%s suggestions=%d", session_id, len(suggestions))
-    return {'messages': [ai_message], 'suggestions': suggestions}
+    logger.info("conversation finalized: session=%s suggestions=%d memory_consolidated=%s",
+                session_id, len(suggestions), memory_consolidated)
+    result = {'messages': [ai_message], 'suggestions': suggestions}
+    if memory_consolidated:
+        result['memory_consolidated'] = True
+    return result
 
 
 # ============================================================
@@ -1121,9 +1251,9 @@ def finalize(state: Dict[str, Any]) -> Dict[str, Any]:
 # asyncio.to_thread so the event loop never blocks on them.
 # ============================================================
 
-def _build_gateway_request(messages: List[dict], system: str, max_tokens: int,
+def _build_gateway_request(messages: list[dict], system: str, max_tokens: int,
                            scene: str, prompt_version: str) -> GatewayRequest:
-    full_messages: List[dict] = []
+    full_messages: list[dict] = []
     if system:
         full_messages.append({"role": "system", "content": system})
     full_messages.extend(messages or [])
@@ -1140,7 +1270,7 @@ def _build_gateway_request(messages: List[dict], system: str, max_tokens: int,
     )
 
 
-async def _acall_llm(messages: List[dict], system: str = SYSTEM_PROMPT,
+async def _acall_llm(messages: list[dict], system: str = SYSTEM_PROMPT,
                      max_tokens: int = 512, *, stream: bool = False) -> str:
     scoped = get_gateway_context()
     request = _build_gateway_request(
@@ -1151,7 +1281,7 @@ async def _acall_llm(messages: List[dict], system: str = SYSTEM_PROMPT,
         response = await gateway.chat(request)
         return strip_citation_markers(response.content)
     _emit_stream_progress("generating")
-    parts: List[str] = []
+    parts: list[str] = []
     citation_filter = StreamingCitationFilter()
     async for event in gateway.stream(request):
         if isinstance(event, dict):
@@ -1173,7 +1303,7 @@ async def _acall_llm(messages: List[dict], system: str = SYSTEM_PROMPT,
 
 
 async def _acall_llm_json(
-    messages: List[dict], system: str, max_tokens: int = 256, *,
+    messages: list[dict], system: str, max_tokens: int = 256, *,
     scene: str = "intent_classification", required_keys: tuple[str, ...] = (),
 ) -> dict:
     request = _build_gateway_request(
@@ -1187,7 +1317,7 @@ async def _acall_llm_json(
     return parse_json_object(response.content, required_keys=required_keys) or {}
 
 
-async def aidentify_intent(state: Dict[str, Any]) -> Dict[str, Any]:
+async def aidentify_intent(state: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     try:
         messages = state.get("messages", [])
@@ -1239,7 +1369,7 @@ async def aidentify_intent(state: Dict[str, Any]) -> Dict[str, Any]:
             record_node_duration("identify_intent", (time.monotonic() - started) * 1000)
 
 
-async def agenerate_reply(state: Dict[str, Any]) -> Dict[str, Any]:
+async def agenerate_reply(state: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     try:
         intent = state.get("intent", "consult")
@@ -1295,13 +1425,14 @@ async def agenerate_reply(state: Dict[str, Any]) -> Dict[str, Any]:
             "graph_entities": list(rag_info.get("graph_entities") or []),
             "graph_hits": int(rag_info.get("graph_hits") or 0),
             "graph_used": bool(rag_info.get("graph_used")),
+            "graph_supervision": list(rag_info.get("graph_supervision") or []),
         }
     finally:
         if record_node_duration:
             record_node_duration("generate_reply", (time.monotonic() - started) * 1000)
 
 
-async def aprocess_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
+async def aprocess_satisfaction(state: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     try:
         user_msg = next((msg.content for msg in reversed(state.get("messages", []))
@@ -1328,19 +1459,19 @@ async def aprocess_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
             record_node_duration("process_satisfaction", (time.monotonic() - started) * 1000)
 
 
-async def agenerate_suggestions(state: Dict[str, Any]) -> Dict[str, Any]:
+async def agenerate_suggestions(state: dict[str, Any]) -> dict[str, Any]:
     return generate_suggestions(state)
 
 
-async def acheck_satisfaction(state: Dict[str, Any]) -> Dict[str, Any]:
+async def acheck_satisfaction(state: dict[str, Any]) -> dict[str, Any]:
     return check_satisfaction(state)
 
 
-async def aescalate_to_human(state: Dict[str, Any]) -> Dict[str, Any]:
+async def aescalate_to_human(state: dict[str, Any]) -> dict[str, Any]:
     return escalate_to_human(state)
 
 
-async def afinalize(state: Dict[str, Any]) -> Dict[str, Any]:
+async def afinalize(state: dict[str, Any]) -> dict[str, Any]:
     return await asyncio.to_thread(finalize, state)
 
 

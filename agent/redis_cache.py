@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Redis integration for customer service agent.
 
@@ -14,11 +13,11 @@ Also includes:
 - Distributed lock (SET NX EX)
 """
 
-import json
-import time
 import hashlib
+import json
 import logging
-from typing import Any, Optional
+import time
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +38,7 @@ class RedisClient:
 
     def __init__(self, url: str = "redis://127.0.0.1:6379/0", prefix: str = "cs"):
         self.prefix = prefix
-        self._conn: Optional[redis.Redis] = None
+        self._conn: redis.Redis | None = None
         if REDIS_AVAILABLE:
             try:
                 self._conn = redis.from_url(url, decode_responses=True)
@@ -79,7 +78,7 @@ class RedisClient:
         except Exception as e:
             logger.debug(f"Redis setex failed: {e}")
 
-    def get_cached_response(self, query: str) -> Optional[str]:
+    def get_cached_response(self, query: str) -> str | None:
         """Get cached response if available. Returns None on cache miss."""
         if not self._conn:
             return None
@@ -145,7 +144,7 @@ class RedisClient:
         except Exception as e:
             logger.debug(f"Redis hset failed: {e}")
 
-    def get_user_session(self, user_id: str) -> Optional[dict]:
+    def get_user_session(self, user_id: str) -> dict | None:
         """Retrieve user session data."""
         if not self._conn:
             return None
@@ -334,7 +333,7 @@ class RedisClient:
 
     # ── Distributed Lock (SET NX EX) ───────────────────────
 
-    def acquire_lock(self, resource: str, ttl: int = 10) -> Optional[str]:
+    def acquire_lock(self, resource: str, ttl: int = 10) -> str | None:
         """Acquire a distributed lock.
 
         Args:
@@ -396,7 +395,7 @@ class RedisClient:
 
 
 # Global singleton (lazy init)
-_redis_client: Optional[RedisClient] = None
+_redis_client: RedisClient | None = None
 
 
 def get_redis() -> RedisClient:

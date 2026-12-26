@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Pure tests for readiness/health/metrics cache behavior.
 
 These tests never call the LLM, Redis, or PostgreSQL.  They exercise the
@@ -10,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 

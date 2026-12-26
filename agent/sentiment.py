@@ -17,9 +17,13 @@ Enhanced Features:
 3. Emotion-driven reply strategies (different RAG retrieval per emotion)
 """
 
+import logging
+import os
 import time
-from typing import Dict, Any, Optional, List
 from collections import deque
+from typing import Any
+
+logger = logging.getLogger("agent.sentiment")
 
 # Sentiment classification prompt
 SENTIMENT_SYSTEM = """你是一个情感分析器。分析用户消息的情绪，返回严格的 JSON（不要其他文字）：
@@ -75,7 +79,7 @@ _INFORMATIONAL_OVERRIDES = (
 )
 
 
-def _keyword_sentiment(text: str) -> Optional[Dict[str, Any]]:
+def _keyword_sentiment(text: str) -> dict[str, Any] | None:
     """关键词情绪快判：高置信单词立即生效，降低本地 LLM JSON 失败带来的误判。"""
     text = text or ""
     lowered = text.lower()
@@ -92,7 +96,7 @@ def _keyword_sentiment(text: str) -> Optional[Dict[str, Any]]:
         return None
 
     scores = {"angry": 0, "sad": 0, "anxious": 0, "happy": 0}
-    strongest: Dict[str, int] = {emotion: 0 for emotion in scores}
+    strongest: dict[str, int] = dict.fromkeys(scores, 0)
     for emotion, words in _KEYWORDS.items():
         for word in words:
             if word in text:
@@ -134,7 +138,7 @@ class EmotionTracker:
             "timestamp": time.time()
         })
 
-    def get_trend(self, session_id: str) -> Dict[str, Any]:
+    def get_trend(self, session_id: str) -> dict[str, Any]:
         """Analyze emotion trend for a session.
 
         Returns:
@@ -221,14 +225,20 @@ from .llm_client import get_llm_client
 
 
 def _call_llm_json(messages, system: str) -> dict:
-    """Call LLM through shared client."""
-    result = get_llm_client().chat_json(messages, system, max_tokens=64)
+    """Call LLM through shared client (never fail silently)."""
+    try:
+        result = get_llm_client().chat_json(messages, system, max_tokens=64)
+    except Exception as exc:
+        logger.warning("sentiment LLM call raised %s; falling back to neutral: %s",
+                       type(exc).__name__, exc, exc_info=True)
+        return {"emotion": "neutral", "intensity": 1}
     if not result:
+        logger.warning("sentiment LLM returned empty/invalid JSON; falling back to neutral")
         return {"emotion": "neutral", "intensity": 1}
     return result
 
 
-def analyze(text: str, session_id: Optional[str] = None, cache_key: Optional[str] = None) -> Dict[str, Any]:
+def analyze(text: str, session_id: str | None = None, cache_key: str | None = None) -> dict[str, Any]:
     """Analyze the sentiment of a user message with context awareness.
 
     Args:
@@ -256,8 +266,12 @@ def analyze(text: str, session_id: Optional[str] = None, cache_key: Optional[str
     kw_result = _keyword_sentiment(text)
     if kw_result:
         emotion, intensity = kw_result["emotion"], kw_result["intensity"]
+    elif os.getenv("SENTIMENT_LLM_FALLBACK_ENABLED", "0").strip().lower() not in {"1", "true", "yes", "on"}:
+        # 实测 16 条关键词未命中的中性句，LLM 情感 0/16 改变 RAG 策略，但每次同步调用耗时 ~1.35s。
+        # 默认本地判为 neutral；如确需 LLM 精判情绪，可通过环境变量显式开启。
+        emotion, intensity = "neutral", 1
     else:
-        # Slow path: LLM-based classification
+        # Optional slow path: LLM-based classification (opt-in via env)
         result = _call_llm_json(
             [{"role": "user", "content": f"分析这句话的情绪：{text}"}],
             SENTIMENT_SYSTEM
@@ -353,7 +367,7 @@ def get_tone_adjustment(emotion: str, intensity: int, trend: str = "unknown") ->
     return f"\n\n{instruction}" if instruction else ""
 
 
-def get_rag_strategy(emotion: str, intensity: int) -> Dict[str, Any]:
+def get_rag_strategy(emotion: str, intensity: int) -> dict[str, Any]:
     """Get RAG retrieval strategy based on emotion.
 
     Different emotions require different information priorities:

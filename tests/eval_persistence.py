@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +31,7 @@ class EvalResultStore:
 
     def record_result(self, eval_id: str, task_name: str, scores: dict[str, Any], passed: bool,
                       timestamp: str | None = None) -> None:
-        timestamp = timestamp or datetime.now(timezone.utc).isoformat()
+        timestamp = timestamp or datetime.now(UTC).isoformat()
         with self._connect() as conn:
             conn.execute("""INSERT OR REPLACE INTO eval_results
                 (eval_id, task_name, scores, timestamp, passed) VALUES (?, ?, ?, ?, ?)""",

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Pure guards for the immutable pgvector v2 index workflow."""
 from __future__ import annotations
 

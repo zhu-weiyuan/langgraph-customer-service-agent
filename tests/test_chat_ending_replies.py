@@ -1,13 +1,15 @@
-# -*- coding: utf-8 -*-
 """Unit tests for chat/ending dedicated reply path."""
 import sys
 from pathlib import Path
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from unittest import mock
-from langchain_core.messages import HumanMessage, AIMessage
-from agent.nodes import _get_chat_ending_reply, _generate_reply_inner
+
+from langchain_core.messages import HumanMessage
+
+from agent.nodes import _generate_reply_inner
 
 
 def _make_state(intent, user_msg="你好", user_id="zwy"):

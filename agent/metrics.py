@@ -37,17 +37,27 @@ import math
 import os
 import threading
 from collections import deque
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 # ── 可选依赖: prometheus_client ────────────────────────────────
 try:  # pragma: no cover - 环境相关
+    from prometheus_client import (
+        CONTENT_TYPE_LATEST as _PROM_CONTENT_TYPE,
+    )
     from prometheus_client import (  # type: ignore
         CollectorRegistry,
+    )
+    from prometheus_client import (
         Counter as _PromCounter,
+    )
+    from prometheus_client import (
         Gauge as _PromGauge,
+    )
+    from prometheus_client import (
         Histogram as _PromHistogram,
+    )
+    from prometheus_client import (
         generate_latest as _prom_generate_latest,
-        CONTENT_TYPE_LATEST as _PROM_CONTENT_TYPE,
     )
     from prometheus_client import multiprocess as _prom_multiprocess  # type: ignore
     _HAS_PROMETHEUS_CLIENT = True
@@ -60,7 +70,7 @@ FALLBACK_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 logger = logging.getLogger("agent.metrics")
 
 # 默认延迟桶 (秒), 与 prometheus_client 默认桶量级一致, 面向 LLM 场景加长尾
-DEFAULT_BUCKETS: Tuple[float, ...] = (
+DEFAULT_BUCKETS: tuple[float, ...] = (
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5,
     1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0,
 )
@@ -103,7 +113,7 @@ class _FallbackMetric:
         self.label_names = tuple(label_names)
         self._lock = threading.Lock()
 
-    def _key(self, label_values: Sequence[str]) -> Tuple[str, ...]:
+    def _key(self, label_values: Sequence[str]) -> tuple[str, ...]:
         vals = tuple(str(v) for v in label_values)
         if len(vals) != len(self.label_names):
             raise ValueError(
@@ -111,7 +121,7 @@ class _FallbackMetric:
             )
         return vals
 
-    def render(self) -> List[str]:  # pragma: no cover - overridden
+    def render(self) -> list[str]:  # pragma: no cover - overridden
         raise NotImplementedError
 
 
@@ -120,7 +130,7 @@ class FallbackCounter(_FallbackMetric):
 
     def __init__(self, name, help_text, label_names=()):
         super().__init__(name, help_text, label_names)
-        self._values: Dict[Tuple[str, ...], float] = {}
+        self._values: dict[tuple[str, ...], float] = {}
 
     def inc(self, amount: float = 1.0, *label_values: str) -> None:
         if amount < 0:
@@ -129,7 +139,7 @@ class FallbackCounter(_FallbackMetric):
         with self._lock:
             self._values[key] = self._values.get(key, 0.0) + amount
 
-    def render(self) -> List[str]:
+    def render(self) -> list[str]:
         lines = [f"# HELP {self.name} {self.help_text}",
                  f"# TYPE {self.name} counter"]
         with self._lock:
@@ -148,7 +158,7 @@ class FallbackGauge(_FallbackMetric):
 
     def __init__(self, name, help_text, label_names=()):
         super().__init__(name, help_text, label_names)
-        self._values: Dict[Tuple[str, ...], float] = {}
+        self._values: dict[tuple[str, ...], float] = {}
 
     def set(self, value: float, *label_values: str) -> None:
         key = self._key(label_values)
@@ -160,7 +170,7 @@ class FallbackGauge(_FallbackMetric):
         with self._lock:
             self._values[key] = self._values.get(key, 0.0) + amount
 
-    def render(self) -> List[str]:
+    def render(self) -> list[str]:
         lines = [f"# HELP {self.name} {self.help_text}",
                  f"# TYPE {self.name} gauge"]
         with self._lock:
@@ -182,7 +192,7 @@ class FallbackHistogram(_FallbackMetric):
         super().__init__(name, help_text, label_names)
         self.buckets = tuple(sorted(buckets))
         # key -> {"buckets": [count per bucket], "sum": float, "count": int}
-        self._series: Dict[Tuple[str, ...], dict] = {}
+        self._series: dict[tuple[str, ...], dict] = {}
 
     def observe(self, value: float, *label_values: str) -> None:
         key = self._key(label_values)
@@ -197,7 +207,7 @@ class FallbackHistogram(_FallbackMetric):
                 if value <= b:
                     s["buckets"][i] += 1
 
-    def render(self) -> List[str]:
+    def render(self) -> list[str]:
         lines = [f"# HELP {self.name} {self.help_text}",
                  f"# TYPE {self.name} histogram"]
         with self._lock:
@@ -224,7 +234,7 @@ class FallbackHistogram(_FallbackMetric):
 
 class FallbackRegistry:
     def __init__(self):
-        self._metrics: List[_FallbackMetric] = []
+        self._metrics: list[_FallbackMetric] = []
         self._lock = threading.Lock()
 
     def register(self, metric: _FallbackMetric) -> _FallbackMetric:
@@ -233,7 +243,7 @@ class FallbackRegistry:
         return metric
 
     def render_text(self) -> str:
-        lines: List[str] = []
+        lines: list[str] = []
         with self._lock:
             metrics_list = list(self._metrics)
         for m in metrics_list:
@@ -249,9 +259,9 @@ class Metrics:
         use_prometheus_client: None=自动检测; False=强制降级实现 (测试用)。
     """
 
-    def __init__(self, use_prometheus_client: Optional[bool] = None):
-        self._legacy_request_counts: Dict[str, int] = {}
-        self._legacy_error_counts: Dict[str, int] = {}
+    def __init__(self, use_prometheus_client: bool | None = None):
+        self._legacy_request_counts: dict[str, int] = {}
+        self._legacy_error_counts: dict[str, int] = {}
         if use_prometheus_client is None:
             use_prometheus_client = _HAS_PROMETHEUS_CLIENT
         self.using_prometheus_client = bool(use_prometheus_client and _HAS_PROMETHEUS_CLIENT)
@@ -409,11 +419,11 @@ class Metrics:
         self.record_http_request("GET", endpoint, status, float(duration_ms) / 1000.0)
 
     @property
-    def request_counts(self) -> Dict[str, int]:
+    def request_counts(self) -> dict[str, int]:
         return dict(self._legacy_request_counts)
 
     @property
-    def error_counts(self) -> Dict[str, int]:
+    def error_counts(self) -> dict[str, int]:
         return dict(self._legacy_error_counts)
 
     def get_metrics(self) -> str:
@@ -588,7 +598,7 @@ class Metrics:
                   str(tenant_id or "default")[:64], str(outcome or "unknown"))
 
     # ── 输出 ──
-    def render(self) -> Tuple[str, str]:
+    def render(self) -> tuple[str, str]:
         """返回 (prometheus 文本, content_type), 供 /api/metrics 端点使用。"""
         if self.using_prometheus_multiprocess:
             output_registry = CollectorRegistry()
@@ -604,16 +614,16 @@ class MetricsCollector:
     """Backward-compatible local collector for the pre-P3 test/API contract."""
 
     def __init__(self):
-        self.request_counts: Dict[str, int] = {}
-        self.error_counts: Dict[str, int] = {}
-        self._latencies: Dict[str, List[float]] = {}
-        self._user_stats: Dict[str, Dict[str, int]] = {}
-        self._rate_limit_events: List[Dict[str, str]] = []
-        self._scene_stats: Dict[str, int] = {}
+        self.request_counts: dict[str, int] = {}
+        self.error_counts: dict[str, int] = {}
+        self._latencies: dict[str, list[float]] = {}
+        self._user_stats: dict[str, dict[str, int]] = {}
+        self._rate_limit_events: list[dict[str, str]] = []
+        self._scene_stats: dict[str, int] = {}
 
     def record_request(self, endpoint: str, status: int, duration_ms: float,
-                       user_key: Optional[str] = None,
-                       tenant_id: Optional[str] = None) -> None:
+                       user_key: str | None = None,
+                       tenant_id: str | None = None) -> None:
         self.request_counts[endpoint] = self.request_counts.get(endpoint, 0) + 1
         if int(status) >= 500:
             self.error_counts[endpoint] = self.error_counts.get(endpoint, 0) + 1
@@ -624,20 +634,20 @@ class MetricsCollector:
             stats["total_requests"] += 1
             stats["errors"] += int(int(status) >= 500)
 
-    def get_user_stats(self) -> Dict[str, Dict[str, int]]:
+    def get_user_stats(self) -> dict[str, dict[str, int]]:
         return dict(self._user_stats)
 
     def record_rate_limit(self, user_key: str, tenant_id: str = "") -> None:
         self._rate_limit_events.append({"user_key": user_key, "tenant_id": tenant_id})
 
-    def get_rate_limit_stats(self) -> Dict[str, int]:
+    def get_rate_limit_stats(self) -> dict[str, int]:
         return {"total_rate_limited": len(self._rate_limit_events),
                 "recent_events_count": len(self._rate_limit_events)}
 
     def record_scene_request(self, scene: str, status: int, duration_ms: float) -> None:
         self._scene_stats[scene] = self._scene_stats.get(scene, 0) + 1
 
-    def get_scene_stats(self) -> Dict[str, int]:
+    def get_scene_stats(self) -> dict[str, int]:
         return dict(self._scene_stats)
 
     def get_metrics(self) -> str:

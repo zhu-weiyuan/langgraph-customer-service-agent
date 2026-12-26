@@ -1,11 +1,9 @@
-# -*- coding: utf-8 -*-
 """P1-B 纯 stdlib 单测：LLM 网关、限流、确定性 bug 修复。
 
 不依赖 redis / requests 服务；Redis 用内存 Fake 注入，httpx 响应用 Fake 对象注入。
 运行：python -m unittest tests.test_p1b_pure -v
 """
 
-import asyncio
 import json
 import math
 import os
@@ -149,8 +147,8 @@ class FakeAsyncRedis:
 
 
 def fast_policy(**kw):
-    defaults = dict(max_attempts=3, base_delay=0.0, max_delay=0.0,
-                    attempt_timeout=2.0, total_deadline=5.0)
+    defaults = {"max_attempts": 3, "base_delay": 0.0, "max_delay": 0.0,
+                    "attempt_timeout": 2.0, "total_deadline": 5.0}
     defaults.update(kw)
     return gw.RetryPolicy(**defaults)
 

@@ -1,4 +1,3 @@
-﻿# -*- coding: utf-8 -*-
 """Refresh-token issuance, rotation, revocation, and PostgreSQL persistence.
 
 Only token hashes are stored in PostgreSQL.  The raw refresh token is returned
@@ -10,8 +9,7 @@ import hashlib
 import os
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 from .auth import create_refresh_token, hash_refresh_token, refresh_token_ttl_seconds
 from .runtime_db import connection, init_runtime_schema
@@ -28,7 +26,7 @@ class RefreshGrant:
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _new_id() -> str:
@@ -38,10 +36,10 @@ def _new_id() -> str:
 def _ip_hash(ip: str) -> str:
     """Store a non-reversible, deployment-scoped audit value instead of an IP."""
     pepper = os.getenv("REFRESH_TOKEN_IP_PEPPER") or os.getenv("JWT_SECRET", "")
-    return hashlib.sha256(f"{pepper}:{ip or ''}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{pepper}:{ip or ''}".encode()).hexdigest()
 
 
-def _metadata(value: Optional[str], limit: int) -> str:
+def _metadata(value: str | None, limit: int) -> str:
     return (value or "").strip()[:limit]
 
 
@@ -83,7 +81,7 @@ def rotate_refresh_token(
     *,
     user_agent: str = "",
     client_ip: str = "",
-) -> Optional[RefreshGrant]:
+) -> RefreshGrant | None:
     """Atomically rotate a valid token. Reuse revokes its whole token family.
 
     ``None`` deliberately does not distinguish malformed, expired, revoked, and
@@ -109,7 +107,7 @@ def rotate_refresh_token(
 
         expires_at = row["expires_at"]
         if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
+            expires_at = expires_at.replace(tzinfo=UTC)
         invalid = bool(row["revoked_at"]) or expires_at <= now
         if invalid:
             # A revoked token presented again indicates possible replay.  End

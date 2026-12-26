@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Async execution boundary for the customer-service LangGraph runtime.
 
 This module lazily initializes the PostgreSQL-backed graph/checkpointer, runs
@@ -14,23 +13,26 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import threading
-from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
+import threading
 import time
-from typing import Any, Dict, List, Optional, AsyncIterator
+from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
 
 try:
     from .tracing import (
-        conversation_turn,
         capture_otel_context,
+        conversation_turn,
     )
 except Exception:  # pragma: no cover - tracing helpers are no-op on failure
     conversation_turn = None
-    capture_otel_context = lambda: None  # type: ignore
+
+    def capture_otel_context(*args, **kwargs):  # type: ignore
+        return None
 
 try:
     from .token_estimator import estimate_messages_tokens, estimate_tokens
@@ -51,7 +53,7 @@ except Exception:  # pragma: no cover
         return None
 
 try:
-    from .llm_gateway import set_gateway_context, reset_gateway_context
+    from .llm_gateway import reset_gateway_context, set_gateway_context
 except Exception:  # pragma: no cover
     def set_gateway_context(**values):
         return None
@@ -76,7 +78,7 @@ def _safe_trace_call(trace_session: Any, method: str, *args, **kwargs) -> None:
         logger.debug("trace.%s failed", method, exc_info=True)
 
 
-def _record_trace_telemetry(trace_session: Any, item: Dict[str, Any]) -> None:
+def _record_trace_telemetry(trace_session: Any, item: dict[str, Any]) -> None:
     """Consume internal node telemetry frames and store them in TraceSession."""
     if trace_session is None:
         return
@@ -143,14 +145,14 @@ _checkpointer_cm: Any = None
 _async_graph: Any = None
 _async_checkpointer_cm: Any = None
 _async_pool: Any = None
-_async_init_lock: Optional[asyncio.Lock] = None
+_async_init_lock: asyncio.Lock | None = None
 
 # The production graph currently exposes a synchronous ``invoke`` API because
 # its PostgreSQL checkpointer is synchronous. Keep those potentially long-lived
 # calls separate from asyncio's default executor: the default executor is also
 # used by short request plumbing such as queue reads and database adapters.
-_sync_graph_executor: Optional[ThreadPoolExecutor] = None
-_sync_graph_slots: Optional[threading.BoundedSemaphore] = None
+_sync_graph_executor: ThreadPoolExecutor | None = None
+_sync_graph_slots: threading.BoundedSemaphore | None = None
 _sync_graph_executor_lock = threading.Lock()
 
 
@@ -247,12 +249,12 @@ def graph_timeout_seconds() -> float:
 def build_initial_state(
     session_id: str,
     user_message: str,
-    prev_values: Optional[Dict[str, Any]] = None,
+    prev_values: dict[str, Any] | None = None,
     trace_session: Any = None,
-    idempotency_key: Optional[str] = None,
-    user_id: Optional[str] = None,
-    tenant_id: Optional[str] = None,
-) -> Dict[str, Any]:
+    idempotency_key: str | None = None,
+    user_id: str | None = None,
+    tenant_id: str | None = None,
+) -> dict[str, Any]:
     """Assemble langgraph initial state.
 
     Parameters
@@ -278,7 +280,7 @@ def build_initial_state(
         emotion_intensity = int(previous.get("emotion_intensity", 1) or 1)
     except (TypeError, ValueError):
         emotion_intensity = 1
-    state: Dict[str, Any] = {
+    state: dict[str, Any] = {
         "messages": history + [HumanMessage(content=user_message)],
         "replies": [],
         "intent": "chat",
@@ -289,12 +291,14 @@ def build_initial_state(
         "graph_entities": list(previous.get("graph_entities") or []),
         "graph_hits": int(previous.get("graph_hits", 0) or 0),
         "graph_used": bool(previous.get("graph_used", False)),
+        "graph_supervision": list(previous.get("graph_supervision") or []),
         "emotion": emotion,
         "emotion_intensity": emotion_intensity,
         "ending": False,
         "satisfaction": previous.get("satisfaction"),
         "retry_count": retry_count,
         "escalate": bool(previous.get("escalate", False)),
+        "memory_consolidated": bool(previous.get("memory_consolidated", False)),
         "human_input": user_message,
     "session_id": session_id,
     }
@@ -371,10 +375,10 @@ def _is_ai_message(value: Any) -> bool:
     return str(getattr(value, "type", "")).lower() in {"ai", "assistant"}
 
 
-def parse_result(values: Dict[str, Any], existing_count: int,
+def parse_result(values: dict[str, Any], existing_count: int,
                  session_id: str,
-                 interrupted: Optional[bool] = None,
-                 user_message: str = "") -> Dict[str, Any]:
+                 interrupted: bool | None = None,
+                 user_message: str = "") -> dict[str, Any]:
     """Interpret the final graph result and return the HTTP/SSE contract."""
     values = values or {}
     messages = list(values.get("messages", []) or [])
@@ -448,11 +452,12 @@ def parse_result(values: Dict[str, Any], existing_count: int,
         "graph_entities": values.get("graph_entities"),
         "graph_hits": int(values.get("graph_hits", 0) or 0),
         "graph_used": bool(values.get("graph_used")),
+        "graph_supervision": list(values.get("graph_supervision") or []),
         "suggestions": values.get("suggestions"),
     }
 
 
-def _existing_message_count_sync(graph: Any, config: Dict[str, Any]) -> Dict[str, Any]:
+def _existing_message_count_sync(graph: Any, config: dict[str, Any]) -> dict[str, Any]:
     """Read checkpoint state synchronously; returns {'count': int, 'values': dict}."""
     try:
         snapshot = graph.get_state(config)
@@ -462,7 +467,7 @@ def _existing_message_count_sync(graph: Any, config: Dict[str, Any]) -> Dict[str
     return {"count": len(values.get("messages", []) or []), "values": values}
 
 
-async def _existing_message_count(graph: Any, config: Dict[str, Any]) -> Dict[str, Any]:
+async def _existing_message_count(graph: Any, config: dict[str, Any]) -> dict[str, Any]:
     """Read a checkpoint from either an async or sync graph implementation."""
     aget_state = getattr(graph, "aget_state", None)
     if callable(aget_state):
@@ -484,11 +489,11 @@ async def _existing_message_count(graph: Any, config: Dict[str, Any]) -> Dict[st
 
 async def run(session_id: str, user_message: str, *,
               trace_session: Any = None,
-              idempotency_key: Optional[str] = None,
-              timeout: Optional[float] = None,
+              idempotency_key: str | None = None,
+              timeout: float | None = None,
               graph: Any = None,
-              user_id: Optional[str] = None,
-              tenant_id: Optional[str] = None) -> Dict[str, Any]:
+              user_id: str | None = None,
+              tenant_id: str | None = None) -> dict[str, Any]:
     """Execute one round of conversation with sync and async graph support."""
     graph = graph or await _get_active_graph()
     config = {"configurable": {"thread_id": session_id}}
@@ -593,16 +598,16 @@ async def run(session_id: str, user_message: str, *,
 
 async def run_stream(session_id: str, user_message: str, *,
                      trace_session: Any = None,
-                     idempotency_key: Optional[str] = None,
-                     timeout: Optional[float] = None,
+                     idempotency_key: str | None = None,
+                     timeout: float | None = None,
                      graph: Any = None,
-                     user_id: Optional[str] = None,
-                     tenant_id: Optional[str] = None) -> AsyncIterator[Dict[str, Any]]:
+                     user_id: str | None = None,
+                     tenant_id: str | None = None) -> AsyncIterator[dict[str, Any]]:
     """Stream progress/tokens from sync production graphs or async graph doubles."""
     request_t0 = time.monotonic()
     current_stage = {"name": None, "at": request_t0}
     got_first_token = False
-    first_token_ms: Optional[float] = None
+    first_token_ms: float | None = None
     streamed_any = False
     streamed_text = ""
     output_chars = 0
@@ -636,7 +641,7 @@ async def run_stream(session_id: str, user_message: str, *,
         _safe_trace_call(trace_session, "record_latency",
                          model_ttft_ms=first_token_ms)
 
-    def _emit_token(text: Any) -> Optional[Dict[str, Any]]:
+    def _emit_token(text: Any) -> dict[str, Any] | None:
         nonlocal streamed_any, streamed_text, output_chars
         text = str(text or "")
         if not text:
@@ -676,7 +681,7 @@ async def run_stream(session_id: str, user_message: str, *,
         "stream": True,
     }
 
-    result_values: Dict[str, Any] = {}
+    result_values: dict[str, Any] = {}
     interrupted = False
     astream = getattr(graph, "astream", None)
     from .graph import is_async_graph
@@ -716,7 +721,7 @@ async def run_stream(session_id: str, user_message: str, *,
                     turn.__exit__(None, None, None)
                 reset_gateway_context(token)
 
-        stream_task: Optional[asyncio.Task] = None
+        stream_task: asyncio.Task | None = None
         try:
             try:
                 # Prefer token/message deltas plus state updates.
@@ -733,7 +738,7 @@ async def run_stream(session_id: str, user_message: str, *,
                                                             timeout=max(0.01, deadline - time.monotonic()))
                 # Process the first item below, then continue normally.
                 pending = (kind, payload)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 raise
 
             while True:
@@ -819,7 +824,7 @@ async def run_stream(session_id: str, user_message: str, *,
                     break
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise asyncio.TimeoutError()
+                    raise TimeoutError()
                 pending = await asyncio.wait_for(async_queue.get(), timeout=remaining)
 
             # Older update-only graphs expose only the completed node output.
@@ -844,12 +849,13 @@ async def run_stream(session_id: str, user_message: str, *,
         # Production path: synchronous Postgres-backed graph.invoke() runs in a
         # worker thread, while nodes publish true provider deltas to this queue.
         import queue as queue_mod
+
         from . import nodes as _nodes
         sync_q: queue_mod.Queue = queue_mod.Queue()
         sentinel = object()
         exc_info: list = []
 
-        def _run_in_thread() -> Dict[str, Any]:
+        def _run_in_thread() -> dict[str, Any]:
             _nodes._stream_queue_local.queue = sync_q
             token = set_gateway_context(tenant_id=tenant_id or "default", user_id=user_id,
                                         trace_id=getattr(trace_session, "request_id", "") or "",
@@ -910,12 +916,12 @@ async def run_stream(session_id: str, user_message: str, *,
                         "graph stream timed out; synchronous worker may continue in background: session=%s",
                         session_id,
                     )
-                    raise asyncio.TimeoutError()
+                    raise TimeoutError()
                 try:
                     item = await asyncio.wait_for(
                         loop.run_in_executor(None, sync_q.get, True, min(0.05, remaining)),
                         timeout=min(0.1, remaining))
-                except (asyncio.TimeoutError, queue_mod.Empty):
+                except (TimeoutError, queue_mod.Empty):
                     if result_future.done():
                         break
                     continue
@@ -1008,6 +1014,7 @@ async def run_stream(session_id: str, user_message: str, *,
         "graph_entities": parsed.get("graph_entities"),
         "graph_hits": parsed.get("graph_hits", 0),
         "graph_used": parsed.get("graph_used", False),
+        "graph_supervision": parsed.get("graph_supervision") or [],
     }
 
 

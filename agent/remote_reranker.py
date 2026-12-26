@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
-def _transport(url: str, headers: Dict[str, str], payload: Dict[str, Any],
-               timeout: float) -> Tuple[int, Dict[str, Any]]:
+def _transport(url: str, headers: dict[str, str], payload: dict[str, Any],
+               timeout: float) -> tuple[int, dict[str, Any]]:
     """POST JSON using the project's preferred HTTP client, with fallback."""
     try:
         import httpx
@@ -32,19 +32,19 @@ class RemoteReranker:
     """SiliconFlow reranker implementing the shared ``Reranker`` contract."""
 
     def __init__(self, api_key: str, base_url: str, model: str,
-                 timeout: float = 15.0, fallback: Optional[Any] = None,
-                 transport: Optional[Any] = None):
+                 timeout: float = 15.0, fallback: Any | None = None,
+                 transport: Any | None = None):
         self.api_key = api_key
         self.base_url = (base_url or "https://api.siliconflow.cn/v1").rstrip("/")
         self.model = model
         self.timeout = max(0.1, float(timeout))
         self.fallback = fallback
         self.transport = transport or _transport
-        self.last_error: Optional[str] = None
+        self.last_error: str | None = None
         self.provider = "siliconflow"
 
     @classmethod
-    def from_env(cls, fallback: Optional[Any] = None) -> Optional["RemoteReranker"]:
+    def from_env(cls, fallback: Any | None = None) -> RemoteReranker | None:
         api_key = (os.getenv("RERANKER_API_KEY", "").strip()
                    or os.getenv("EMBEDDING_API_KEY", "").strip())
         if not api_key:
@@ -63,14 +63,14 @@ class RemoteReranker:
     def endpoint(self) -> str:
         return f"{self.base_url}/rerank"
 
-    def _fallback(self, query: str, results: List[Dict[str, Any]],
-                  top_n: int) -> List[Dict[str, Any]]:
+    def _fallback(self, query: str, results: list[dict[str, Any]],
+                  top_n: int) -> list[dict[str, Any]]:
         if self.fallback is None:
             return results[:top_n]
         return self.fallback.rerank(query, results, top_n)
 
-    def rerank(self, query: str, results: List[Dict[str, Any]],
-               top_n: int = 8) -> List[Dict[str, Any]]:
+    def rerank(self, query: str, results: list[dict[str, Any]],
+               top_n: int = 8) -> list[dict[str, Any]]:
         if not results:
             return []
         documents = [str(item.get("content") or item.get("text") or "")[:4000]
@@ -88,7 +88,7 @@ class RemoteReranker:
             raw = data.get("results")
             if not isinstance(raw, list):
                 raise RuntimeError("response missing results[]")
-            scored: List[Tuple[float, int, Dict[str, Any]]] = []
+            scored: list[tuple[float, int, dict[str, Any]]] = []
             for item in raw:
                 index = int(item.get("index"))
                 if index < 0 or index >= len(results):

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """CS-03 收尾：intent 枚举白名单的节点层校验与入库防御归一化。
 
 覆盖：
@@ -10,6 +9,8 @@ import sys
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -18,6 +19,11 @@ from langchain_core.messages import HumanMessage
 from agent import memory
 from agent.nodes import _identify_intent_inner
 
+
+@pytest.fixture(autouse=True)
+def _force_llm_intent_backend(monkeypatch):
+    """These tests mock _call_llm_json to test LLM intent normalization; isolate from local .env MacBERT."""
+    monkeypatch.setenv("INTENT_CLASSIFIER_BACKEND", "llm")
 
 def _state(text: str) -> dict:
     return {

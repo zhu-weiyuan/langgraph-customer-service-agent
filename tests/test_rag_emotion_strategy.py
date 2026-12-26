@@ -1,19 +1,16 @@
-# -*- coding: utf-8 -*-
 """Unit tests for emotion-driven RAG parameter adjustment.
 
 The strategy maps (emotion, intensity) -> (min_rerank, boost_weight,
 min_overlap, top_k_mult).  Search fns must accept emotion kwargs and the
 final threshold values must flow into the gates.
 """
-import inspect
 import sys
 from pathlib import Path
-import os
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from agent.rag_backend import _emotion_rag_strategy, _accepts_emotion
+from agent.rag_backend import _accepts_emotion, _emotion_rag_strategy
 
 
 def test_neutral_baseline():
@@ -70,7 +67,8 @@ def test_strategy_keys_complete():
 
 def test_accepts_emotion_legacy_and_new():
     """A 2-arg lambda should be detected as not accepting emotion kwargs."""
-    legacy = lambda q, k: []
+    def legacy(q, k):
+        return []
     assert _accepts_emotion(legacy) is False
 
     def new_fn(query, top_k, *, emotion="neutral", emotion_intensity=1):

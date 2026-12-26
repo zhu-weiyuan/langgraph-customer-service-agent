@@ -16,11 +16,11 @@ Dialogue Summary Module
 }
 """
 
-import json
 import uuid
 from datetime import datetime
-from typing import Dict, Any, List
-from langchain_core.messages import HumanMessage, AIMessage
+from typing import Any
+
+from langchain_core.messages import AIMessage, HumanMessage
 
 from .llm_client import get_llm_client
 
@@ -50,8 +50,8 @@ def _call_llm_json(messages, system: str) -> dict:
     return result
 
 
-def generate_summary(messages: List[Any], emotion: str = "neutral",
-                     emotion_intensity: int = 1, satisfaction: bool = None) -> Dict[str, Any]:
+def generate_summary(messages: list[Any], emotion: str = "neutral",
+                     emotion_intensity: int = 1, satisfaction: bool = None) -> dict[str, Any]:
     """Generate a service ticket summary from conversation messages.
 
     Args:
@@ -105,7 +105,7 @@ def generate_summary(messages: List[Any], emotion: str = "neutral",
     return ticket
 
 
-def format_ticket(ticket: Dict[str, Any]) -> str:
+def format_ticket(ticket: dict[str, Any]) -> str:
     """Format ticket as readable text."""
     priority_map = {"high": "🔴 高", "medium": "🟡 中", "low": "🟢 低"}
     lines = [

@@ -16,7 +16,6 @@ from typing import Any
 
 from .domain.command_policy import missing_required_slots
 
-
 _PLANNER_VERSION = "multi-agent-v1"
 _PRODUCT_INTENTS = frozenset({
     "product_catalog", "product_compare", "product_recommend", "product_specs",

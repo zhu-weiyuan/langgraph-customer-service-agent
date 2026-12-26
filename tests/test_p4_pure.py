@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """P4 闭环纯 stdlib 单测（llm_fn 全 mock,无三方依赖,无网络）。
 
 运行：python -m unittest tests.test_p4_pure -v
@@ -14,11 +13,18 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from agent.feedback_store import FeedbackStore                       # noqa: E402
-from agent.prompt_registry import (                                  # noqa: E402
-    PromptRegistry, seed_default_prompts, extract_system_prompt_from_nodes)
-from agent.self_improve import (                                     # noqa: E402
-    BadCaseCollector, PromptOptimizer, run_improvement_cycle_programmatic, structured_diff)
+from agent.feedback_store import FeedbackStore  # noqa: E402
+from agent.prompt_registry import (  # noqa: E402
+    PromptRegistry,
+    extract_system_prompt_from_nodes,
+    seed_default_prompts,
+)
+from agent.self_improve import (  # noqa: E402
+    BadCaseCollector,
+    PromptOptimizer,
+    run_improvement_cycle_programmatic,
+    structured_diff,
+)
 from agent.shadow_eval import ShadowEvalRunner, pairwise_judge, rule_score  # noqa: E402
 
 

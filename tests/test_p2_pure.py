@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """P2 app 集成层纯 stdlib 单测（无 fastapi/langgraph/网络依赖）。
 
 覆盖：
@@ -22,10 +21,16 @@ from types import SimpleNamespace
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from agent import runner                                             # noqa: E402
-from agent.http_helpers import (                                     # noqa: E402
-    admin_auth_status, admin_prompt_action, idempotency_key_from_headers,
-    query_analytics, query_session_detail, query_sessions, sse_format)
+from agent import runner  # noqa: E402
+from agent.http_helpers import (  # noqa: E402
+    admin_auth_status,
+    admin_prompt_action,
+    idempotency_key_from_headers,
+    query_analytics,
+    query_session_detail,
+    query_sessions,
+    sse_format,
+)
 
 
 def _run(coro):
@@ -458,7 +463,7 @@ class MockRegistry:
         try:
             return self._versions[version_no]
         except KeyError:
-            raise KeyError(f"no version {version_no}")
+            raise KeyError(f"no version {version_no}") from None
 
     def set_status(self, version_id, status):
         self.calls.append(("set_status", version_id, status))

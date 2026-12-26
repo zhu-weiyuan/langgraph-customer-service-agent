@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 pgvector 混合检索 — Postgres 侧实现（psycopg / pgvector / jieba 全守卫）
 
@@ -16,13 +15,14 @@ pgvector 混合检索 — Postgres 侧实现（psycopg / pgvector / jieba 全守
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
+import logging
 import os
 import re
 import time
-import logging
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from .bm25 import BM25Index
 
@@ -252,16 +252,15 @@ _CHINESE_STOPWORDS = {
     "怎么", "如何", "为什么", "哪里", "哪儿", "谁", "啥", "咋", "咋样", "怎么样",
     "都", "也", "还", "就", "只", "才", "甚至", "已经", "正在", "一下", "一会", "会儿",
     "上", "下", "左", "右", "前", "后", "里", "外", "中", "内", "外面", "里面",
-    "有", "没", "没有", "不", "没", "别", "不要", "不能", "不会", "不是", "没用",
+    "有", "没", "没有", "不", "别", "不要", "不能", "不会", "不是", "没用",
     "要", "想", "需要", "应该", "可以", "能", "会", "必须", "得", "想要", "希望",
     "和", "与", "或", "或者", "以及", "跟", "给", "把", "被", "让", "使", "叫",
     "对", "关于", "对于", "至于", "按", "按照", "根据", "由于", "因为", "所以",
     "如果", "假如", "要是", "除非", "只有", "无论", "不管", "虽然", "尽管", "即使",
     "然后", "接着", "后来", "最后", "终于", "突然", "忽然", "竟然", "居然",
     "很", "非常", "特别", "极其", "十分", "太", "最", "更", "比较", "相对", "绝对",
-    "这个", "那个", "这些", "那些", "这样", "那样", "这里", "那里", "哪里",
-    "我们", "你们", "他们", "她们", "它们", "自己", "本人", "咱们",
-    "一点", "一些", "一些", "一点点", "有点", "有几分", "稍微", "略微",
+    "这个", "那个", "这些", "那些", "这样", "那样", "这里", "那里", "我们", "你们", "他们", "她们", "它们", "自己", "本人", "咱们",
+    "一点", "一些", "一点点", "有点", "有几分", "稍微", "略微",
     "啊", "呀", "呢", "吧", "嘛", "哇", "呵", "哦", "呃", "嗯", "噢", "唉",
 }
 
@@ -272,7 +271,7 @@ def _is_chinese_stopword(token: str) -> bool:
     # 单个汉字且不是常用实词（如"网"、"机"、"故"、"障"等保留）
     if len(token) == 1 and "\u4e00" <= token <= "\u9fff":
         # 保留常见技术/故障单字
-        keep_single = {"网", "机", "故", "障", "修", "换", "坏", "烂", "卡", "慢", "热", "电", "池", "充", "屏", "幕", "摄", "像", "头", "卡", "顿", "死", "黑", "白", "花", "屏", "碎", "裂", "进", "水", "摔", "砸", "掉", "丢", "失", "找", "不", "到", "开", "关", "重", "启", "恢", "复", "出", "厂", "设", "置", "更", "新", "降", "级", "刷", "机", "解", "锁", "密", "码", "指", "纹", "面", "容", "账", "号", "登", "录", "退", "注", "销", "绑", "定", "解", "绑", "同", "步", "备份", "还原"}
+        keep_single = {"网", "机", "故", "障", "修", "换", "坏", "烂", "卡", "慢", "热", "电", "池", "充", "屏", "幕", "摄", "像", "头", "顿", "死", "黑", "白", "花", "碎", "裂", "进", "水", "摔", "砸", "掉", "丢", "失", "找", "不", "到", "开", "关", "重", "启", "恢", "复", "出", "厂", "设", "置", "更", "新", "降", "级", "刷", "解", "锁", "密", "码", "指", "纹", "面", "容", "账", "号", "登", "录", "退", "注", "销", "绑", "定", "同", "步", "备份", "还原"}
         return token not in keep_single
     return False
 
@@ -300,7 +299,7 @@ def build_tsquery(query: str) -> str:
     safe = [t for t in safe if t and not _is_chinese_stopword(t)]
     if not safe:
         return "empty_query_no_match"
-    
+
     # 去重保序
     seen = set()
     unique = []
@@ -308,7 +307,7 @@ def build_tsquery(query: str) -> str:
         if t not in seen:
             seen.add(t)
             unique.append(t)
-    
+
     # 使用 OR 连接，召回更宽；配合 kw_min_score 阈值过滤低质量匹配
     if len(unique) == 1:
         return unique[0]
@@ -325,9 +324,9 @@ RRF_K_VEC = 20
 RRF_K_KW = 60
 
 
-def _bm25_tokens(text: str) -> List[str]:
+def _bm25_tokens(text: str) -> list[str]:
     """与 build_tsquery 一致的分词/清洗，供 BM25 计算词频和文档长度。"""
-    out: List[str] = []
+    out: list[str] = []
     for raw in pretokenize(text).split():
         token = re.sub(r"[^0-9a-zA-Z一-鿿]", "", raw)
         if token and not _is_chinese_stopword(token):
@@ -336,23 +335,23 @@ def _bm25_tokens(text: str) -> List[str]:
 
 
 def _rrf_fuse_weighted(
-    vector_results: Sequence[Dict[str, Any]],
-    keyword_results: Sequence[Dict[str, Any]],
+    vector_results: Sequence[dict[str, Any]],
+    keyword_results: Sequence[dict[str, Any]],
     *,
     top_k: int,
     k_vec: int = RRF_K_VEC,
     k_kw: int = RRF_K_KW,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """向量 + BM25 关键词的加权 RRF 融合。
 
     RRF(d) = 1/(k_vec + rank_vec) + 1/(k_kw + rank_kw)
     向量路 k_vec=20，关键词路 k_kw=60，因此向量路权重更高。
     只在一路出现的文档只累加该路得分。
     """
-    scores: Dict[str, float] = {}
-    payloads: Dict[str, Dict[str, Any]] = {}
+    scores: dict[str, float] = {}
+    payloads: dict[str, dict[str, Any]] = {}
 
-    def _key(item: Dict[str, Any]) -> str:
+    def _key(item: dict[str, Any]) -> str:
         return str(item.get("id") or item.get("chunk_id") or
                    (item.get("title", ""), item.get("source", "")))
 
@@ -367,7 +366,7 @@ def _rrf_fuse_weighted(
         payloads.setdefault(key, item)
 
     ranked = sorted(scores.keys(), key=lambda k: -scores[k])[:max(0, int(top_k))]
-    results: List[Dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
     for key in ranked:
         item = dict(payloads[key])
         rrf_score = round(scores[key], 6)
@@ -390,8 +389,8 @@ class PgHybridStore:
     """
 
     def __init__(self, dsn: str,
-                 embed_fn: Optional[Callable[[str], List[float]]] = None,
-                 embed_many_fn: Optional[Callable[[Sequence[str]], List[List[float]]]] = None,
+                 embed_fn: Callable[[str], list[float]] | None = None,
+                 embed_many_fn: Callable[[Sequence[str]], list[list[float]]] | None = None,
                  dim: int = EMBED_DIM):
         if not _PSYCOPG_OK:
             raise RuntimeError(
@@ -431,11 +430,11 @@ class PgHybridStore:
             0.0, _env_float("RAG_BM25_CACHE_TTL", 60.0))
         # key=(scope, tenant_id, tags_tuple) -> (built_at, BM25Index)
         # v2 index_version 不可变，缓存可跨请求复用；legacy 表用 TTL 失效。
-        self._bm25_cache: Dict[Any, Any] = {}
+        self._bm25_cache: dict[Any, Any] = {}
 
     @classmethod
-    def from_env(cls, embed_fn: Optional[Callable] = None,
-                 embed_many_fn: Optional[Callable] = None) -> "PgHybridStore":
+    def from_env(cls, embed_fn: Callable | None = None,
+                 embed_many_fn: Callable | None = None) -> PgHybridStore:
         dsn = (os.environ.get("PG_DSN")
                or os.environ.get("RAG_PG_DSN")
                or os.environ.get("DATABASE_URL")
@@ -479,11 +478,11 @@ class PgHybridStore:
 
     def upsert_document(self, doc_id: str, text: str,
                         title: str = "", source: str = "",
-                        tenant_id: Optional[str] = None,
-                        tags: Optional[List[str]] = None,
+                        tenant_id: str | None = None,
+                        tags: list[str] | None = None,
                         index_version: int = 1,
                         child_size: int = 300,
-                        parent_size: int = 1200) -> Dict[str, int]:
+                        parent_size: int = 1200) -> dict[str, int]:
         """文档 → parent/child 分块 → 嵌入 child → upsert。
 
         Returns: {"parents": n, "children": m}
@@ -498,7 +497,7 @@ class PgHybridStore:
         # 请求；在 SiliconFlow 等远程服务下，这会把一次知识库重建从数十分钟
         # 降至按批次请求的耗时。向量必须在删除旧 chunk 前全部准备好，失败则
         # 保留原索引而不是静默写入没有 embedding 的半成品。
-        child_embeddings: Dict[str, Optional[List[float]]] = {}
+        child_embeddings: dict[str, list[float] | None] = {}
         if children and self.embed_many_fn is not None:
             try:
                 vectors = self.embed_many_fn([child["text"] for child in children])
@@ -582,7 +581,7 @@ class PgHybridStore:
 
     # -- read path --
 
-    def _query_embedding(self, query: str) -> Optional[List[float]]:
+    def _query_embedding(self, query: str) -> list[float] | None:
         """安全获取查询向量；失败时回退到 PostgreSQL 关键词检索。"""
         if self.embed_fn is None:
             return None
@@ -615,8 +614,8 @@ class PgHybridStore:
             return None
 
     def _vector_search_qvec(self, qvec: Sequence[float], top_k: int,
-                            tenant_id: Optional[str] = None,
-                            tags: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+                            tenant_id: str | None = None,
+                            tags: list[str] | None = None) -> list[dict[str, Any]]:
         params = {"qvec": _vec_literal(qvec), "tenant_id": tenant_id,
                   "tags": tags, "top_k": max(0, int(top_k))}
         with self._connect().cursor() as cur:
@@ -624,9 +623,9 @@ class PgHybridStore:
             rows = cur.fetchall()
         return [self._row_to_result(r, score_idx=7) for r in rows]
 
-    def _load_bm25_index(self, *, version: Optional[str] = None,
-                         tenant_id: Optional[str] = None,
-                         tags: Optional[List[str]] = None) -> BM25Index:
+    def _load_bm25_index(self, *, version: str | None = None,
+                         tenant_id: str | None = None,
+                         tags: list[str] | None = None) -> BM25Index:
         """加载并按缓存构建 BM25 语料索引。
 
         v2 的 index_version 是不可变版本，按 (version, tenant, tags) 缓存；
@@ -652,7 +651,7 @@ class PgHybridStore:
                      WHERE index_version=%(index_version)s AND is_parent=FALSE
                        AND (%(tenant_id)s::text IS NULL OR tenant_id IS NULL OR tenant_id=%(tenant_id)s)
                        AND (%(tags)s::text[] IS NULL OR tags='{}' OR tags && %(tags)s::text[])"""
-            params: Dict[str, Any] = {
+            params: dict[str, Any] = {
                 "index_version": version, "tenant_id": tenant_id,
                 "tags": list(tags) if tags else None,
             }
@@ -704,10 +703,10 @@ class PgHybridStore:
         return index
 
     def hybrid_search(self, query: str, top_k: int = 50,
-                      tenant_id: Optional[str] = None,
-                      tags: Optional[List[str]] = None,
+                      tenant_id: str | None = None,
+                      tags: list[str] | None = None,
                       rrf_k: int = 60,
-                      kw_min_score: float = 0.01) -> List[Dict[str, Any]]:
+                      kw_min_score: float = 0.01) -> list[dict[str, Any]]:
         """向量召回 + BM25 关键词召回 + 加权 RRF 融合。
 
         向量路 RRF 常数 = rrf_k // 3（默认 20），关键词路 = rrf_k（默认 60），
@@ -730,8 +729,8 @@ class PgHybridStore:
             vector_hits, keyword_hits, top_k=top_k, k_vec=k_vec, k_kw=k_kw)
 
     def vector_search(self, query: str, top_k: int = 50,
-                      tenant_id: Optional[str] = None,
-                      tags: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+                      tenant_id: str | None = None,
+                      tags: list[str] | None = None) -> list[dict[str, Any]]:
         """dense 单路（供 HybridRetriever 的 vector_search_fn 注入）。"""
         qvec = self._query_embedding(query)
         if not qvec:
@@ -739,9 +738,9 @@ class PgHybridStore:
         return self._vector_search_qvec(qvec, top_k, tenant_id=tenant_id, tags=tags)
 
     def keyword_search(self, query: str, top_k: int = 50,
-                       tenant_id: Optional[str] = None,
-                       tags: Optional[List[str]] = None,
-                       kw_min_score: float = 0.01) -> List[Dict[str, Any]]:
+                       tenant_id: str | None = None,
+                       tags: list[str] | None = None,
+                       kw_min_score: float = 0.01) -> list[dict[str, Any]]:
         """BM25 关键词单路检索（替代 PostgreSQL ts_rank）。
 
         Args:
@@ -756,14 +755,14 @@ class PgHybridStore:
             version=None, tenant_id=tenant_id, tags=tags)
         hits = index.search(
             _bm25_tokens(query), top_k=top_k, min_score=min_score)
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
         for score, payload in hits:
             item = dict(payload)
             item["score"] = round(float(score), 6)
             results.append(item)
         return results
 
-    def load_parent_map(self, tenant_id: Optional[str] = None) -> Dict[str, Dict]:
+    def load_parent_map(self, tenant_id: str | None = None) -> dict[str, dict]:
         """加载 parent 块映射，供 HybridRetriever(parent_map=...) 注入。"""
         sql = ("SELECT chunk_id, title, source, section, content FROM rag_chunks "
                "WHERE is_parent = TRUE")
@@ -790,7 +789,7 @@ class PgHybridStore:
 
     def create_index_version(self, index_version: str, *, corpus_hash: str = "",
                              embedding_model: str = "", status: str = "building",
-                             chunking_config: Optional[Dict[str, Any]] = None,
+                             chunking_config: dict[str, Any] | None = None,
                              notes: str = "") -> None:
         """Register an immutable index build before writing its chunks."""
         if not index_version or not re.match(r"^[A-Za-z0-9._-]+$", index_version):
@@ -815,7 +814,7 @@ class PgHybridStore:
                     f"index version already exists: {index_version}; choose a new immutable version name"
                 )
 
-    def get_active_index_version(self) -> Optional[str]:
+    def get_active_index_version(self) -> str | None:
         with self._connect().cursor() as cur:
             cur.execute("SELECT index_version FROM rag_index_versions "
                         "WHERE status='active' ORDER BY activated_at DESC NULLS LAST LIMIT 1")
@@ -871,9 +870,9 @@ class PgHybridStore:
 
     def upsert_versioned_document(self, index_version: str, doc_id: str, text: str,
                                   title: str = "", source: str = "",
-                                  tenant_id: Optional[str] = None,
-                                  tags: Optional[List[str]] = None,
-                                  child_size: int = 300, parent_size: int = 1200) -> Dict[str, int]:
+                                  tenant_id: str | None = None,
+                                  tags: list[str] | None = None,
+                                  child_size: int = 300, parent_size: int = 1200) -> dict[str, int]:
         """Write one document into v2 tables; old index remains untouched."""
         self._require_v2_dimension()
         from .hybrid_rag import chunk_document
@@ -940,8 +939,8 @@ class PgHybridStore:
 
     def _versioned_vector_search_qvec(self, qvec: Sequence[float], top_k: int,
                                       index_version: str,
-                                      tenant_id: Optional[str] = None,
-                                      tags: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+                                      tenant_id: str | None = None,
+                                      tags: list[str] | None = None) -> list[dict[str, Any]]:
         params = {"qvec": _vec_literal(qvec), "index_version": index_version,
                   "tenant_id": tenant_id, "tags": tags,
                   "top_k": max(0, int(top_k))}
@@ -951,10 +950,10 @@ class PgHybridStore:
         return [self._row_to_result(r, score_idx=7) for r in rows]
 
     def versioned_hybrid_search(self, query: str, top_k: int = 50,
-                                index_version: Optional[str] = None,
-                                tenant_id: Optional[str] = None,
-                                tags: Optional[List[str]] = None, rrf_k: int = 60,
-                                kw_min_score: float = 0.01) -> List[Dict[str, Any]]:
+                                index_version: str | None = None,
+                                tenant_id: str | None = None,
+                                tags: list[str] | None = None, rrf_k: int = 60,
+                                kw_min_score: float = 0.01) -> list[dict[str, Any]]:
         """版本化索引：向量召回 + BM25 关键词召回 + 加权 RRF 融合。"""
         self._require_v2_dimension()
         version = index_version or self.get_active_index_version()
@@ -981,10 +980,10 @@ class PgHybridStore:
             vector_hits, keyword_hits, top_k=top_k, k_vec=k_vec, k_kw=k_kw)
 
     def versioned_keyword_search(self, query: str, top_k: int = 50,
-                                 index_version: Optional[str] = None,
-                                 tenant_id: Optional[str] = None,
-                                 tags: Optional[List[str]] = None,
-                                 kw_min_score: float = 0.01) -> List[Dict[str, Any]]:
+                                 index_version: str | None = None,
+                                 tenant_id: str | None = None,
+                                 tags: list[str] | None = None,
+                                 kw_min_score: float = 0.01) -> list[dict[str, Any]]:
         """版本化索引的 BM25 关键词检索。"""
         self._require_v2_dimension()
         version = index_version or self.get_active_index_version()
@@ -999,15 +998,15 @@ class PgHybridStore:
             version=version, tenant_id=tenant_id, tags=tags)
         hits = index.search(
             _bm25_tokens(query), top_k=top_k, min_score=min_score)
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
         for score, payload in hits:
             item = dict(payload)
             item["score"] = round(float(score), 6)
             results.append(item)
         return results
 
-    def load_parent_map_versioned(self, index_version: Optional[str] = None,
-                                  tenant_id: Optional[str] = None) -> Dict[str, Dict]:
+    def load_parent_map_versioned(self, index_version: str | None = None,
+                                  tenant_id: str | None = None) -> dict[str, dict]:
         self._require_v2_dimension()
         version = index_version or self.get_active_index_version()
         if not version:
@@ -1019,12 +1018,13 @@ class PgHybridStore:
             sql += " AND (tenant_id IS NULL OR tenant_id=%s)"
             args.append(tenant_id)
         with self._connect().cursor() as cur:
-            cur.execute(sql, tuple(args)); rows = cur.fetchall()
+            cur.execute(sql, tuple(args))
+            rows = cur.fetchall()
         return {r[0]: {"parent_id": r[0], "title": r[1], "source": r[2],
                        "section": r[3], "text": r[4]} for r in rows}
 
     @staticmethod
-    def _row_to_result(row, score_idx: int) -> Dict[str, Any]:
+    def _row_to_result(row, score_idx: int) -> dict[str, Any]:
         created = row[7] if score_idx == 6 else row[6]
         return {
             "id": row[0],
@@ -1039,7 +1039,7 @@ class PgHybridStore:
         }
 
 
-def _section_for_chunk(text: str) -> Dict[int, str]:
+def _section_for_chunk(text: str) -> dict[int, str]:
     """按字符偏移建 小节标题 映射：chunk_start -> section title。
 
     用 markdown heading 切分；无 heading 的引言部分归 "（文档引言）"。
@@ -1055,7 +1055,7 @@ def _section_for_chunk(text: str) -> Dict[int, str]:
 class _SectionLookup:
     """把 parse_markdown_sections 结果变成可查询的映射对象（支持 .get(offset)）。"""
 
-    def __init__(self, sections: List[Dict]):
+    def __init__(self, sections: list[dict]):
         self._sections = sections
 
     def get(self, offset: int, default: str = "") -> str:
@@ -1071,7 +1071,7 @@ class _SectionLookup:
         return title
 
 
-def _default_embed_fn() -> Optional[Callable[[str], List[float]]]:
+def _default_embed_fn() -> Callable[[str], list[float]] | None:
     """默认 embedding：优先统一 EmbeddingClient（OPENAI_*），降级 vector_rag。"""
     try:
         from .embedding_client import EmbeddingClient

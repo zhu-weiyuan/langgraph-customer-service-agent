@@ -1,0 +1,25 @@
+{
+  "total_retrieval": 120,
+  "strata": {
+    "A_template_spec": 24,
+    "B_paraphrase_lowlex": 24,
+    "C_near_model_confusion": 24,
+    "D_multi_aspect": 24,
+    "E_policy_and_negation": 24
+  },
+  "nonrag_total": 24,
+  "nonrag_kinds": {
+    "smalltalk_or_emotion": 6,
+    "ood_with_keywords": 6,
+    "ood_no_keyword_trap": 6,
+    "fictional_model_trap": 6
+  },
+  "all_labels_source_verified": true,
+  "fact_number_leak_count": 0,
+  "mean_bigram_containment_with_source_line": {
+    "A_template_spec": 0.19,
+    "B_paraphrase_lowlex": 0.0882
+  },
+  "models_covered_by_A": 24,
+  "label_verification_errors": 0
+}

@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Dict, Optional
 
 
 class CircuitState(str, Enum):
@@ -43,7 +43,7 @@ class CircuitBreaker:
         self.failure_threshold = failure_threshold
         self.recovery_timeout = recovery_timeout
         self._clock = clock
-        self._circuits: Dict[str, _Circuit] = {}
+        self._circuits: dict[str, _Circuit] = {}
         self._lock = threading.Lock()
 
     @staticmethod

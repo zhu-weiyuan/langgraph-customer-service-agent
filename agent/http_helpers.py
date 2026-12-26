@@ -1,9 +1,9 @@
-# -*- coding: utf-8 -*-
 """HTTP/SSE helpers backed by PostgreSQL for the live FastAPI service."""
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from collections.abc import Mapping
+from typing import Any
 
 from .response_sanitizer import strip_citation_markers
 
@@ -11,17 +11,17 @@ IDEMPOTENCY_HEADER = "X-Idempotency-Key"
 MAX_IDEMPOTENCY_KEY_LEN = 128
 
 
-def sse_format(payload: Dict[str, Any]) -> str:
+def sse_format(payload: dict[str, Any]) -> str:
     return "data: " + json.dumps(payload, ensure_ascii=False, default=str) + "\n\n"
 
 
 def sse_error(message: str, **extra: Any) -> str:
-    payload: Dict[str, Any] = {"error": str(message)}
+    payload: dict[str, Any] = {"error": str(message)}
     payload.update(extra)
     return sse_format(payload)
 
 
-def idempotency_key_from_headers(headers: Mapping[str, str]) -> Optional[str]:
+def idempotency_key_from_headers(headers: Mapping[str, str]) -> str | None:
     value = None
     getter = getattr(headers, "get", None)
     if getter is not None:
@@ -43,7 +43,7 @@ def _is_sqlite(conn: Any) -> bool:
     return conn.__class__.__module__.split(".", 1)[0] == "sqlite3"
 
 
-def _dict_rows(cursor) -> List[Dict[str, Any]]:
+def _dict_rows(cursor) -> list[dict[str, Any]]:
     columns = [str(col[0]) for col in (cursor.description or [])]
     return [dict(zip(columns, row)) if not isinstance(row, Mapping)
             else dict(row) for row in cursor.fetchall()]
@@ -64,12 +64,12 @@ def _table_exists(conn, name: str) -> bool:
     return bool(row and row[0])
 
 
-def query_sessions(conn, search: str = "", limit: int = 50) -> Dict[str, Any]:
+def query_sessions(conn, search: str = "", limit: int = 50) -> dict[str, Any]:
     if not _table_exists(conn, "conversation_history"):
         return {"sessions": []}
     if _is_sqlite(conn):
         where = ""
-        params: List[Any] = []
+        params: list[Any] = []
         if search:
             where = "WHERE user_message LIKE ? OR bot_reply LIKE ?"
             like = f"%{search}%"
@@ -108,7 +108,7 @@ def query_sessions(conn, search: str = "", limit: int = 50) -> Dict[str, Any]:
         return {"sessions": result}
 
     where = ""
-    params: List[Any] = []
+    params: list[Any] = []
     if search:
         where = "WHERE user_message ILIKE %s OR bot_reply ILIKE %s"
         like = f"%{search}%"
@@ -145,8 +145,8 @@ def query_sessions(conn, search: str = "", limit: int = 50) -> Dict[str, Any]:
     return {"sessions": result}
 
 
-def query_session_detail(conn, session_id: str) -> Dict[str, Any]:
-    messages: List[Dict[str, Any]] = []
+def query_session_detail(conn, session_id: str) -> dict[str, Any]:
+    messages: list[dict[str, Any]] = []
     intent, emotion = "unknown", "neutral"
     if _table_exists(conn, "conversation_history"):
         placeholder = "?" if _is_sqlite(conn) else "%s"
@@ -170,7 +170,7 @@ def query_session_detail(conn, session_id: str) -> Dict[str, Any]:
             "emotion": emotion, "retry_count": 0}
 
 
-def query_analytics(conn) -> Dict[str, Any]:
+def query_analytics(conn) -> dict[str, Any]:
     result = {"total_conversations": 0, "avg_reply_length": 0,
               "ratings": {"total": 0, "average": 0},
               "tickets": {"total": 0, "by_priority": {}},
@@ -227,7 +227,7 @@ FEEDBACK_INSERT = "INSERT INTO feedback (session_id,query,answer,rating,comment,
 
 
 def admin_auth_status(jwt_configured: bool,
-                      claims: Optional[Mapping[str, Any]]) -> Tuple[bool, int, str]:
+                      claims: Mapping[str, Any] | None) -> tuple[bool, int, str]:
     """管理端授权判定（纯函数）。
 
     - JWT 未配置（无 JWT_SECRET）→ (False, 403, ...)：管理端永远拒绝。
@@ -246,7 +246,7 @@ def admin_auth_status(jwt_configured: bool,
     return True, 200, "ok"
 
 
-def _version_summary(pv: Any) -> Dict[str, Any]:
+def _version_summary(pv: Any) -> dict[str, Any]:
     return {
         "version_no": getattr(pv, "version_no", None),
         "status": getattr(pv, "status", None),
@@ -256,8 +256,8 @@ def _version_summary(pv: Any) -> Dict[str, Any]:
 
 
 def admin_prompt_action(registry: Any, action: str,
-                        payload: Optional[Mapping[str, Any]] = None,
-                        name: str = "system_prompt") -> Tuple[int, Dict[str, Any]]:
+                        payload: Mapping[str, Any] | None = None,
+                        name: str = "system_prompt") -> tuple[int, dict[str, Any]]:
     """/api/admin/prompts 状态机分发（registry 注入，可 mock）。
 
     action ∈ {list, approve, promote, rollback}
@@ -274,7 +274,7 @@ def admin_prompt_action(registry: Any, action: str,
         if action == "list":
             versions = [_version_summary(v) for v in registry.list_versions(name)]
             try:
-                active: Optional[Dict[str, Any]] = _version_summary(
+                active: dict[str, Any] | None = _version_summary(
                     registry.get_active(name))
             except Exception:
                 active = None

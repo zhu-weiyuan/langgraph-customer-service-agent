@@ -7,12 +7,9 @@ No external vector DB needed — uses pure Python with basic text matching.
 Knowledge base files stored in: knowledge/ directory
 """
 
-import os
-import re
 import math
+import re
 from pathlib import Path
-from typing import List, Dict, Tuple
-
 
 # Knowledge base directory
 KB_DIR = Path(__file__).parent.parent / "knowledge"
@@ -21,7 +18,7 @@ KB_DIR = Path(__file__).parent.parent / "knowledge"
 _documents = []  # List of {"title": str, "content": str, "sections": [{"title": str, "text": str}]}
 
 
-def _load_knowledge_base() -> List[dict]:
+def _load_knowledge_base() -> list[dict]:
     """Load all markdown files from knowledge/ directory."""
     global _documents
     if _documents:
@@ -80,7 +77,7 @@ def _parse_markdown(text: str, title: str) -> dict:
     return {"title": title, "content": text, "sections": sections}
 
 
-def _tokenize(text: str, include_title: bool = False) -> List[str]:
+def _tokenize(text: str, include_title: bool = False) -> list[str]:
     """Chinese + English tokenizer.
     
     For Chinese: extracts n-grams (unigram..trigram) from contiguous Chinese runs.
@@ -91,9 +88,9 @@ def _tokenize(text: str, include_title: bool = False) -> List[str]:
     chinese_runs = re.findall(r'[\u4e00-\u9fff]+', text)
     english_words = re.findall(r'[a-zA-Z]+', text)
     numbers = re.findall(r'\d+', text)
-    
+
     tokens = []
-    
+
     # Generate n-grams from each contiguous Chinese run
     for run in chinese_runs:
         chars = list(run)
@@ -106,20 +103,20 @@ def _tokenize(text: str, include_title: bool = False) -> List[str]:
         # Trigrams (captures 3-char terms like "开发票", "质保期")
         for i in range(len(chars) - 2):
             tokens.append(chars[i] + chars[i+1] + chars[i+2])
-    
+
     # English words (lowercase, 2+ chars)
     for w in english_words:
         if len(w) >= 2:
             tokens.append(w.lower())
-    
+
     # Numbers
     for n in numbers:
         tokens.append(n)
-    
+
     return tokens
 
 
-def _compute_similarity(query_tokens: List[str], doc_tokens: List[str]) -> float:
+def _compute_similarity(query_tokens: list[str], doc_tokens: list[str]) -> float:
     """Compute TF-IDF-like similarity between query and document."""
     if not query_tokens or not doc_tokens:
         return 0.0
@@ -150,11 +147,11 @@ def _compute_similarity(query_tokens: List[str], doc_tokens: List[str]) -> float
 
     # Coverage bonus: what fraction of query terms matched
     coverage = len(overlap_terms) / max(len(query_set), 1)
-    
+
     return overlap * (0.5 + coverage * 0.5)
 
 
-def retrieve(query: str, top_k: int = 3) -> List[dict]:
+def retrieve(query: str, top_k: int = 3) -> list[dict]:
     """Retrieve most relevant knowledge base sections for a query.
 
     Uses text similarity + title boost. Section titles are strong relevance signals

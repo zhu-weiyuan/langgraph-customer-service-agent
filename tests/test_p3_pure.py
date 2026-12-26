@@ -18,13 +18,13 @@ import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from agent.metrics import Metrics
-from agent.observability import AlertService, TraceService, TraceSession
 from agent.logging_setup import (
     JsonFormatter,
     bind_request_context,
     clear_request_context,
 )
+from agent.metrics import Metrics
+from agent.observability import AlertService, TraceService, TraceSession
 
 # Prometheus 文本格式正则
 METRIC_NAME_RE = r"[a-zA-Z_:][a-zA-Z0-9_:]*"

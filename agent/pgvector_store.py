@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Iterable
 from contextlib import contextmanager
-from typing import Any, Iterable
+from typing import Any
 
 
 def enabled() -> bool:
@@ -47,7 +48,7 @@ def _vector_literal(values: Iterable[float]) -> str:
 
 
 def _chunk_key(source: str, title: str, text: str) -> str:
-    return hashlib.sha256(f"{source}\n{title}\n{text}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{source}\n{title}\n{text}".encode()).hexdigest()
 
 
 def upsert_chunks(chunks: list[dict[str, Any]]) -> int:

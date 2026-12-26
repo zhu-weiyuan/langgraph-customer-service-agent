@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 rag_backend — 运行时检索后端选择（env RAG_BACKEND=tfidf|hybrid|pgvector）
 
@@ -20,7 +19,8 @@ import os
 import re
 import time
 import unicodedata
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from collections.abc import Callable
+from typing import Any
 
 logger = logging.getLogger("agent.rag_backend")
 
@@ -78,16 +78,17 @@ _RAG_BUSINESS_HINTS = (
 
 # 常见错别字/同音词映射 → 标准业务词（短查询错字兜底）
 _RAG_TYPO_MAP = {
+    # 仅保留同音/形近错字修正；不把合法业务词强改成近义词
+    # （历史版本把 换机->换新、退换->退货、投诉->故障，会直接改变用户意图）。
     "保需": "保修", "保秀": "保修", "保休": "保修",
-    "退换": "退货", "退环": "退货", "退焕": "退货",
-    "换机": "换新", "换基": "换新",
+    "退环": "退货", "退焕": "退货",
+    "换基": "换机",
     "维休": "维修", "维秀": "维修",
     "物柳": "物流",
     "法货": "发货",
-    "质保": "保修",
     "寿后": "售后",
-    "透诉": "故障", "投诉": "故障",
-    "抱修": "维修", "报修": "维修",
+    "透诉": "投诉",
+    "抱修": "报修",
 }
 
 
@@ -167,7 +168,7 @@ def _normalize_model_name(text: str) -> str:
     return f"{brand}{prefix_part}{brand_num_space}{number}{suffix_part}"
 
 
-def _extract_param_fields(text: str) -> List[str]:
+def _extract_param_fields(text: str) -> list[str]:
     """从文本中提取用户查询涉及的参数领域（电池/屏幕/处理器/防水...）。"""
     if not text:
         return []
@@ -175,7 +176,7 @@ def _extract_param_fields(text: str) -> List[str]:
     return [f for f in _PARAM_FIELDS if f in compact]
 
 
-def _model_field_boost(query: str, item: Dict[str, Any]) -> float:
+def _model_field_boost(query: str, item: dict[str, Any]) -> float:
     """机型 + 参数领域匹配的排序加权（0.0 表示无任何关联）。
 
     规则（纯规则、可单测）：
@@ -346,7 +347,7 @@ _MOBILE_FAULT_SLOW = ("卡", "卡顿", "很卡", "特别卡", "死机", "运行�
 _MOBILE_POLICY_ACTIONS = ("退货", "退款", "换货", "保修", "维修", "售后", "换新", "申请")
 
 
-def _mobile_query_variants(query: str) -> List[str]:
+def _mobile_query_variants(query: str) -> list[str]:
     """把用户口语问题改写成知识库常用措辞，返回多个变体（去重、保序）。
 
     返回至少包含原始 query。变体用于与文档标题/内容比对，提升召回。
@@ -389,7 +390,7 @@ def _mobile_query_variants(query: str) -> List[str]:
     return out
 
 
-def _gate_lexical_overlap(query: str, item: Dict[str, Any]) -> float:
+def _gate_lexical_overlap(query: str, item: dict[str, Any]) -> float:
     """Lexical overlap used by the relevance gate, synonym-aware.
 
     The bare bigram metric cannot bridge vocabulary gaps（"掉电" vs 文档的
@@ -411,7 +412,6 @@ def _gate_lexical_overlap(query: str, item: Dict[str, Any]) -> float:
             if best >= 0.5:
                 break
     return best
-    return out if out else [raw]
 
 
 # ── 泛产品问优先 product-info / 服务问保服务文档 ──────────────
@@ -421,8 +421,8 @@ _CATALOG_GENERIC = ("你卖啥", "你卖什么", "有哪些手机", "有哪些�
                     "什么产品", "产品有哪些", "都有什么", "有什么产品", "卖哪些")
 
 
-def _prefer_catalog_hits(query: str, variants: List[str],
-                         hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _prefer_catalog_hits(query: str, variants: list[str],
+                         hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """泛"你卖啥"类查询优先 product-info 目录；售后/服务问保持服务文档。
 
     Args:
@@ -450,7 +450,7 @@ def _prefer_catalog_hits(query: str, variants: List[str],
 
 # ── 纯函数：后端选择（env 矩阵可测）─────────────────────────
 
-def select_backend(value: Optional[str] = None) -> str:
+def select_backend(value: str | None = None) -> str:
     """RAG_BACKEND 取值归一：hybrid/pgvector 原样，其余（含未设置/非法）→ tfidf。"""
     if value is None:
         value = os.environ.get("RAG_BACKEND", "")
@@ -466,7 +466,7 @@ def _emotion_rag_enabled() -> bool:
     return val not in ("0", "false", "no", "off", "")
 
 def _emotion_rag_strategy(emotion: str, intensity: int,
-                          enabled: bool = True) -> Dict[str, Any]:
+                          enabled: bool = True) -> dict[str, Any]:
     """情绪 → RAG 检索参数映射。enabled=False 时返回 neutral baseline（A/B 对照）。
 
     不同情绪需要不同的检索策略：
@@ -555,7 +555,7 @@ def _emotion_rag_strategy(emotion: str, intensity: int,
 
 # ── 各后端检索函数（懒初始化、进程内缓存）────────────────────
 
-_cache: Dict[str, Any] = {
+_cache: dict[str, Any] = {
     "hybrid": None,
     "pg_store": None,
     "parent_map": None,
@@ -578,40 +578,74 @@ def reset_cache() -> None:
 
 
 def _tfidf_retrieve(query: str, top_k: int = 3,
-                    use_vector: bool = True) -> List[dict]:
+                    use_vector: bool = True) -> list[dict]:
     from .rag import retrieve as rag_retrieve
     return rag_retrieve(query, top_k=top_k, use_vector=use_vector)
 
 
-def _get_hybrid_search_fn() -> Callable[[str, int], List[dict]]:
+def _get_hybrid_search_fn() -> Callable[[str, int], list[dict]]:
     if _cache["hybrid"] is None:
         from .hybrid_rag import build_retriever_from_env
         _cache["hybrid"] = build_retriever_from_env()
     retriever = _cache["hybrid"]
 
     def search(query: str, top_k: int, *, emotion: str = "neutral",
-               emotion_intensity: int = 1) -> List[dict]:
+               emotion_intensity: int = 1) -> list[dict]:
         # hybrid 路径同样应用情绪策略：情绪激烈时放宽召回，避免漏召回关键证据
         strategy = _emotion_rag_strategy(emotion, emotion_intensity)
         return retriever.search(query)[: max(top_k, top_k * strategy["top_k_mult"] // 2)]
     return search
 
 
-def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
+def _get_pg_search_fn() -> Callable[[str, int], list[dict]]:
     """pgvector 路：向量 SQL + BM25 关键词 → 加权 RRF → Cross-Encoder 重排 → parent 映射。
 
     查询嵌入由 PgHybridStore.from_env 注入的 EmbeddingClient 完成；
     不 import vector_rag，因此其 eager 索引构建不会触发。
     """
     from .embedding_client import EmbeddingClient
-    from .hybrid_rag import (HybridRetriever, CrossEncoderReranker,
-                             RuleReranker, map_children_to_parents)
-    from .remote_reranker import RemoteReranker
+    from .hybrid_rag import (
+        CrossEncoderReranker,
+        HybridRetriever,
+        RuleReranker,
+        map_children_to_parents,
+    )
     from .pgvector_hybrid import PgHybridStore
+    from .remote_reranker import RemoteReranker
 
     if _cache["pg_store"] is None:
         client = EmbeddingClient.from_env(strict=False)
-        embed_fn = (lambda t: client.embed_one(t)) if client else None
+        # Query-only embedding cache: only cache short query strings (<=200 chars),
+        # never document chunks (~450 chars) during ingest/upsert paths.
+        if client is not None:
+            import threading
+            from collections import OrderedDict
+            _qemb_cache: OrderedDict = OrderedDict()
+            _qemb_lock = threading.Lock()
+            _qemb_stats = {"hit": 0, "miss": 0}
+
+            def _cached_embed_one(text: str):
+                t = str(text or "").strip()
+                if len(t) > 200 or not t:
+                    return client.embed_one(text)
+                with _qemb_lock:
+                    if t in _qemb_cache:
+                        vec = _qemb_cache.pop(t)
+                        _qemb_cache[t] = vec
+                        _qemb_stats["hit"] += 1
+                        return list(vec)
+                    _qemb_stats["miss"] += 1
+                vec = client.embed_one(text)
+                if vec:
+                    with _qemb_lock:
+                        _qemb_cache[t] = list(vec)
+                        while len(_qemb_cache) > 512:
+                            _qemb_cache.popitem(last=False)
+                return vec
+
+            embed_fn = _cached_embed_one
+        else:
+            embed_fn = None
         _cache["pg_store"] = PgHybridStore.from_env(embed_fn=embed_fn)
     store = _cache["pg_store"]
 
@@ -634,7 +668,7 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
     reranker = _cache["pg_reranker"]
 
     def search(query: str, top_k: int, *, emotion: str = "neutral",
-               emotion_intensity: int = 1) -> List[dict]:
+               emotion_intensity: int = 1) -> list[dict]:
         # TTL cache: identical queries within TTL reuse results.
         # Note: cache key includes emotion so emotion-driven adjustments
         # don't leak across different emotional contexts.
@@ -658,9 +692,23 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
             active_index_version = (
                 get_active_version() if versioned_index and get_active_version else None
             )
-        # The index version is part of the cache identity: otherwise an active
-        # switch could serve old RAG context until the TTL expires.
-        cache_key = f"{active_index_version or 'legacy'}:{top_k}:{emotion}:{emotion_intensity}:{query}"
+        # Offline A/B / diagnostics only: explicit opt-in version pin.  Normal
+        # serving never sets this and follows the atomic active version above.
+        override_version = os.getenv("RAG_INDEX_VERSION_OVERRIDE", "").strip()
+        if override_version:
+            active_index_version = override_version
+            versioned_index = True
+        try:
+            rerank_top_n = max(0, int(os.getenv("RAG_RERANK_TOP_N", "0")))
+        except ValueError:
+            rerank_top_n = 0
+        # The index version and filter/rerank config are part of the cache identity:
+        # otherwise changing env knobs serves stale gated results until TTL expiry.
+        cache_key = (
+            f"{active_index_version or 'legacy'}:{top_k}:{emotion}:{emotion_intensity}:"
+            f"rrn={rerank_top_n}:o={os.getenv('RAG_MIN_LEXICAL_OVERLAP', '')}:"
+            f"mr={os.getenv('RAG_MIN_RERANK_SCORE', '')}:minr={os.getenv('RAG_MIN_RESULTS', '')}:{query}"
+        )
         if ttl > 0:
             cached = _cache["search_cache"].get(cache_key)
             if cached and cached[0] > time.time():
@@ -707,7 +755,9 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
                 try:
                     _cache["parent_map"] = store.load_parent_map_versioned(active_index_version)
                     _cache["parent_map_version"] = active_index_version
-                except Exception:
+                except Exception as exc:
+                    logger.warning("[RAG backend] load parent_map failed for version %s: %s",
+                                   active_index_version, exc, exc_info=True)
                     _cache["parent_map"] = {}
                     _cache["parent_map_version"] = active_index_version
         else:
@@ -716,26 +766,25 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
                 try:
                     _cache["parent_map"] = store.load_parent_map()
                     _cache["parent_map_version"] = "legacy"
-                except Exception:
+                except Exception as exc:
+                    logger.warning("[RAG backend] load legacy parent_map failed: %s", exc, exc_info=True)
                     _cache["parent_map"] = {}
                     _cache["parent_map_version"] = "legacy"
-        # Rerank the whole coarse pool instead of a narrow head window: with a
-        # polluted candidate head (bare-heading chunks, generic FAQ intros) the
-        # real evidence often sits at rank 9-20 and never reached the reranker.
-        # The remote API prices per request, and the pool is bounded by
-        # recall_k, so reranking all candidates costs one extra second at most.
-        try:
-            rerank_top_n = max(0, int(os.getenv("RAG_RERANK_TOP_N", "0")))
-        except ValueError:
-            rerank_top_n = 0
+        # Rerank a bounded head window (RAG_RERANK_TOP_N; 0 keeps legacy whole-pool).
+        # remote API latency scales with uploaded document count; 10 keeps
+        # accuracy on 120-set while cutting p50 rerank latency by ~0.49s.
         rerank_window = rerank_top_n or len(hits) or max(top_k * 2, 8)
         reranked = reranker.rerank(query, hits, top_n=rerank_window)
         # CrossEncoderReranker may return only its model score.  Normalize the
         # shared lexical diagnostic before applying the lexical relevance gate
         # so the gate never silently drops every result just because a
         # reranker implementation omitted that optional field.
-        from .hybrid_rag import RuleReranker
         for item in reranked:
+            # Preserve raw cross-encoder score for gating/thresholds before boost
+            # mutates rerank_score for ranking (decouple score semantics).
+            item["cross_encoder_score"] = round(
+                float(item.get("rerank_score", 0.0) or 0.0), 6
+            )
             if "lexical_overlap" not in item:
                 item["lexical_overlap"] = round(
                     _gate_lexical_overlap(query, item), 6
@@ -743,10 +792,7 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
         # Pre-gate snapshot for the RAG_MIN_RESULTS backfill below.
         rerank_pool = list(reranked)
 
-        # ── 机型+参数领域 boost（参数类问答排序加权）────────────────────
-        # 规则：查询命中同一机型 +0.6~1.0，参数字段命中 +0.2~0.5/字段；
-        # 叠加在 rerank_score 之上，提升详细参数文档的排名。
-        # 环境变量 RAG_MODEL_BOOST_WEIGHT 可覆盖；情绪策略提供默认值。
+        # ── 机型+参数领域 boost（参数类问答排序加权，仅用于排序分 rerank_score）──
         boost_weight = max(
             0.0, float(os.getenv("RAG_MODEL_BOOST_WEIGHT", str(eff_boost_weight)))
         )
@@ -756,7 +802,6 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
                 if boost > 0:
                     orig = float(item.get("rerank_score", 0.0) or 0.0)
                     item["rerank_score"] = round(orig + boost * boost_weight, 6)
-            # 按 boost 后的分数重新排序
             reranked.sort(
                 key=lambda it: float(it.get("rerank_score", 0.0) or 0.0),
                 reverse=True,
@@ -793,13 +838,10 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
         if min_rerank and reranked:
             reranked = [
                 item for item in reranked
-                if float(item.get("rerank_score", 0.0) or 0.0) >= min_rerank
+                if float(item.get("cross_encoder_score", item.get("rerank_score", 0.0)) or 0.0) >= min_rerank
             ]
 
-        # ── RAG_MIN_RESULTS 兜底（.env 已声明但此前从未执行）──────────
-        # 严格门槛把上下文滤空/滤薄时，从“被滤掉但相对可信”的候选里回填
-        # 最少条数：相对分兜底（≥ 头名分数 25%）保证不注入纯噪声，且对
-        # rule/remote 两种量纲都成立。0 = 关闭。
+        # ── RAG_MIN_RESULTS 兜底（默认关闭；开启时按原始 cross_encoder_score 判定）──
         try:
             min_results = max(0, int(os.getenv("RAG_MIN_RESULTS", "0")))
         except ValueError:
@@ -807,7 +849,7 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
         if min_results and len(reranked) < min(top_k, min_results):
             pool = rerank_pool if rerank_pool is not None else []
             top_score = max(
-                (float(i.get("rerank_score", 0.0) or 0.0) for i in pool),
+                (float(i.get("cross_encoder_score", i.get("rerank_score", 0.0)) or 0.0) for i in pool),
                 default=0.0,
             )
             if top_score > 0:
@@ -818,7 +860,7 @@ def _get_pg_search_fn() -> Callable[[str, int], List[dict]]:
                 backfill = [
                     i for i in pool
                     if id(i) not in passing_ids
-                    and float(i.get("rerank_score", 0.0) or 0.0) >= floor
+                    and float(i.get("cross_encoder_score", i.get("rerank_score", 0.0)) or 0.0) >= floor
                 ]
                 for item in backfill:
                     if len(reranked) >= min(top_k, min_results):
@@ -863,7 +905,7 @@ def _accepts_emotion(fn: Callable) -> bool:
 
 
 def _call_search(fn: Callable, query: str, top_k: int,
-                 emotion: str, emotion_intensity: int) -> List[dict]:
+                 emotion: str, emotion_intensity: int) -> list[dict]:
     """Call a backend search fn, passing emotion only if it supports the kwarg."""
     if _accepts_emotion(fn):
         return fn(query, top_k, emotion=emotion,
@@ -873,9 +915,9 @@ def _call_search(fn: Callable, query: str, top_k: int,
 def retrieve_with_backend(query: str, top_k: int, backend: str, *,
                           emotion: str = "neutral",
                           emotion_intensity: int = 1,
-                          pg_search_fn: Optional[Callable] = None,
-                          hybrid_search_fn: Optional[Callable] = None,
-                          fallback_fn: Optional[Callable] = None) -> List[dict]:
+                          pg_search_fn: Callable | None = None,
+                          hybrid_search_fn: Callable | None = None,
+                          fallback_fn: Callable | None = None) -> list[dict]:
     """按 backend 检索；hybrid/pgvector 失败时 warning + 回落 TF-IDF。
 
     Args:
@@ -923,7 +965,24 @@ def retrieve_with_backend(query: str, top_k: int, backend: str, *,
 
 
 def retrieve(query: str, top_k: int = 3, *, emotion: str = "neutral",
-             emotion_intensity: int = 1) -> List[dict]:
+             emotion_intensity: int = 1) -> list[dict]:
     """agentic_rag 的检索入口：env RAG_BACKEND 选择后端 + 优雅降级。"""
-    return retrieve_with_backend(query, top_k, select_backend(),
-                                 emotion=emotion, emotion_intensity=emotion_intensity)
+    results = retrieve_with_backend(query, top_k, select_backend(),
+                                    emotion=emotion, emotion_intensity=emotion_intensity)
+    # Never inject structured catalog cards into turns that were intentionally skipped
+    # for smalltalk or rejected as out-of-domain.
+    if should_skip_retrieval(query) or is_out_of_domain_query(query):
+        return results
+    # Supplement RAG with exact structured catalog evidence for explicit model
+    # questions ("K100 支持无线充吗") that keyword-only ranking can otherwise miss.
+    try:
+        from .phone_catalog import build_chat_evidence_hits
+        extra = build_chat_evidence_hits(query, max_items=min(2, max(1, top_k)))
+    except Exception as exc:  # never let catalog break chat, but never swallow silently
+        logger.warning("structured catalog supplement failed: %s", exc, exc_info=True)
+        extra = []
+    if not extra:
+        return results
+    seen_titles = {str(x.get("title") or "") for x in extra}
+    merged = list(extra) + [r for r in results if str(r.get("title") or "") not in seen_titles]
+    return merged[:max(top_k, len(extra))]

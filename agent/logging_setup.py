@@ -27,9 +27,8 @@ import logging
 import os
 import queue
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from logging.handlers import QueueHandler, QueueListener
-from typing import Optional, Tuple
 
 # ── contextvars: request/session 关联 ID 传播 ─────────────────
 request_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
@@ -38,14 +37,14 @@ session_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
     "session_id", default="")
 
 
-def bind_request_context(request_id: str = "", session_id: str = "") -> Tuple:
+def bind_request_context(request_id: str = "", session_id: str = "") -> tuple:
     """绑定当前上下文的 request_id/session_id, 返回 tokens 供 clear 使用。"""
     t1 = request_id_var.set(request_id) if request_id else None
     t2 = session_id_var.set(session_id) if session_id else None
     return (t1, t2)
 
 
-def clear_request_context(tokens: Optional[Tuple] = None) -> None:
+def clear_request_context(tokens: tuple | None = None) -> None:
     """请求结束时清理绑定。tokens 为 bind_request_context 的返回值。"""
     if tokens:
         t1, t2 = tokens
@@ -88,7 +87,7 @@ class JsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "msg": record.getMessage(),
@@ -186,8 +185,8 @@ def setup_logging(level: str = "INFO", force_stdlib: bool = False) -> logging.Lo
     return root
 
 
-_log_listener: Optional[QueueListener] = None
-_log_queue: Optional[queue.Queue] = None
+_log_listener: QueueListener | None = None
+_log_queue: queue.Queue | None = None
 
 
 def shutdown_logging() -> None:

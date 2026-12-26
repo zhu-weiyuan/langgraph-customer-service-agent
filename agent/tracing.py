@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """轻量、守卫式的 OpenTelemetry 辅助层。
 
 设计原则：
@@ -10,7 +9,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from typing import Any, Callable, Iterator, Optional
+from collections.abc import Callable, Iterator
+from typing import Any
 
 logger = logging.getLogger("agent.tracing")
 

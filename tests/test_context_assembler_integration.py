@@ -1,12 +1,16 @@
-import pytest
-from agent.context_assembler import ContextAssembler, ContextBundle, TokenBudgetAllocator
+from agent.context_assembler import (
+    ContextAssembler,
+    ContextBundle,
+    TokenBudgetAllocator,
+)
+
 
 def test_assemble_with_full_components():
     # Setup mock state with all components
     registry = MockPromptRegistry()
     allocator = TokenBudgetAllocator(context_window=8000, reserved_output=512)
     assembler = ContextAssembler(registry=registry, allocator=allocator)
-    
+
     state = {
         "task_goal": "Answer user questions about product features",
         "constraints": ["Be concise", "Avoid technical jargon"],
@@ -20,9 +24,9 @@ def test_assemble_with_full_components():
             {"role": "assistant", "content": "Use the app."}
         ]
     }
-    
+
     bundle: ContextBundle = assembler.assemble(state, "How does voice control work?", "sess-123")
-    
+
     # Assertions
     assert len(bundle.messages) > 2, "Should include system, history, and new user message"
     assert any("voice control" in m["content"] for m in bundle.messages), "New query should be included"
@@ -38,7 +42,7 @@ def test_budget_truncation_behavior():
     # Test that allocator respects token budget
     allocator = TokenBudgetAllocator(context_window=1000, reserved_output=256)
     assembler = ContextAssembler(registry=MockPromptRegistry(), allocator=allocator)
-    
+
     # Create oversized state
     long_text = "word " * 400  # ~600 tokens
     state = {
@@ -50,17 +54,17 @@ def test_budget_truncation_behavior():
             {"role": "assistant", "content": long_text}
         ] * 5  # 10 messages
     }
-    
+
     bundle = assembler.assemble(state, "query", "sess-test")
-    
+
     # Should stay under budget
     assert bundle.metadata["token_estimate"] <= (1000 - 256), f"Budget exceeded: {bundle.metadata['token_estimate']}"
-    
+
     # Higher priority items should survive
     system_content = bundle.messages[0]["content"]
     assert "task_goal" in system_content
     assert "doc:" in system_content or "doc" in system_content  # RAG title may appear
-    
+
     # Very old messages might be dropped
     assert len([m for m in bundle.messages if m["role"] == "user"]) <= 10
 
@@ -69,7 +73,7 @@ def test_priority_ordering_correctness():
     # Test that pieces are selected by priority, not just size
     allocator = TokenBudgetAllocator(context_window=500, reserved_output=128)
     assembler = ContextAssembler(registry=MockPromptRegistry(), allocator=allocator)
-    
+
     state = {
         "task_goal": "URGENT: Handle refund request immediately",
         "constraints": [],
@@ -82,15 +86,15 @@ def test_priority_ordering_correctness():
             {"role": "assistant", "content": "Sorry for the delay."}
         ]
     }
-    
+
     # Overload with low-priority filler
     filler_content = "filler " * 100
-    for i in range(20):
+    for _i in range(20):
         state["messages"].append({"role": "user", "content": filler_content})
         state["messages"].append({"role": "assistant", "content": filler_content})
-    
+
     bundle = assembler.assemble(state, "I want my money back now!", "sess-prio")
-    
+
     system_content = bundle.messages[0]["content"]
     assert "URGENT" in system_content, "High-priority goal should survive"
     assert "Refund process" in system_content, "Relevant RAG should survive"
@@ -102,7 +106,7 @@ def test_rag_score_weighting():
     # Test that rag_results with relevance scores are weighted properly
     allocator = TokenBudgetAllocator(context_window=1000, reserved_output=256)
     assembler = ContextAssembler(registry=MockPromptRegistry(), allocator=allocator)
-    
+
     state = {
         "task_goal": "Answer question accurately",
         "rag_results": [
@@ -115,15 +119,15 @@ def test_rag_score_weighting():
             {"role": "assistant", "content": "Try power cycling."}
         ]
     }
-    
+
     bundle = assembler.assemble(state, "Reset not working", "sess-rag")
     system_content = bundle.messages[0]["content"]
-    
+
     # High-scoring relevant RAG should dominate
     assert "Official solution" in system_content
     assert "Step-by-step guide" in system_content
     assert "Unverified user tip" not in system_content, "Low-relevance, low-score RAG should be excluded"
-    
+
     # Metadata should reflect source counts correctly
     assert bundle.metadata["source_counts"]["rag"] == 2, "Two relevant RAG items should count"
 
@@ -131,10 +135,10 @@ def test_rag_score_weighting():
 class MockPromptRegistry:
     def __init__(self):
         self._versions = {"system": MockPromptVersion()}
-    
+
     def register(self, name, content):
         pass
-    
+
     def get(self, name):
         return self._versions.get(name)
 
@@ -218,4 +222,3 @@ def test_rag_boundary_with_multiple_documents():
     boundary_end = system_content.index("</参考资料 evidence>")
     assert boundary_start < fact_a_pos < boundary_end
     assert boundary_start < fact_b_pos < boundary_end
-    

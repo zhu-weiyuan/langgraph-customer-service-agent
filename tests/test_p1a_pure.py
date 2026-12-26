@@ -14,19 +14,19 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from agent import token_estimator
-from agent.token_estimator import (
-    estimate_tokens,
-    estimate_messages_tokens,
-    TokenEstimator,
-    _heuristic_estimate,
-)
 from agent.context_assembler import (
+    TIER_FULL,
     ContextAssembler,
     ContextPiece,
     TokenBudgetAllocator,
-    TIER_FULL,
 )
 from agent.prompt_registry import PromptRegistry
+from agent.token_estimator import (
+    TokenEstimator,
+    _heuristic_estimate,
+    estimate_messages_tokens,
+    estimate_tokens,
+)
 
 
 def _make_registry():
@@ -34,11 +34,11 @@ def _make_registry():
     return PromptRegistry(db_path=":memory:")
 from agent import graph as agent_graph
 from agent.graph import (
-    route_after_reply,
-    should_resolve,
+    END,
     ROUTE_AFTER_REPLY_MAP,
     ROUTE_AFTER_SATISFACTION_MAP,
-    END,
+    route_after_reply,
+    should_resolve,
 )
 
 

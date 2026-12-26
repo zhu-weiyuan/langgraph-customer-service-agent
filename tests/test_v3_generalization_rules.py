@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """v3 泛化集暴露出的规则盲区回归测试（OOD 门控 / 关键词情绪 / 评测意图规则）。"""
 import json
 import sys
@@ -7,9 +6,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import run_intent_emotion_rag_eval as eval_mod
+
 from agent import sentiment
 from agent.rag_backend import is_out_of_domain_query
-import run_intent_emotion_rag_eval as eval_mod
 
 
 def test_ood_gate_covers_v3_boundary_queries_and_keeps_domain():

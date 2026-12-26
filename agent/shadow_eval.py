@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Shadow Eval — 候选 prompt 影子评测运行器（P4 闭环第二段）。
 
@@ -23,14 +22,15 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
-from contextlib import contextmanager
 import re
+import sqlite3
 import time
+from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from agent.runtime_db import connection, init_runtime_schema
-from typing import Any, Callable, Dict, List, Optional
 
 # ── 守卫导入:真实 LLM 客户端（测试环境可缺席）────────────────────────
 try:  # pragma: no cover - import guard
@@ -60,7 +60,7 @@ def default_golden_path() -> str:
     return str(root / "eval" / "golden_set.jsonl")
 
 
-def load_golden_set(path: Optional[str] = None) -> List[Dict[str, Any]]:
+def load_golden_set(path: str | None = None) -> list[dict[str, Any]]:
     """读 eval/golden_set.jsonl；每行:
     {id, category, difficulty, query, expected_keywords, should_refuse, weight}"""
     p = Path(path or default_golden_path())
@@ -84,7 +84,7 @@ def load_golden_set(path: Optional[str] = None) -> List[Dict[str, Any]]:
 
 # ── 规则评分 ─────────────────────────────────────────────────────────
 
-def _keyword_score(answer: str, keywords: List[str]) -> float:
+def _keyword_score(answer: str, keywords: list[str]) -> float:
     if not keywords:
         return 1.0
     hits = sum(1 for k in keywords if k in answer)
@@ -108,7 +108,7 @@ def _refusal_detected(answer: str) -> bool:
     return any(m in answer for m in REFUSAL_MARKERS)
 
 
-def rule_score(case: Dict[str, Any], answer: str) -> Dict[str, Any]:
+def rule_score(case: dict[str, Any], answer: str) -> dict[str, Any]:
     """规则分 = 关键词命中 / 拒答正确性 0.7 + 格式 0.3。"""
     fmt = _format_score(answer)
     if case.get("should_refuse"):
@@ -151,9 +151,9 @@ def pairwise_judge(llm_fn: Callable[[str, str], str], judge_prompt: str,
 class ShadowEvalRunner:
     """影子评测：candidate vs baseline，写 eval_report，推动状态机。"""
 
-    def __init__(self, registry, llm_fn: Optional[Callable[[str, str], str]] = None,
-                 *, db_path: Optional[str] = None, use_judge: bool = False,
-                 golden_path: Optional[str] = None,
+    def __init__(self, registry, llm_fn: Callable[[str, str], str] | None = None,
+                 *, db_path: str | None = None, use_judge: bool = False,
+                 golden_path: str | None = None,
                  abs_threshold: float = ABS_THRESHOLD,
                  rel_tolerance: float = REL_TOLERANCE):
         self.registry = registry
@@ -215,8 +215,8 @@ class ShadowEvalRunner:
         return self._sqlite_connection() if self._sqlite else connection()
 
     def run(self, prompt_name: str = "system_prompt",
-            candidate_version_no: Optional[int] = None,
-            baseline_version_no: Optional[int] = None) -> Dict[str, Any]:
+            candidate_version_no: int | None = None,
+            baseline_version_no: int | None = None) -> dict[str, Any]:
         """跑一轮影子评测并落库。返回 report dict（含 gate 判定与状态流转）。"""
         candidate = self._resolve_candidate(prompt_name, candidate_version_no)
         baseline = (self.registry.get_version(prompt_name, baseline_version_no)
@@ -303,7 +303,7 @@ class ShadowEvalRunner:
         return report
 
     def _resolve_candidate(self, prompt_name: str,
-                           version_no: Optional[int]):
+                           version_no: int | None):
         if version_no is not None:
             return self.registry.get_version(prompt_name, version_no)
         candidates = [v for v in self.registry.list_versions(prompt_name)
@@ -312,7 +312,7 @@ class ShadowEvalRunner:
             raise ValueError(f"no candidate version for {prompt_name}")
         return candidates[-1]
 
-    def latest_reports(self, limit: int = 10) -> List[Dict[str, Any]]:
+    def latest_reports(self, limit: int = 10) -> list[dict[str, Any]]:
         with self._conn() as conn:
             if self._sqlite:
                 rows = conn.execute(

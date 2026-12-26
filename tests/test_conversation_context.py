@@ -1,7 +1,7 @@
-﻿from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
-from agent.nodes import _is_history_recall_query
 from agent.memory import timeline_langchain_messages
+from agent.nodes import _is_history_recall_query
 
 
 def test_postgres_timeline_becomes_model_history(monkeypatch):

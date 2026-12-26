@@ -46,15 +46,17 @@ import threading
 import time
 import uuid
 from collections import deque
-from dataclasses import dataclass, field, asdict
-from datetime import datetime, timezone
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 logger = logging.getLogger("agent.observability")
 
 # ── 可选依赖: aiosqlite ───────────────────────────────────────
 from psycopg.types.json import Jsonb
+
 from agent.runtime_db import connect, init_runtime_schema
 
 try:
@@ -116,8 +118,8 @@ class PromptRecord:
     """Prompt 分区: 模板名 / 版本 / 变量摘要 / 渲染后消息结构。"""
     template_name: str = ""
     version: str = ""
-    variables_summary: Dict[str, str] = field(default_factory=dict)
-    rendered_messages: List[Dict[str, str]] = field(default_factory=list)
+    variables_summary: dict[str, str] = field(default_factory=dict)
+    rendered_messages: list[dict[str, str]] = field(default_factory=list)
     rendered_hash: str = ""
 
     def to_dict(self) -> dict:
@@ -128,10 +130,10 @@ class PromptRecord:
 class RetrievalChunk:
     """单个召回片段。"""
     text_summary: str = ""
-    score: Optional[float] = None
+    score: float | None = None
     source: str = ""
-    acl_allowed: Optional[bool] = None
-    rerank_rank: Optional[int] = None
+    acl_allowed: bool | None = None
+    rerank_rank: int | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -141,7 +143,7 @@ class RetrievalChunk:
 class RetrievalRecord:
     """检索分区: Query / 召回片段 / 分数 / 来源 / 权限过滤 / Rerank。"""
     query: str = ""
-    chunks: List[RetrievalChunk] = field(default_factory=list)
+    chunks: list[RetrievalChunk] = field(default_factory=list)
     num_recalled: int = 0
     num_acl_filtered: int = 0
     rerank_applied: bool = False
@@ -162,7 +164,7 @@ class MemoryHit:
     content: str = ""
     source: str = ""
     updated_at: str = ""
-    confidence: Optional[float] = None
+    confidence: float | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -172,11 +174,11 @@ class MemoryHit:
 class ToolRecord:
     """工具调用: 名称 / 参数 / 权限结果 / 耗时 / 返回摘要 / 错误。"""
     name: str = ""
-    args: Dict[str, Any] = field(default_factory=dict)
-    acl_result: Optional[str] = None
+    args: dict[str, Any] = field(default_factory=dict)
+    acl_result: str | None = None
     duration_ms: float = 0.0
     result_summary: str = ""
-    error: Optional[str] = None
+    error: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -187,11 +189,11 @@ class ModelRecord:
     """模型调用: 供应商 / 模型 / 采样参数 / 输入输出 Token / finish / TTFT。"""
     provider: str = ""
     model: str = ""
-    params: Dict[str, Any] = field(default_factory=dict)
+    params: dict[str, Any] = field(default_factory=dict)
     input_tokens: int = 0
     output_tokens: int = 0
     finish_reason: str = ""
-    ttft_ms: Optional[float] = None
+    ttft_ms: float | None = None
     stage: str = ""  # intent / generate / ...
 
     def to_dict(self) -> dict:
@@ -201,11 +203,11 @@ class ModelRecord:
 @dataclass
 class LatencyRecord:
     """延迟分区: 入口 / 检索 / 模型 TTFT / 工具 / 总耗时。"""
-    entry_ms: Optional[float] = None
-    retrieval_ms: Optional[float] = None
-    model_ttft_ms: Optional[float] = None
-    tool_ms: Optional[float] = None
-    total_ms: Optional[float] = None
+    entry_ms: float | None = None
+    retrieval_ms: float | None = None
+    model_ttft_ms: float | None = None
+    tool_ms: float | None = None
+    total_ms: float | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -235,9 +237,9 @@ class CostRecord:
 class ResultRecord:
     """结果分区: 最终答案 / 结构化解析 / 用户反馈 / 评测分数。"""
     answer: str = ""
-    parsed: Dict[str, Any] = field(default_factory=dict)
-    feedback: Optional[str] = None
-    eval_score: Optional[float] = None
+    parsed: dict[str, Any] = field(default_factory=dict)
+    feedback: str | None = None
+    eval_score: float | None = None
     answer_hash: str = ""
 
     def to_dict(self) -> dict:
@@ -254,7 +256,7 @@ class TraceEvent:
         self.event_type = event_type
         self.data = data
         self.duration_ms = duration_ms
-        self.timestamp = datetime.now(timezone.utc).isoformat()
+        self.timestamp = datetime.now(UTC).isoformat()
 
     def to_dict(self) -> dict:
         return {
@@ -274,7 +276,7 @@ class TraceSession:
     统一过脱敏钩子。
     """
 
-    def __init__(self, request_id: Optional[str] = None, user_id: str = "",
+    def __init__(self, request_id: str | None = None, user_id: str = "",
                  input_text: str = "", session_id: str = "",
                  tenant: str = "", scene: str = ""):
         self.request_id = request_id or uuid.uuid4().hex
@@ -283,21 +285,21 @@ class TraceSession:
         self.tenant = tenant
         self.scene = scene
         self.input_text = (input_text or "")[:500]
-        self.events: List[TraceEvent] = []
+        self.events: list[TraceEvent] = []
         self.start_time = time.time()
-        self.created_at = datetime.now(timezone.utc).isoformat()
+        self.created_at = datetime.now(UTC).isoformat()
         self.total_latency_ms: float = 0.0
         self._finalized = False
 
         # 八个结构化分区
-        self.prompt: Optional[PromptRecord] = None
-        self.retrieval: Optional[RetrievalRecord] = None
-        self.memory: List[MemoryHit] = []
-        self.tools: List[ToolRecord] = []
-        self.model: List[ModelRecord] = []
+        self.prompt: PromptRecord | None = None
+        self.retrieval: RetrievalRecord | None = None
+        self.memory: list[MemoryHit] = []
+        self.tools: list[ToolRecord] = []
+        self.model: list[ModelRecord] = []
         self.latency: LatencyRecord = LatencyRecord()
-        self.cost: Optional[CostRecord] = None
-        self.result: Optional[ResultRecord] = None
+        self.cost: CostRecord | None = None
+        self.result: ResultRecord | None = None
 
     # ── 向后兼容的事件流 ──
     def add_event(self, event_type: str, data: dict, duration_ms: float = 0) -> None:
@@ -305,8 +307,8 @@ class TraceSession:
 
     # ── record_* 便捷方法 ──
     def record_prompt(self, template_name: str = "", version: str = "",
-                      variables: Optional[Dict[str, Any]] = None,
-                      rendered_messages: Optional[Sequence[Dict[str, Any]]] = None) -> None:
+                      variables: dict[str, Any] | None = None,
+                      rendered_messages: Sequence[dict[str, Any]] | None = None) -> None:
         """记录 Prompt: 模板名 / 版本 / 变量摘要 / 最终渲染消息结构。"""
         variables = variables or {}
         msgs = [
@@ -324,11 +326,11 @@ class TraceSession:
         )
 
     def record_retrieval(self, query: str = "",
-                         chunks: Optional[Sequence[Any]] = None,
-                         scores: Optional[Sequence[float]] = None,
-                         sources: Optional[Sequence[str]] = None,
-                         acl: Optional[Sequence[bool]] = None,
-                         rerank: Optional[Sequence[int]] = None) -> None:
+                         chunks: Sequence[Any] | None = None,
+                         scores: Sequence[float] | None = None,
+                         sources: Sequence[str] | None = None,
+                         acl: Sequence[bool] | None = None,
+                         rerank: Sequence[int] | None = None) -> None:
         """记录检索: Query / 召回片段 / 分数 / 来源 / 权限过滤 / Rerank 排名。
 
         chunks/scores/sources/acl/rerank 为按下标并行的序列。
@@ -339,10 +341,10 @@ class TraceSession:
         acl = list(acl or [])
         rerank = list(rerank or [])
 
-        def _at(seq: List[Any], i: int) -> Any:
+        def _at(seq: list[Any], i: int) -> Any:
             return seq[i] if i < len(seq) else None
 
-        recs: List[RetrievalChunk] = []
+        recs: list[RetrievalChunk] = []
         acl_filtered = 0
         for i, ch in enumerate(chunks):
             allowed = _at(acl, i)
@@ -365,9 +367,9 @@ class TraceSession:
             rerank_applied=bool(rerank),
         )
 
-    def record_memory(self, hits: Optional[Sequence[Any]] = None) -> None:
+    def record_memory(self, hits: Sequence[Any] | None = None) -> None:
         """记录命中的记忆: 内容 / 来源 / 更新时间 / 置信度。"""
-        out: List[MemoryHit] = []
+        out: list[MemoryHit] = []
         for h in (hits or []):
             if isinstance(h, dict):
                 out.append(MemoryHit(
@@ -380,9 +382,9 @@ class TraceSession:
                 out.append(MemoryHit(content=_summarize(h, 300)))
         self.memory = out
 
-    def record_tool(self, name: str, args: Optional[Dict[str, Any]] = None,
-                    acl: Optional[str] = None, ms: float = 0.0,
-                    result: Any = None, error: Optional[str] = None) -> None:
+    def record_tool(self, name: str, args: dict[str, Any] | None = None,
+                    acl: str | None = None, ms: float = 0.0,
+                    result: Any = None, error: str | None = None) -> None:
         """记录一次工具调用 (可多次, 追加到 tools 列表)。"""
         self.tools.append(ToolRecord(
             name=name,
@@ -394,9 +396,9 @@ class TraceSession:
         ))
 
     def record_model(self, provider: str = "", model: str = "",
-                     params: Optional[Dict[str, Any]] = None,
+                     params: dict[str, Any] | None = None,
                      in_tok: int = 0, out_tok: int = 0,
-                     finish: str = "", ttft_ms: Optional[float] = None,
+                     finish: str = "", ttft_ms: float | None = None,
                      stage: str = "") -> None:
         """记录一次模型调用 (可多次: 意图/生成…, 追加到 model 列表)。"""
         self.model.append(ModelRecord(
@@ -408,11 +410,11 @@ class TraceSession:
             stage=stage,
         ))
 
-    def record_latency(self, entry_ms: Optional[float] = None,
-                       retrieval_ms: Optional[float] = None,
-                       model_ttft_ms: Optional[float] = None,
-                       tool_ms: Optional[float] = None,
-                       total_ms: Optional[float] = None) -> None:
+    def record_latency(self, entry_ms: float | None = None,
+                       retrieval_ms: float | None = None,
+                       model_ttft_ms: float | None = None,
+                       tool_ms: float | None = None,
+                       total_ms: float | None = None) -> None:
         """记录延迟分区 (只覆盖显式传入的字段)。"""
         lat = self.latency
         if entry_ms is not None:
@@ -443,9 +445,9 @@ class TraceSession:
         if scene:
             self.scene = scene
 
-    def record_result(self, answer: str = "", parsed: Optional[Dict[str, Any]] = None,
-                      feedback: Optional[str] = None,
-                      eval_score: Optional[float] = None) -> None:
+    def record_result(self, answer: str = "", parsed: dict[str, Any] | None = None,
+                      feedback: str | None = None,
+                      eval_score: float | None = None) -> None:
         """记录最终结果: 答案 / 结构化解析 / 用户反馈 / 评测分数。"""
         answer = answer or ""
         self.result = ResultRecord(
@@ -510,7 +512,7 @@ class TraceSession:
             "failed": self.is_failed(),
             "low_score": self.is_low_score(),
             "created_at": self.created_at,
-            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "completed_at": datetime.now(UTC).isoformat(),
             # 结构化分区
             "prompt": self.prompt.to_dict() if self.prompt else None,
             "retrieval": self.retrieval.to_dict() if self.retrieval else None,
@@ -609,7 +611,7 @@ class TraceService:
         finally:
             conn.close()
 
-    def _prepare_row(self, trace: TraceSession) -> Tuple:
+    def _prepare_row(self, trace: TraceSession) -> tuple:
         trace.finalize()
         data = trace.to_dict(redact=True)
         trace.input_text = data["input_text"]
@@ -679,10 +681,10 @@ class TraceService:
                 result[key] = str(result[key])
         return result
 
-    def get_recent_traces(self, limit: int = 20) -> List[dict]:
+    def get_recent_traces(self, limit: int = 20) -> list[dict]:
         return self.select_traces(limit=limit)
 
-    def get_trace_by_id(self, request_id: str) -> Optional[dict]:
+    def get_trace_by_id(self, request_id: str) -> dict | None:
         if self._sqlite:
             conn = self._sqlite_connection()
             try:
@@ -701,14 +703,14 @@ class TraceService:
         finally:
             conn.close()
 
-    def select_traces(self, *, user_id: Optional[str] = None,
-                      session_id: Optional[str] = None,
-                      tenant: Optional[str] = None, scene: Optional[str] = None,
-                      start_time: Optional[str] = None,
-                      end_time: Optional[str] = None,
-                      limit: int = 100) -> List[dict]:
-        clauses: List[str] = []
-        params: List[Any] = []
+    def select_traces(self, *, user_id: str | None = None,
+                      session_id: str | None = None,
+                      tenant: str | None = None, scene: str | None = None,
+                      start_time: str | None = None,
+                      end_time: str | None = None,
+                      limit: int = 100) -> list[dict]:
+        clauses: list[str] = []
+        params: list[Any] = []
         placeholder = "?" if self._sqlite else "%s"
         for col, val in (("user_id", user_id), ("session_id", session_id),
                          ("tenant", tenant), ("scene", scene)):
@@ -802,10 +804,10 @@ class AlertService:
 
     def __init__(self, time_fn: Callable[[], float] = time.time):
         self._time_fn = time_fn
-        self._windows: Dict[str, Deque[Tuple[float, float]]] = {}
-        self._rules: List[AlertRule] = []
-        self._last_fired: Dict[str, float] = {}
-        self._handlers: List[Callable[[dict], Any]] = []
+        self._windows: dict[str, deque[tuple[float, float]]] = {}
+        self._rules: list[AlertRule] = []
+        self._last_fired: dict[str, float] = {}
+        self._handlers: list[Callable[[dict], Any]] = []
         self._lock = threading.Lock()
 
     def add_rule(self, name: str, metric_name: str, threshold: float,
@@ -830,11 +832,11 @@ class AlertService:
             dq.append((now, float(value)))
 
     @staticmethod
-    def _prune(dq: Deque[Tuple[float, float]], cutoff: float) -> None:
+    def _prune(dq: deque[tuple[float, float]], cutoff: float) -> None:
         while dq and dq[0][0] < cutoff:
             dq.popleft()
 
-    def _window_values(self, metric_name: str, window_seconds: int) -> List[float]:
+    def _window_values(self, metric_name: str, window_seconds: int) -> list[float]:
         now = self._time_fn()
         with self._lock:
             dq = self._windows.get(metric_name)
@@ -844,7 +846,7 @@ class AlertService:
             return [v for (_, v) in dq]
 
     @staticmethod
-    def _aggregate(values: List[float], agg: str, window_seconds: int) -> Optional[float]:
+    def _aggregate(values: list[float], agg: str, window_seconds: int) -> float | None:
         if agg == "count":
             return float(len(values))
         if agg == "rate":
@@ -859,13 +861,13 @@ class AlertService:
             return sum(values)
         return None
 
-    def check_and_alert(self) -> List[dict]:
+    def check_and_alert(self) -> list[dict]:
         """评估所有规则; 返回本次触发的告警 payload 列表。
 
         由后台任务周期调用 (见类 docstring), 不在请求内联。
         """
         now = self._time_fn()
-        fired: List[dict] = []
+        fired: list[dict] = []
         for rule in self._rules:
             last = self._last_fired.get(rule.name)
             if last is not None and (now - last) < rule.cooldown_seconds:
@@ -923,7 +925,7 @@ CREATE TABLE IF NOT EXISTS traces (
 """
 
 
-def _append_trace_jsonl(path: Path, records: List[dict]) -> None:
+def _append_trace_jsonl(path: Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with _trace_file_lock:
         try:
@@ -951,14 +953,14 @@ class AsyncTraceWriter:
     Failures fall back to a local JSONL file so observability data is not lost.
     """
 
-    def __init__(self, *, sink: Optional[str] = None,
-                 queue_size: Optional[int] = None,
-                 batch_size: Optional[int] = None,
-                 flush_interval: Optional[float] = None,
-                 file_path: Optional[str] = None,
-                 stream: Optional[str] = None,
-                 redis_url: Optional[str] = None,
-                 postgres_dsn: Optional[str] = None):
+    def __init__(self, *, sink: str | None = None,
+                 queue_size: int | None = None,
+                 batch_size: int | None = None,
+                 flush_interval: float | None = None,
+                 file_path: str | None = None,
+                 stream: str | None = None,
+                 redis_url: str | None = None,
+                 postgres_dsn: str | None = None):
         self.sink = (sink or os.getenv("TRACE_SINK", "file")).strip().lower()
         self.queue_size = int(queue_size or os.getenv("TRACE_QUEUE_MAXSIZE", "2000"))
         self.batch_size = int(batch_size or os.getenv("TRACE_BATCH_SIZE", "100"))
@@ -973,8 +975,8 @@ class AsyncTraceWriter:
         self.redis_url = redis_url or os.getenv(
             "TRACE_REDIS_URL", os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"))
         self.postgres_dsn = postgres_dsn or os.getenv("TRACE_POSTGRES_DSN", "")
-        self._queue: Optional[asyncio.Queue] = None
-        self._task: Optional[asyncio.Task] = None
+        self._queue: asyncio.Queue | None = None
+        self._task: asyncio.Task | None = None
         self._closed = False
         self._dropped = 0
         self._written = 0
@@ -1014,7 +1016,7 @@ class AsyncTraceWriter:
     async def _run(self) -> None:
         assert self._queue is not None
         while True:
-            batch: List[dict] = []
+            batch: list[dict] = []
             try:
                 first = await self._queue.get()
                 if first is None:
@@ -1028,7 +1030,7 @@ class AsyncTraceWriter:
                         break
                     try:
                         item = await asyncio.wait_for(self._queue.get(), timeout=remaining)
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         break
                     if item is None:
                         self._queue.task_done()
@@ -1051,7 +1053,7 @@ class AsyncTraceWriter:
                         except ValueError:
                             pass
 
-    async def _write_batch(self, batch: List[dict]) -> None:
+    async def _write_batch(self, batch: list[dict]) -> None:
         if not batch:
             return
         try:
@@ -1070,7 +1072,7 @@ class AsyncTraceWriter:
             except Exception:
                 logger.error("trace fallback JSONL write failed", exc_info=True)
 
-    async def _write_redis(self, batch: List[dict]) -> None:
+    async def _write_redis(self, batch: list[dict]) -> None:
         import redis.asyncio as aioredis
         if self._redis_client is None:
             self._redis_client = aioredis.from_url(
@@ -1082,7 +1084,7 @@ class AsyncTraceWriter:
                       maxlen=100000, approximate=True)
         await pipe.execute()
 
-    def _write_postgres(self, batch: List[dict]) -> None:
+    def _write_postgres(self, batch: list[dict]) -> None:
         import psycopg
         from psycopg.types.json import Jsonb
         conn = psycopg.connect(self.postgres_dsn, connect_timeout=5)
@@ -1135,14 +1137,14 @@ class AsyncTraceWriter:
             await asyncio.wait_for(self._task, timeout=5.0)
         except asyncio.CancelledError:
             pass
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self._task.cancel()
         self._task = None
         self._queue = None
         await self._close_redis()
 
     @property
-    def stats(self) -> Dict[str, int]:
+    def stats(self) -> dict[str, int]:
         return {
             "queued": self._queue.qsize() if self._queue is not None else 0,
             "written": self._written,
@@ -1151,7 +1153,7 @@ class AsyncTraceWriter:
         }
 
 
-_trace_writer: Optional[AsyncTraceWriter] = None
+_trace_writer: AsyncTraceWriter | None = None
 _trace_writer_lock = threading.Lock()
 
 
@@ -1175,7 +1177,7 @@ async def shutdown_trace_writer() -> None:
 # ── 模块级单例 (惰性 TraceService, 便于自定义 db 路径) ─────────
 alert_service = AlertService()
 
-_trace_service: Optional[TraceService] = None
+_trace_service: TraceService | None = None
 _trace_lock = threading.Lock()
 
 

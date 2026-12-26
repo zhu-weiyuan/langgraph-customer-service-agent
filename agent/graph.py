@@ -42,7 +42,7 @@ logger = logging.getLogger("agent.graph")
 
 # ── Guarded third-party imports ─────────────────────────────────────
 try:
-    from langgraph.graph import StateGraph, START, END
+    from langgraph.graph import END, START, StateGraph
 except Exception:  # pragma: no cover - bare container
     StateGraph = None
     START = "__start__"
@@ -155,13 +155,13 @@ def _build_core_graph(async_mode: bool = False):
         node_fns = ASYNC_NODES
     else:
         from .nodes import (
-            identify_intent,
-            generate_reply,
-            generate_suggestions,
             check_satisfaction,
-            process_satisfaction,
             escalate_to_human,
             finalize,
+            generate_reply,
+            generate_suggestions,
+            identify_intent,
+            process_satisfaction,
         )
         node_fns = {
             "identify_intent": identify_intent,
@@ -175,7 +175,8 @@ def _build_core_graph(async_mode: bool = False):
     try:
         from .tracing import wrap_node
     except Exception:  # pragma: no cover - tracing no-op on failure
-        wrap_node = lambda name, fn: fn  # type: ignore
+        def wrap_node(name, fn):
+            return fn
 
     graph = StateGraph(CustomerServiceState)
 
@@ -242,9 +243,10 @@ def make_async_postgres_checkpointer(dsn: str | None = None,
     a bounded pool instead of serializing on one connection.
     """
     import contextlib
-    from psycopg_pool import AsyncConnectionPool
-    from psycopg.rows import dict_row
+
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from psycopg.rows import dict_row
+    from psycopg_pool import AsyncConnectionPool
 
     resolved = _postgres_dsn(dsn)
     min_n = int(min_size if min_size is not None else os.getenv("PG_POOL_MIN_SIZE", "1"))
@@ -297,8 +299,8 @@ def make_sync_postgres_checkpointer(dsn: str | None = None):
         dsn: PostgreSQL 连接串。未指定时从环境变量 ``POSTGRES_DSN`` 读取。
     """
     import psycopg
-    from psycopg.rows import dict_row
     from langgraph.checkpoint.postgres import PostgresSaver
+    from psycopg.rows import dict_row
 
     resolved = _postgres_dsn(dsn)
     logger.info("Checkpointer: creating sync PostgresSaver …")
@@ -352,7 +354,7 @@ def build_graph(checkpointer=None, *, use_sqlite: bool = False,
     if async_mode:
         _ASYNC_GRAPH_IDS.add(id(compiled))
         try:
-            setattr(compiled, "_cs_async_native", True)
+            compiled._cs_async_native = True
         except Exception:
             pass
     logger.info("Customer service agent compiled; nodes=%s async=%s",

@@ -1,4 +1,5 @@
 import pytest
+
 from agent.auth import AuthMiddleware
 
 

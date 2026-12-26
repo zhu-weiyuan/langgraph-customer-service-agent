@@ -12,12 +12,11 @@ Handled job types:
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import signal
 import sys
-from typing import Any, Dict, List
+from typing import Any
 
 if sys.platform == "win32":
     # psycopg async connections require a selector loop on Windows.
@@ -39,7 +38,7 @@ def _serialize_content(content: Any) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        parts: List[str] = []
+        parts: list[str] = []
         for item in content:
             if isinstance(item, dict):
                 parts.append(str(item.get("text") or item.get("content") or ""))
@@ -49,9 +48,9 @@ def _serialize_content(content: Any) -> str:
     return str(content or "")
 
 
-def _deserialize_messages(raw_messages: List[Dict[str, Any]]) -> List[Any]:
+def _deserialize_messages(raw_messages: list[dict[str, Any]]) -> list[Any]:
     from langchain_core.messages import AIMessage, HumanMessage
-    result: List[Any] = []
+    result: list[Any] = []
     for item in raw_messages or []:
         role = str(item.get("role") or "")
         content = str(item.get("content") or "")
@@ -62,7 +61,7 @@ def _deserialize_messages(raw_messages: List[Dict[str, Any]]) -> List[Any]:
     return result
 
 
-async def _handle_memory_extract(job: Dict[str, Any]) -> Dict[str, Any]:
+async def _handle_memory_extract(job: dict[str, Any]) -> dict[str, Any]:
     payload = job.get("payload") or {}
     user_id = str(payload.get("user_id") or "")
     user_message = str(payload.get("user_message") or "")
@@ -77,9 +76,31 @@ async def _handle_memory_extract(job: Dict[str, Any]) -> Dict[str, Any]:
     return {"session_id": session_id, "extracted": True}
 
 
-def _run_ticket_summary(payload: Dict[str, Any]) -> Dict[str, Any]:
-    from .summary import generate_summary
+def _run_memory_consolidate(job: dict[str, Any]) -> dict[str, Any]:
+    payload = job.get("payload") or {}
+    user_id = str(payload.get("user_id") or "")
+    session_id = str(payload.get("session_id") or "")
+    raw_messages = payload.get("messages") or []
+    if not (user_id and session_id and raw_messages):
+        return {"skipped": "missing_fields"}
+    from .user_memory import extract_memories_with_llm, get_memory_store
+    result = get_memory_store().extract_and_store(
+        user_id,
+        raw_messages,
+        source_session=session_id,
+        tenant_id=str(job.get("tenant_id") or payload.get("tenant_id") or "default"),
+        llm_fn=extract_memories_with_llm,
+    )
+    return {"session_id": session_id, **result}
+
+
+async def _handle_memory_consolidate(job: dict[str, Any]) -> dict[str, Any]:
+    return await asyncio.to_thread(_run_memory_consolidate, job)
+
+
+def _run_ticket_summary(payload: dict[str, Any]) -> dict[str, Any]:
     from .memory import save_ticket
+    from .summary import generate_summary
     messages = _deserialize_messages(payload.get("messages") or [])
     if len(messages) < 2:
         return {"skipped": "insufficient_messages"}
@@ -96,11 +117,11 @@ def _run_ticket_summary(payload: Dict[str, Any]) -> Dict[str, Any]:
     return {"session_id": str(payload.get("session_id") or ""), "saved": True}
 
 
-async def _handle_ticket_summary(job: Dict[str, Any]) -> Dict[str, Any]:
+async def _handle_ticket_summary(job: dict[str, Any]) -> dict[str, Any]:
     return await asyncio.to_thread(_run_ticket_summary, job.get("payload") or {})
 
 
-async def _handle_agent_task(job: Dict[str, Any]) -> Dict[str, Any]:
+async def _handle_agent_task(job: dict[str, Any]) -> dict[str, Any]:
     """Run a full agent turn in the dedicated worker process."""
     payload = job.get("payload") or {}
     message = str(payload.get("message") or "").strip()
@@ -125,12 +146,13 @@ async def _handle_agent_task(job: Dict[str, Any]) -> Dict[str, Any]:
 
 HANDLERS = {
     "memory_extract": _handle_memory_extract,
+    "memory_consolidate": _handle_memory_consolidate,
     "ticket_summary": _handle_ticket_summary,
     "agent_task": _handle_agent_task,
 }
 
 
-async def handle_job(job: Dict[str, Any]) -> Any:
+async def handle_job(job: dict[str, Any]) -> Any:
     job_type = str(job.get("type") or "")
     handler = HANDLERS.get(job_type)
     if handler is None:

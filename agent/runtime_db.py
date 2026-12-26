@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Shared PostgreSQL runtime database helpers.
 
 All live application state uses this connection layer. SQLite files are treated
@@ -8,9 +7,10 @@ from __future__ import annotations
 
 import os
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
@@ -185,6 +185,7 @@ def init_runtime_schema() -> None:
         ROOT / "migrations" / "005_user_memory_schema_fix.sql",
         ROOT / "migrations" / "007_knowledge_graph.sql",
         ROOT / "migrations" / "008_rag_index_versioning.sql",
+        ROOT / "migrations" / "009_phone_catalog.sql",
     ]
     with connection() as conn:
         # Serialize idempotent DDL across API workers, Worker pods and

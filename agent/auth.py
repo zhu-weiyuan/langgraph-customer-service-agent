@@ -23,8 +23,6 @@ import os
 import secrets
 import time
 import urllib.parse
-from typing import Optional
-
 
 JWT_SECRET_MIN_BYTES = 32  # 256 bits — OWASP minimum for HMAC-SHA256
 
@@ -190,7 +188,7 @@ def _jwt_decode(token: str, secret: str) -> dict:
 # ── 模块级公开 API（app_fastapi /api/auth/* 与 user_memory 复用）────
 
 def create_access_token(subject: str, tenant: str = "default",
-                        ttl: Optional[int] = None, scope: str = "") -> str:
+                        ttl: int | None = None, scope: str = "") -> str:
     """签发 HS256 access token。
 
     Args:
@@ -244,7 +242,7 @@ def verify_token(token: str) -> dict:
 _PBKDF2_ROUNDS = 120_000
 
 
-def hash_password(password: str, *, salt: Optional[bytes] = None) -> str:
+def hash_password(password: str, *, salt: bytes | None = None) -> str:
     """pbkdf2_hmac(sha256) 密码哈希，格式 'pbkdf2_sha256$rounds$salt_hex$hash_hex'。"""
     if salt is None:
         salt = os.urandom(16)
@@ -279,7 +277,7 @@ class AuthMiddleware:
 
     JWT_ALGORITHM = "HS256"
 
-    def __init__(self, api_key: Optional[str] = None):
+    def __init__(self, api_key: str | None = None):
         self.api_key = api_key or os.getenv("API_KEY", "")
 
     # ── 主校验入口 ────────────────────────────────────
@@ -360,7 +358,7 @@ class AuthMiddleware:
 
     @classmethod
     def create_access_token(cls, subject: str, tenant_id: str = "default",
-                            ttl_seconds: Optional[int] = None) -> str:
+                            ttl_seconds: int | None = None) -> str:
         """签发短时效 JWT access token（app_fastapi.py /api/auth/token 调用）。
 
         Raises:
@@ -371,7 +369,7 @@ class AuthMiddleware:
             subject, tenant=tenant_id or "default", ttl=ttl_seconds)
 
     @classmethod
-    def _decode_jwt(cls, token: str) -> Optional[dict]:
+    def _decode_jwt(cls, token: str) -> dict | None:
         """解码并校验 JWT；无效/未配置时返回 None（回退 API key 校验）。"""
         try:
             return verify_token(token)
@@ -407,8 +405,10 @@ class AuthMiddleware:
         pure_path = urllib.parse.urlparse(path).path or path
         public_paths = ["/", "/index.html", "/health", "/api/health", "/api/ready", "/healthz", "/api/metrics",
                         "/api/auth/login", "/api/auth/register", "/api/auth/token",
-                        "/api/auth/refresh", "/api/auth/logout", "/api/auth/me"]
-        return pure_path in public_paths or pure_path.startswith("/static/")
+                        "/api/auth/refresh", "/api/auth/logout", "/api/auth/me",
+                        "/api/catalog/models", "/api/catalog/meta"]
+        return (pure_path in public_paths or pure_path.startswith("/static/")
+                or pure_path.startswith("/assets/") or pure_path.startswith("/api/catalog/"))
 
 
 def require_auth(handler_method):

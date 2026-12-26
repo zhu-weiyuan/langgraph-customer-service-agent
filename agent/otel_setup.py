@@ -18,14 +18,14 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger("agent.otel_setup")
 
 _initialized = False
 
 
-def setup_otel(app: Any = None) -> Optional[Any]:
+def setup_otel(app: Any = None) -> Any | None:
     """初始化 OTel tracing。返回 tracer 或 None (no-op)。幂等。"""
     global _initialized
     if _initialized:

@@ -116,12 +116,12 @@ def test_shadow_mode_keeps_plan_for_audit_but_disables_reply_effects():
 
 
 def test_shadow_helper_is_record_only_and_deterministic():
-    kwargs = dict(
-        message="手机发热，而且账号也登录不上，请分步骤处理并说明原因？",
-        domain_intent="overheating_fault",
-        slots={},
-        command_plan=_plan(),
-    )
+    kwargs = {
+        "message": "手机发热，而且账号也登录不上，请分步骤处理并说明原因？",
+        "domain_intent": "overheating_fault",
+        "slots": {},
+        "command_plan": _plan(),
+    }
     first = build_shadow_multi_agent_record(**kwargs)
     second = build_shadow_multi_agent_record(**kwargs)
     assert first == second

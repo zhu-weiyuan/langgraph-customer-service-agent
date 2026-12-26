@@ -1,11 +1,11 @@
-# -*- coding: utf-8 -*-
 """PostgreSQL-backed feedback store for the self-improvement loop."""
 from __future__ import annotations
 
 import sqlite3
 import time
+from collections.abc import Sequence
 from difflib import SequenceMatcher
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 from agent.runtime_db import connect, init_runtime_schema
 
@@ -21,7 +21,7 @@ RATING_MIN = 0
 RATING_MAX = 5
 
 
-def _redact_text(text: Optional[str]) -> str:
+def _redact_text(text: str | None) -> str:
     if not text:
         return ""
     if _pii_redact is None:
@@ -44,7 +44,7 @@ class FeedbackStore:
     as an explicit test/one-off compatibility adapter so the production code
     never silently falls back to a local file.
     """
-    def __init__(self, db_path: Optional[str] = None):
+    def __init__(self, db_path: str | None = None):
         self.db_path = db_path or "postgresql"
         self._sqlite = bool(db_path and str(db_path).lower() != "postgresql")
         if self._sqlite:
@@ -87,7 +87,7 @@ class FeedbackStore:
             conn.close()
 
     def _insert(self, *, session_id: str, request_id: str, query: str,
-                answer: str, signal_type: str, score: Optional[float],
+                answer: str, signal_type: str, score: float | None,
                 comment: str, trace_ref: str) -> int:
         conn = self._connect()
         try:
@@ -117,7 +117,7 @@ class FeedbackStore:
             conn.close()
 
     def record_rating(self, session_id: str, stars: int, *, request_id: str = "",
-                      query: str = "", answer: str = "", trace_ref: str = "") -> Optional[int]:
+                      query: str = "", answer: str = "", trace_ref: str = "") -> int | None:
         stars = int(stars)
         if not (RATING_MIN <= stars <= RATING_MAX):
             return None
@@ -129,7 +129,7 @@ class FeedbackStore:
 
     def record_reaction(self, session_id: str, emoji: str, active: bool, *,
                         request_id: str = "", query: str = "", answer: str = "",
-                        trace_ref: str = "") -> Optional[int]:
+                        trace_ref: str = "") -> int | None:
         # Accept the actual Unicode thumbs-down glyph as well as API aliases.
         negative = {"\U0001f44e", "\U0001f44e\U0001f3fb", "dislike", "down", "thumbs_down", "thumbs-down"}
         if not active or str(emoji).strip().lower() not in negative:
@@ -140,7 +140,7 @@ class FeedbackStore:
 
     def record_feedback(self, session_id: str, query: str, answer: str,
                         rating: int, comment: str, *, request_id: str = "",
-                        trace_ref: str = "") -> Optional[int]:
+                        trace_ref: str = "") -> int | None:
         rating = int(rating)
         if not (RATING_MIN <= rating <= RATING_MAX):
             return None
@@ -157,7 +157,7 @@ class FeedbackStore:
                             comment=reason, trace_ref=trace_ref)
 
     def record_repeat_question(self, session_id: str, query: str, *, answer: str = "",
-                               request_id: str = "", trace_ref: str = "") -> Optional[int]:
+                               request_id: str = "", trace_ref: str = "") -> int | None:
         if not query.strip():
             return None
         redacted = _redact_text(query)
@@ -194,7 +194,7 @@ class FeedbackStore:
                             comment=f"similarity={similarity:.2f} prev={previous[:80]}",
                             trace_ref=trace_ref)
 
-    def unprocessed_batch(self, limit: int = 200) -> List[Dict[str, Any]]:
+    def unprocessed_batch(self, limit: int = 200) -> list[dict[str, Any]]:
         conn = self._connect()
         try:
             placeholder = "?" if self._sqlite else "%s"
@@ -222,7 +222,7 @@ class FeedbackStore:
         finally:
             conn.close()
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         conn = self._connect()
         try:
             total = conn.execute("SELECT COUNT(*) AS n FROM bad_cases").fetchone()["n"]

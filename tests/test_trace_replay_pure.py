@@ -25,8 +25,8 @@ import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from agent.observability import TraceService, TraceSession
 from agent import trace_replay
+from agent.observability import TraceService, TraceSession
 
 
 def _fully_recorded_trace(request_id="req-full", **kw):

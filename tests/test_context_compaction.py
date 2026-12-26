@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 Context Compaction 单元测试
 
@@ -13,19 +12,17 @@ Context Compaction 单元测试
 7. 结构化摘要格式化
 """
 
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 from agent.context_compaction import (
-    ContextCompactor,
-    CompactionResult,
-    _estimate_tokens,
-    _estimate_messages_tokens,
-    COMPACTION_TRIGGER_MESSAGES,
     KEEP_RECENT_TURNS,
+    ContextCompactor,
+    _estimate_messages_tokens,
+    _estimate_tokens,
 )
-
 
 # ── 辅助函数 ──────────────────────────────────────────
 

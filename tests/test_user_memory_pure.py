@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Phase 2 纯 stdlib 单测：用户身份 + 用户级长期记忆 + 压缩修正。
 
 无第三方依赖（不装 PyJWT / langchain / numpy / httpx / psycopg 也能跑）；
@@ -34,12 +33,22 @@ os.environ.setdefault("JWT_SECRET", "unit-test-secret-key-0123456789abcdef")
 
 from agent import auth  # noqa: E402
 from agent import user_memory as um  # noqa: E402
-from agent.user_memory import (MemoryStore, cosine, decay, score_memory,  # noqa: E402
-                               redact_pii, is_hypothetical, dedup_key,
-                               rule_extract)
-from agent.context_compaction import (ContextCompactor, KEEP_RECENT_TURNS,  # noqa: E402
-                                      HumanMessage, AIMessage)
-
+from agent.context_compaction import (  # noqa: E402
+    KEEP_RECENT_TURNS,
+    AIMessage,
+    ContextCompactor,
+    HumanMessage,
+)
+from agent.user_memory import (  # noqa: E402
+    MemoryStore,
+    cosine,
+    decay,
+    dedup_key,
+    is_hypothetical,
+    redact_pii,
+    rule_extract,
+    score_memory,
+)
 
 # ── mock embedding：把文本映射到确定性向量，便于控制相似度 ──────────
 
@@ -266,7 +275,8 @@ class TestExtractionGuards(unittest.TestCase):
     def test_idempotent_same_source_no_duplicate(self):
         msgs = [{"role": "user", "content": "我住在上海"}]
         # llm_fn 每次返回同一条事实
-        llm = lambda _t: [{"content": "用户住在上海", "kind": "fact",
+        def llm(_t):
+            return [{"content": "用户住在上海", "kind": "fact",
                            "importance": 0.7}]
         r1 = self.store.extract_and_store("u1", msgs, source_session="s1",
                                           llm_fn=llm)
@@ -278,7 +288,8 @@ class TestExtractionGuards(unittest.TestCase):
         self.assertEqual(len(self.store.list_memories("u1")), 1)
 
     def test_within_batch_dedup(self):
-        llm = lambda _t: [
+        def llm(_t):
+            return [
             {"content": "重复事实", "kind": "fact", "importance": 0.5},
             {"content": "重复事实", "kind": "fact", "importance": 0.5},
         ]
@@ -290,7 +301,8 @@ class TestExtractionGuards(unittest.TestCase):
         self.assertTrue(is_hypothetical("我可能要退货"))
         self.assertTrue(is_hypothetical("maybe I will cancel"))
         self.assertFalse(is_hypothetical("我要退货"))
-        llm = lambda _t: [
+        def llm(_t):
+            return [
             {"content": "用户也许想升级套餐", "kind": "preference", "importance": 0.6},
             {"content": "用户确认要升级套餐", "kind": "fact", "importance": 0.8},
         ]
@@ -515,9 +527,9 @@ class TestSupersede(unittest.TestCase):
 
     def test_already_superseded_not_superseded_again(self):
         """Already-superseded memories are not processed again."""
-        id1 = self.store.add_memory("u1", "我住在北京", kind="fact",
+        _id1 = self.store.add_memory("u1", "我住在北京", kind="fact",
                                    source_session="s1")
-        id2 = self.store.add_memory("u1", "我住在北京", kind="fact",
+        _id2 = self.store.add_memory("u1", "我住在北京", kind="fact",
                                    source_session="s2")
         # Third insert - id1 is already superseded, should not error
         id3 = self.store.add_memory("u1", "我住在北京", kind="fact",
@@ -528,7 +540,7 @@ class TestSupersede(unittest.TestCase):
 
     def test_recall_excludes_superseded(self):
         """Superseded memories are excluded from recall."""
-        id1 = self.store.add_memory("u1", "事实A", kind="fact",
+        _id1 = self.store.add_memory("u1", "事实A", kind="fact",
                                    source_session="s1")
         id2 = self.store.add_memory("u1", "事实A", kind="fact",
                                    source_session="s2")  # supersedes id1

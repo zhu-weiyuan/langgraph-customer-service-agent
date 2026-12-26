@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """纯 Python Okapi BM25 索引（供 pgvector 混合检索的关键词分支使用）。
 
 设计目标：
@@ -12,7 +11,8 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from typing import Any, Dict, List, Sequence, Tuple
+from collections.abc import Sequence
+from typing import Any
 
 
 class BM25Index:
@@ -27,16 +27,16 @@ class BM25Index:
 
     def __init__(
         self,
-        documents: Sequence[Tuple[Any, Sequence[str]]],
+        documents: Sequence[tuple[Any, Sequence[str]]],
         *,
         k1: float = 1.5,
         b: float = 0.75,
     ) -> None:
         self.k1 = max(0.0, float(k1))
         self.b = min(1.0, max(0.0, float(b)))
-        self._payloads: List[Any] = []
-        self._term_freqs: List[Counter] = []
-        self._doc_lengths: List[int] = []
+        self._payloads: list[Any] = []
+        self._term_freqs: list[Counter] = []
+        self._doc_lengths: list[int] = []
         df: Counter = Counter()
 
         for payload, tokens in documents:
@@ -50,7 +50,7 @@ class BM25Index:
         self._doc_count = len(self._payloads)
         total_length = sum(self._doc_lengths)
         self._avg_doc_length = (total_length / self._doc_count) if self._doc_count else 0.0
-        self._idf: Dict[str, float] = {}
+        self._idf: dict[str, float] = {}
         for term, term_df in df.items():
             # BM25 的非负 IDF 变体：log(1 + (N - df + .5) / (df + .5))
             self._idf[term] = math.log(
@@ -67,7 +67,7 @@ class BM25Index:
         *,
         top_k: int = 50,
         min_score: float = 0.0,
-    ) -> List[Tuple[float, Any]]:
+    ) -> list[tuple[float, Any]]:
         """返回 [(score, payload), ...]，按 BM25 分数降序。"""
         if self._doc_count == 0 or top_k <= 0:
             return []
@@ -85,7 +85,7 @@ class BM25Index:
         avgdl = self._avg_doc_length or 1.0
         k1 = self.k1
         b = self.b
-        scored: List[Tuple[float, int]] = []
+        scored: list[tuple[float, int]] = []
         for idx, tf in enumerate(self._term_freqs):
             score = 0.0
             doc_len = self._doc_lengths[idx]

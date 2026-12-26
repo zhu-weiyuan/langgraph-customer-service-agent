@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Mock LLM / Embedding 层 —— 应用层压测专用（默认完全关闭）。
 
 为什么需要它
@@ -34,7 +33,8 @@ import json
 import math
 import os
 import time
-from typing import Any, AsyncIterator, Dict, Iterator, List, Optional, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
+from typing import Any
 
 __all__ = [
     "mock_llm_enabled", "mock_embedding_enabled",
@@ -62,7 +62,7 @@ _DEFAULT_REPLY = (
 
 # ── 开关读取 ────────────────────────────────────────────────
 
-def _truthy(value: Optional[str]) -> bool:
+def _truthy(value: str | None) -> bool:
     return str(value or "").strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -108,14 +108,14 @@ def mock_embedding_delay_seconds() -> float:
     return _float_env("MOCK_EMBEDDING_DELAY_MS", DEFAULT_EMBED_DELAY_MS) / 1000.0
 
 
-def mock_sleep(seconds: Optional[float] = None) -> None:
+def mock_sleep(seconds: float | None = None) -> None:
     """同步路径的模拟耗时。"""
     delay = mock_delay_seconds() if seconds is None else seconds
     if delay > 0:
         time.sleep(delay)
 
 
-async def mock_sleep_async(seconds: Optional[float] = None) -> None:
+async def mock_sleep_async(seconds: float | None = None) -> None:
     """异步路径的模拟耗时（必须是 asyncio.sleep，否则压测测不出事件循环阻塞）。"""
     delay = mock_delay_seconds() if seconds is None else seconds
     if delay > 0:
@@ -124,7 +124,7 @@ async def mock_sleep_async(seconds: Optional[float] = None) -> None:
 
 # ── 文本生成 ────────────────────────────────────────────────
 
-def _last_user_text(messages: Optional[Sequence[Any]]) -> str:
+def _last_user_text(messages: Sequence[Any] | None) -> str:
     if not messages:
         return ""
     for msg in reversed(list(messages)):
@@ -141,7 +141,7 @@ def _last_user_text(messages: Optional[Sequence[Any]]) -> str:
     return str(first)
 
 
-def mock_reply_text(messages: Optional[Sequence[Any]] = None) -> str:
+def mock_reply_text(messages: Sequence[Any] | None = None) -> str:
     """确定性假回复：同样的输入永远得到同样的输出（压测结果可复现）。"""
     override = os.environ.get("MOCK_LLM_REPLY")
     if override:
@@ -153,7 +153,7 @@ def mock_reply_text(messages: Optional[Sequence[Any]] = None) -> str:
     return f"关于「{head}」，{_DEFAULT_REPLY}"
 
 
-def split_tokens(text: str, n_tokens: Optional[int] = None) -> List[str]:
+def split_tokens(text: str, n_tokens: int | None = None) -> list[str]:
     """把文本切成 n 段，模拟逐 token 输出（切片而非真分词，够压测用）。"""
     if not text:
         return []
@@ -164,19 +164,19 @@ def split_tokens(text: str, n_tokens: Optional[int] = None) -> List[str]:
     return [text[i:i + size] for i in range(0, len(text), size)]
 
 
-def mock_chat(messages: Optional[Sequence[Any]] = None) -> str:
+def mock_chat(messages: Sequence[Any] | None = None) -> str:
     """同步 chat mock（time.sleep）。"""
     mock_sleep()
     return mock_reply_text(messages)
 
 
-async def mock_chat_async(messages: Optional[Sequence[Any]] = None) -> str:
+async def mock_chat_async(messages: Sequence[Any] | None = None) -> str:
     """异步 chat mock（asyncio.sleep）。"""
     await mock_sleep_async()
     return mock_reply_text(messages)
 
 
-def mock_stream(messages: Optional[Sequence[Any]] = None) -> Iterator[str]:
+def mock_stream(messages: Sequence[Any] | None = None) -> Iterator[str]:
     """同步流式 mock：逐 token 吐出，间隔 = 总延迟 / token 数。"""
     text = mock_reply_text(messages)
     pieces = split_tokens(text)
@@ -188,7 +188,7 @@ def mock_stream(messages: Optional[Sequence[Any]] = None) -> Iterator[str]:
 
 
 async def mock_stream_async(
-        messages: Optional[Sequence[Any]] = None) -> AsyncIterator[str]:
+        messages: Sequence[Any] | None = None) -> AsyncIterator[str]:
     """异步流式 mock：逐 token 吐出，间隔 = 总延迟 / token 数。"""
     text = mock_reply_text(messages)
     pieces = split_tokens(text)
@@ -222,8 +222,8 @@ def _scene_of(text: str) -> str:
     return "intent"
 
 
-def mock_json_payload(messages: Optional[Sequence[Any]] = None,
-                      system: Optional[str] = None) -> Dict[str, Any]:
+def mock_json_payload(messages: Sequence[Any] | None = None,
+                      system: str | None = None) -> dict[str, Any]:
     """按场景返回合法且字段齐全的假 JSON（确定性）。"""
     probe = f"{system or ''}\n{_last_user_text(messages)}"
     scene = _scene_of(probe)
@@ -243,29 +243,29 @@ def mock_json_payload(messages: Optional[Sequence[Any]] = None,
     return {"intent": "consult", "ending": ending, "confidence": 0.9}
 
 
-def mock_chat_json(messages: Optional[Sequence[Any]] = None,
-                   system: Optional[str] = None) -> Dict[str, Any]:
+def mock_chat_json(messages: Sequence[Any] | None = None,
+                   system: str | None = None) -> dict[str, Any]:
     """同步 chat_json mock。"""
     mock_sleep(mock_json_delay_seconds())
     return mock_json_payload(messages, system)
 
 
-async def mock_chat_json_async(messages: Optional[Sequence[Any]] = None,
-                               system: Optional[str] = None) -> Dict[str, Any]:
+async def mock_chat_json_async(messages: Sequence[Any] | None = None,
+                               system: str | None = None) -> dict[str, Any]:
     """异步 chat_json mock。"""
     await mock_sleep_async(mock_json_delay_seconds())
     return mock_json_payload(messages, system)
 
 
-def mock_json_text(messages: Optional[Sequence[Any]] = None,
-                   system: Optional[str] = None) -> str:
+def mock_json_text(messages: Sequence[Any] | None = None,
+                   system: str | None = None) -> str:
     """结构化输出的**字符串**形式（gateway 返回 content 字符串，由调用方解析）。"""
     return json.dumps(mock_json_payload(messages, system), ensure_ascii=False)
 
 
 # ── Embedding ──────────────────────────────────────────────
 
-def fake_embedding(text: str, dim: Optional[int] = None) -> List[float]:
+def fake_embedding(text: str, dim: int | None = None) -> list[float]:
     """确定性伪向量：同文本 → 同向量，且已 L2 归一化（余弦相似度可用）。
 
     用 sha256 逐块扩展成 dim 个 [-1,1] 浮点，纯 CPU、无网络、无三方依赖。
@@ -287,7 +287,7 @@ def fake_embedding(text: str, dim: Optional[int] = None) -> List[float]:
 
 
 def fake_embeddings(texts: Sequence[str],
-                    dim: Optional[int] = None) -> List[List[float]]:
+                    dim: int | None = None) -> list[list[float]]:
     """批量伪向量（带一次可配延迟，模拟 embedding 服务往返）。"""
     delay = mock_embedding_delay_seconds()
     if delay > 0:
@@ -295,7 +295,7 @@ def fake_embeddings(texts: Sequence[str],
     return [fake_embedding(t, dim) for t in texts]
 
 
-def mock_status() -> Dict[str, Any]:
+def mock_status() -> dict[str, Any]:
     """当前 mock 配置快照（可挂到 /api/health 或压测报告里，方便自证）。"""
     return {
         "mock_llm": mock_llm_enabled(),

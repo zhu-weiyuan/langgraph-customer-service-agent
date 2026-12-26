@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Callable, Dict, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +32,9 @@ class RegisteredTool:
 
 class ToolRegistry:
     def __init__(self):
-        self._tools: Dict[str, RegisteredTool] = {}
+        self._tools: dict[str, RegisteredTool] = {}
 
-    def register(self, name: Optional[str] = None, *, risk_level: ToolRiskLevel = ToolRiskLevel.TOOL_READ):
+    def register(self, name: str | None = None, *, risk_level: ToolRiskLevel = ToolRiskLevel.TOOL_READ):
         """Decorator or direct registration factory for a tool handler."""
         def decorator(handler: Callable[..., Any]):
             tool_name = name or handler.__name__
@@ -44,7 +45,7 @@ class ToolRegistry:
     def get(self, name: str) -> RegisteredTool:
         return self._tools[name]
 
-    def execute(self, name: str, *args: Any, context: Optional[ToolCallContext] = None, **kwargs: Any) -> Any:
+    def execute(self, name: str, *args: Any, context: ToolCallContext | None = None, **kwargs: Any) -> Any:
         tool = self.get(name)
         context = context or ToolCallContext()
         if tool.risk_level == ToolRiskLevel.TOOL_WRITE_HIGH:

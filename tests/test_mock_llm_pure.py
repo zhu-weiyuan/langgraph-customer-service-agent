@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """mock LLM 层 + 压测器统计的纯 stdlib 单测（无网络、无三方依赖）。
 
 运行：python -m unittest tests.test_mock_llm_pure -v
@@ -17,8 +16,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 # Load-test statistics helper lives in scripts/.
 sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 
-from agent import mock_llm                                      # noqa: E402
-from agent.llm_client import LLMClient                          # noqa: E402
+from agent import mock_llm  # noqa: E402
+from agent.llm_client import LLMClient  # noqa: E402
 
 
 class EnvGuard:
@@ -208,7 +207,7 @@ class TestLoadtestStats(unittest.TestCase):
         self.assertEqual(report["status_distribution"]["500"], 1)
 
     def test_weights_parsing(self):
-        from run_loadtest import parse_weights, DEFAULT_WEIGHTS
+        from run_loadtest import DEFAULT_WEIGHTS, parse_weights
         self.assertEqual(parse_weights([]), DEFAULT_WEIGHTS)
         self.assertEqual(parse_weights(["chat=5,healthz=1"]),
                          {"chat": 5, "chat_sse": 0, "sessions": 0,

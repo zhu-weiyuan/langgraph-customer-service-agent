@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 LLM Gateway — 统一模型接入层（P1-B async 重写版）
 
@@ -41,15 +40,16 @@ import hashlib
 import json
 import logging
 import os
-from pathlib import Path
 import random
 import threading
 import time
 import uuid
 import weakref
 from collections import OrderedDict, deque
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Callable, Deque, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -59,13 +59,23 @@ from .token_estimator import estimate_messages_tokens
 # MOCK_LLM=1 时 chat() 不路由、不发 HTTP、不动预算，直接 asyncio.sleep 后返回
 # 固定内容。详见 agent/mock_llm.py。
 try:
-    from .mock_llm import (mock_json_text, mock_llm_enabled, mock_reply_text,
-                           mock_sleep_async, mock_delay_seconds,
-                           mock_json_delay_seconds)
+    from .mock_llm import (
+        mock_delay_seconds,
+        mock_json_delay_seconds,
+        mock_json_text,
+        mock_llm_enabled,
+        mock_reply_text,
+        mock_sleep_async,
+    )
 except ImportError:                      # pragma: no cover - 脚本方式运行
-    from mock_llm import (mock_json_text, mock_llm_enabled, mock_reply_text,  # type: ignore
-                          mock_sleep_async, mock_delay_seconds,
-                          mock_json_delay_seconds)
+    from mock_llm import (  # type: ignore
+        mock_delay_seconds,
+        mock_json_delay_seconds,
+        mock_json_text,
+        mock_llm_enabled,
+        mock_reply_text,
+        mock_sleep_async,
+    )
 
 # 这些场景的调用方期望 JSON 字符串（意图/情绪），mock 时必须返回可解析 JSON
 _MOCK_JSON_SCENES = {"intent_classification", "sentiment_analysis"}
@@ -126,17 +136,17 @@ class ModelProfile:
     tier: str              # 层级：nano / fast / balanced / flagship
     input_cost_per_m: float = 0.0   # 兜底单价（价格表未命中时使用）
     output_cost_per_m: float = 0.0
-    capabilities: List[str] = field(default_factory=list)
+    capabilities: list[str] = field(default_factory=list)
     enabled: bool = True
     protocol: str = "openai_chat_completions"
     api_key_env: str = ""
-    languages: List[str] = field(default_factory=lambda: ["*"])
+    languages: list[str] = field(default_factory=lambda: ["*"])
     expected_latency_ms: float = 0.0
     success_rate: float = 1.0
     priority: int = 100
 
 
-def validate_model_profile(profile: ModelProfile) -> List[str]:
+def validate_model_profile(profile: ModelProfile) -> list[str]:
     """Validate a single model profile, return list of warnings."""
     warnings = []
     if not profile.name.strip():
@@ -160,7 +170,7 @@ def validate_model_profile(profile: ModelProfile) -> List[str]:
     return warnings
 
 
-def validate_gateway_config(model_profiles: List[ModelProfile]) -> List[str]:
+def validate_gateway_config(model_profiles: list[ModelProfile]) -> list[str]:
     """Validate entire gateway configuration, return list of warnings."""
     warnings = []
     if not model_profiles:
@@ -176,16 +186,16 @@ def validate_gateway_config(model_profiles: List[ModelProfile]) -> List[str]:
 @dataclass
 class GatewayRequest:
     """网关请求"""
-    messages: List[dict]
+    messages: list[dict]
     trace_id: str = ""
-    user_id: Optional[str] = None
+    user_id: str | None = None
     scene: str = "default"
     tenant_id: str = ""
-    max_output_tokens: Optional[int] = None
+    max_output_tokens: int | None = None
     temperature: float = 0.7
-    idempotency_key: Optional[str] = None
+    idempotency_key: str | None = None
     prompt_version: str = "v1"          # cache/attribution version
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     language: str = ""
     context_tokens: int = 0
     preferred_model: str = ""
@@ -208,7 +218,7 @@ class GatewayResponse:
     safety_refusal: bool = False        # 安全拒答：不 fallback，直接返回
     idempotent_replay: bool = False     # 幂等命中重放
     attempts: int = 1                   # 实际发起的模型调用次数（含重试/fallback）
-    ttft_ms: Optional[float] = None     # time-to-first-token（流式时可用，可选）
+    ttft_ms: float | None = None     # time-to-first-token（流式时可用，可选）
 
 
 # ─────────────────────────────────────────────────────
@@ -219,7 +229,7 @@ class GatewayResponse:
 # 美元牌价按 ~7.2 汇率折算。新增价格版本时在此追加新 key，不要改历史版本（便于成本回溯）。
 PRICE_VERSION = "2026-07"
 
-MODEL_PRICES: Dict[str, Dict[str, Tuple[float, float]]] = {
+MODEL_PRICES: dict[str, dict[str, tuple[float, float]]] = {
     "2026-07": {
         # model_id: (input_per_million, output_per_million)
         "deepseek-chat":     (2.0, 8.0),     # DeepSeek V3 系列，以官网为准
@@ -240,7 +250,7 @@ MODEL_PRICES: Dict[str, Dict[str, Tuple[float, float]]] = {
 
 
 def get_model_price(model_id: str,
-                    price_version: str = PRICE_VERSION) -> Optional[Tuple[float, float]]:
+                    price_version: str = PRICE_VERSION) -> tuple[float, float] | None:
     """查价格表；未命中返回 None（调用方回退 ModelProfile 兜底单价）。"""
     return MODEL_PRICES.get(price_version, {}).get(model_id)
 
@@ -304,7 +314,7 @@ def _load_env_file() -> None:
         logger.debug("Unable to read local .env", exc_info=True)
 
 
-def load_model_registry(path: Optional[str] = None) -> List[ModelProfile]:
+def load_model_registry(path: str | None = None) -> list[ModelProfile]:
     """Load model profiles from JSON; API keys are resolved from environment."""
     _load_env_file()
     registry_path = Path(path or os.getenv("MODEL_REGISTRY_PATH", "config/model_registry.json"))
@@ -313,7 +323,7 @@ def load_model_registry(path: Optional[str] = None) -> List[ModelProfile]:
     try:
         payload = json.loads(registry_path.read_text(encoding="utf-8-sig"))
         rows = payload.get("models", payload) if isinstance(payload, dict) else payload
-        result: List[ModelProfile] = []
+        result: list[ModelProfile] = []
         for row in rows or []:
             if not isinstance(row, dict):
                 continue
@@ -346,7 +356,7 @@ def load_model_registry(path: Optional[str] = None) -> List[ModelProfile]:
     return []
 
 
-def _default_model_profiles() -> List[ModelProfile]:
+def _default_model_profiles() -> list[ModelProfile]:
     _load_env_file()
     local = os.getenv("LLM_PROFILE", "local").lower() == "local"
     local_profile = ModelProfile(
@@ -410,7 +420,7 @@ TENANT_TIER_ALLOWLIST = {
 # Token 估算器
 # ─────────────────────────────────────────────────────
 
-def estimate_tokens(messages: List[dict]) -> int:
+def estimate_tokens(messages: list[dict]) -> int:
     """Compatibility wrapper backed by the project-wide token estimator."""
     return estimate_messages_tokens(messages)
 
@@ -424,7 +434,7 @@ def estimate_tokens(messages: List[dict]) -> int:
 class CacheBackend:
     """可注入的缓存后端接口（async）。"""
 
-    async def get(self, key: str) -> Optional[str]:  # pragma: no cover - interface
+    async def get(self, key: str) -> str | None:  # pragma: no cover - interface
         raise NotImplementedError
 
     async def set(self, key: str, value: str, ttl: int) -> None:  # pragma: no cover
@@ -435,11 +445,11 @@ class InMemoryCacheBackend(CacheBackend):
     """内存 LRU：OrderedDict + get 时 move_to_end（修复旧版按写入时间淘汰的伪 LRU）。"""
 
     def __init__(self, max_size: int = 500):
-        self._data: "OrderedDict[str, Tuple[str, float]]" = OrderedDict()
+        self._data: OrderedDict[str, tuple[str, float]] = OrderedDict()
         self._max_size = max_size
         self._lock = threading.Lock()
 
-    async def get(self, key: str) -> Optional[str]:
+    async def get(self, key: str) -> str | None:
         with self._lock:
             entry = self._data.get(key)
             if entry is None:
@@ -481,7 +491,7 @@ class RedisCacheBackend(CacheBackend):
                 url, decode_responses=True,
                 socket_connect_timeout=1.0, socket_timeout=2.0)
 
-    async def get(self, key: str) -> Optional[str]:
+    async def get(self, key: str) -> str | None:
         try:
             return await self._redis.get(f"{self._prefix}:{key}")
         except Exception as e:
@@ -504,7 +514,7 @@ class ExactResponseCache:
     - model_id：不同模型答案风格不同，混用会导致体验抖动
     """
 
-    def __init__(self, backend: Optional[CacheBackend] = None,
+    def __init__(self, backend: CacheBackend | None = None,
                  max_size: int = 500, ttl_seconds: int = 3600):
         self._backend = backend or InMemoryCacheBackend(max_size=max_size)
         self._ttl = ttl_seconds
@@ -514,7 +524,7 @@ class ExactResponseCache:
 
     @staticmethod
     def make_key(tenant_id: str, prompt_version: str, model_id: str,
-                 scene: str, messages: List[dict]) -> str:
+                 scene: str, messages: list[dict]) -> str:
         raw = json.dumps({
             "tenant_id": tenant_id,
             "prompt_version": prompt_version,
@@ -525,7 +535,7 @@ class ExactResponseCache:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     async def get(self, tenant_id: str, prompt_version: str, model_id: str,
-                  scene: str, messages: List[dict]) -> Optional[str]:
+                  scene: str, messages: list[dict]) -> str | None:
         if scene not in CACHEABLE_SCENES:
             return None
         key = self.make_key(tenant_id, prompt_version, model_id, scene, messages)
@@ -538,14 +548,14 @@ class ExactResponseCache:
         return value
 
     async def put(self, tenant_id: str, prompt_version: str, model_id: str,
-                  scene: str, messages: List[dict], content: str) -> None:
+                  scene: str, messages: list[dict], content: str) -> None:
         if scene not in CACHEABLE_SCENES:
             return
         key = self.make_key(tenant_id, prompt_version, model_id, scene, messages)
         await self._backend.set(key, content, self._ttl)
 
     @property
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         with self._lock:
             total = self._hits + self._misses
             return {
@@ -571,7 +581,7 @@ class BudgetBackend:
 
 class InMemoryBudgetBackend(BudgetBackend):
     def __init__(self):
-        self._data: Dict[str, int] = {}
+        self._data: dict[str, int] = {}
         self._lock = threading.Lock()
 
     async def incr_by(self, key: str, amount: int, ttl: int) -> int:
@@ -613,6 +623,23 @@ class RedisBudgetBackend(BudgetBackend):
         val = await self._redis.get(f"{self._prefix}:{key}")
         return int(val) if val else 0
 
+    async def save_reservation(self, rid: str, key: str, reserved: int, ttl: int = 2 * 86400) -> None:
+        """Persist reservation metadata in Redis so cross-worker reconcile works."""
+        import json as _json
+        await self._redis.set(
+            f"{self._prefix}:rid:{rid}",
+            _json.dumps({"key": key, "reserved": int(reserved)}),
+            ex=int(ttl),
+        )
+
+    async def pop_reservation(self, rid: str) -> tuple[str, int] | None:
+        import json as _json
+        raw = await self._redis.getdel(f"{self._prefix}:rid:{rid}")
+        if not raw:
+            return None
+        data = _json.loads(raw)
+        return str(data["key"]), int(data["reserved"])
+
 
 class TokenBudgetManager:
     """Token 预算：key 含自然日（YYYY-MM-DD），跨日自动重置。
@@ -630,20 +657,32 @@ class TokenBudgetManager:
         "internal": 10_000_000,
     }
 
-    def __init__(self, backend: Optional[BudgetBackend] = None,
-                 limits: Optional[Dict[str, int]] = None,
+    def __init__(self, backend: BudgetBackend | None = None,
+                 limits: dict[str, int] | None = None,
                  clock: Callable[[], float] = time.time):
         self._backend = backend or InMemoryBudgetBackend()
+        # Explicit fallback if Redis becomes temporarily unreachable (never silent).
+        self._fallback_mem = InMemoryBudgetBackend()
         self._limits = dict(limits or self.DEFAULT_LIMITS)
         self._clock = clock                       # 可注入，便于测试跨日重置
-        self._reservations: Dict[str, Tuple[str, int]] = {}   # rid → (key, reserved)
+        self._reservations: dict[str, tuple[str, int]] = {}   # rid → (key, reserved)
         self._lock = threading.Lock()
 
-    def _day_key(self, tenant_id: str) -> str:
+    def _day_key(self, tenant_id: str, user_id: str | None = None) -> str:
         day = time.strftime("%Y-%m-%d", time.gmtime(self._clock()))
+        # Isolate daily quota per user when user_id is present so a single user
+        # cannot exhaust the shared 'default' tenant bucket for everyone.
+        if user_id and str(user_id) not in {"default", "anonymous", "None"}:
+            return f"{tenant_id or 'default'}:user:{user_id}:{day}"
         return f"{tenant_id or 'anonymous'}:{day}"
 
-    def limit_for(self, tenant_id: str) -> int:
+    def limit_for(self, tenant_id: str, user_id: str | None = None) -> int:
+        if user_id and str(user_id) not in {"default", "anonymous", "None"}:
+            raw_u = os.getenv("LLM_DAILY_USER_TOKEN_BUDGET", "2000000")
+            try:
+                return max(1, int(raw_u))
+            except (TypeError, ValueError):
+                logger.warning("invalid LLM_DAILY_USER_TOKEN_BUDGET=%r; using 2000000", raw_u)
         env_key = "LLM_DAILY_TOKEN_BUDGET_" + "".join(
             ch if ch.isalnum() else "_" for ch in str(tenant_id or "")).upper()
         raw = os.getenv(env_key)
@@ -654,41 +693,90 @@ class TokenBudgetManager:
                 logger.warning("invalid %s=%r; using configured defaults", env_key, raw)
         return self._limits.get(tenant_id, self._limits.get("free", 50_000))
 
-    async def reserve(self, tenant_id: str, estimated_tokens: int) -> str:
+    async def _incr(self, key: str, amount: int, ttl: int = 2 * 86400) -> int:
+        try:
+            return await self._backend.incr_by(key, amount, ttl=ttl)
+        except Exception as exc:
+            logger.warning("budget backend incr_by failed, using in-memory fallback (key=%s): %s",
+                           key, exc, exc_info=True)
+            return await self._fallback_mem.incr_by(key, amount, ttl=ttl)
+
+    async def _get(self, key: str) -> int:
+        try:
+            return await self._backend.get(key)
+        except Exception as exc:
+            logger.warning("budget backend get failed, reading in-memory fallback (key=%s): %s",
+                           key, exc, exc_info=True)
+            return await self._fallback_mem.get(key)
+
+    async def reserve(self, tenant_id: str, estimated_tokens: int, user_id: str | None = None) -> str:
         """预占额度；超限回滚并抛 BudgetExceededError。返回 reservation_id。"""
-        key = self._day_key(tenant_id)
-        limit = self.limit_for(tenant_id)
-        new_total = await self._backend.incr_by(key, estimated_tokens, ttl=2 * 86400)
+        key = self._day_key(tenant_id, user_id)
+        limit = self.limit_for(tenant_id, user_id)
+        new_total = await self._incr(key, estimated_tokens)
         if new_total > limit:
-            await self._backend.incr_by(key, -estimated_tokens, ttl=2 * 86400)  # 回滚
+            await self._incr(key, -estimated_tokens)
             raise BudgetExceededError(
-                f"Token budget exceeded for tenant '{tenant_id}': "
+                f"Token budget exceeded for scope '{key}': "
                 f"used≈{new_total - estimated_tokens}/{limit}, requested {estimated_tokens}",
-                tenant_id=tenant_id,
+                tenant_id=tenant_id or "default",
             )
         rid = uuid.uuid4().hex
-        with self._lock:
-            self._reservations[rid] = (key, estimated_tokens)
+        saved = False
+        if hasattr(self._backend, "save_reservation"):
+            try:
+                await self._backend.save_reservation(rid, key, estimated_tokens)  # type: ignore[attr-defined]
+                saved = True
+            except Exception as exc:
+                logger.warning("budget save_reservation failed, using memory map: %s", exc, exc_info=True)
+        if not saved:
+            with self._lock:
+                self._reservations[rid] = (key, estimated_tokens)
         return rid
 
     async def reconcile(self, reservation_id: str, actual_tokens: int) -> None:
         """用真实 usage 修正预占（多退少补）。"""
-        with self._lock:
-            entry = self._reservations.pop(reservation_id, None)
+        entry: tuple[str, int] | None = None
+        if hasattr(self._backend, "pop_reservation"):
+            try:
+                entry = await self._backend.pop_reservation(reservation_id)  # type: ignore[attr-defined]
+            except Exception as exc:
+                logger.warning("budget pop_reservation failed, checking memory map: %s", exc, exc_info=True)
         if entry is None:
-            logger.warning(f"reconcile: unknown reservation {reservation_id}")
+            with self._lock:
+                entry = self._reservations.pop(reservation_id, None)
+        if entry is None:
+            logger.warning("reconcile: unknown reservation %s", reservation_id)
             return
         key, reserved = entry
         delta = actual_tokens - reserved
         if delta != 0:
-            await self._backend.incr_by(key, delta, ttl=2 * 86400)
+            await self._incr(key, delta)
 
     async def release(self, reservation_id: str) -> None:
         """调用失败时释放预占（等价于 reconcile(rid, 0)）。"""
         await self.reconcile(reservation_id, 0)
 
-    async def get_usage(self, tenant_id: str) -> int:
-        return await self._backend.get(self._day_key(tenant_id))
+    async def get_usage(self, tenant_id: str, user_id: str | None = None) -> int:
+        return await self._get(self._day_key(tenant_id, user_id))
+
+    async def check_available(self, tenant_id: str, user_id: str | None = None,
+                              estimated_tokens: int = 0) -> dict[str, Any]:
+        """Non-consuming pre-flight quota check (for rejecting before RAG/LLM work)."""
+        key = self._day_key(tenant_id, user_id)
+        limit = self.limit_for(tenant_id, user_id)
+        used = await self._get(key)
+        # Seconds until next UTC midnight reset.
+        now = self._clock()
+        next_midnight = (int(now) // 86400 + 1) * 86400
+        retry_after = max(1, int(next_midnight - now))
+        return {
+            "allowed": (used + max(0, int(estimated_tokens))) <= limit,
+            "used": int(used),
+            "limit": int(limit),
+            "scope_key": key,
+            "retry_after": retry_after,
+        }
 
 
 # ─────────────────────────────────────────────────────
@@ -727,7 +815,7 @@ _SAFETY_FINISH_REASONS = {"content_filter", "safety"}
 # LLM Gateway 主类
 # ─────────────────────────────────────────────────────
 
-_gateway_context: contextvars.ContextVar = contextvars.ContextVar("llm_gateway_context", default={})
+_gateway_context: contextvars.ContextVar = contextvars.ContextVar("llm_gateway_context", default=None)  # noqa: B039
 
 
 def set_gateway_context(**values: Any):
@@ -742,7 +830,7 @@ def reset_gateway_context(token: Any) -> None:
         _gateway_context.reset(token)
 
 
-def get_gateway_context() -> Dict[str, Any]:
+def get_gateway_context() -> dict[str, Any]:
     return dict(_gateway_context.get() or {})
 
 
@@ -759,10 +847,10 @@ class LLMGateway:
     """
 
     def __init__(self,
-                 models: Optional[List[ModelProfile]] = None,
-                 cache: Optional[ExactResponseCache] = None,
-                 budget: Optional[TokenBudgetManager] = None,
-                 retry_policy: Optional[RetryPolicy] = None,
+                 models: list[ModelProfile] | None = None,
+                 cache: ExactResponseCache | None = None,
+                 budget: TokenBudgetManager | None = None,
+                 retry_policy: RetryPolicy | None = None,
                  http_client: Any = None,
                  circuit_breaker: Any = None):
         selected_models = models or load_model_registry() or _default_model_profiles() or DEFAULT_MODELS
@@ -780,17 +868,17 @@ class LLMGateway:
         # instead of creating/destroying one loop and connection per request.
         self._http_clients_by_loop = weakref.WeakKeyDictionary()
         self._sync_loop_lock = threading.Lock()
-        self._sync_loop: Optional[asyncio.AbstractEventLoop] = None
-        self._sync_loop_thread: Optional[threading.Thread] = None
-        self._sync_loop_ready: Optional[threading.Event] = None
+        self._sync_loop: asyncio.AbstractEventLoop | None = None
+        self._sync_loop_thread: threading.Thread | None = None
+        self._sync_loop_ready: threading.Event | None = None
         self._breaker = circuit_breaker if circuit_breaker is not None else self._make_breaker()
         # 调用日志：deque(maxlen=10000)，修复旧版 list 手动截断
-        self._call_log: Deque[Dict[str, Any]] = deque(maxlen=10_000)
+        self._call_log: deque[dict[str, Any]] = deque(maxlen=10_000)
         self._lock = threading.Lock()
         # 幂等缓存：idempotency_key → GatewayResponse
-        self._idempotency: "OrderedDict[str, GatewayResponse]" = OrderedDict()
+        self._idempotency: OrderedDict[str, GatewayResponse] = OrderedDict()
         self._idempotency_max = int(os.getenv("LLM_IDEMPOTENCY_CACHE_SIZE", "4096"))
-        self._rate_limit_counts: Dict[Tuple[str, str], Tuple[int, float]] = {}
+        self._rate_limit_counts: dict[tuple[str, str], tuple[int, float]] = {}
         self._rate_limit_limit = int(os.getenv("LLM_RATE_LIMIT", "60"))
         self._rate_limit_window = float(os.getenv("LLM_RATE_LIMIT_WINDOW", "60"))
 
@@ -950,13 +1038,13 @@ class LLMGateway:
 
     # ── 路由 ──────────────────────────────────────────
 
-    def _get_model_by_tier(self, tier: str) -> Optional[ModelProfile]:
+    def _get_model_by_tier(self, tier: str) -> ModelProfile | None:
         for m in self._models.values():
             if m.tier == tier and m.enabled:
                 return m
         return None
 
-    def _route(self, scene: str, tenant_id: str, language: str = "", context_tokens: int = 0) -> List[Tuple[ModelProfile, str]]:
+    def _route(self, scene: str, tenant_id: str, language: str = "", context_tokens: int = 0) -> list[tuple[ModelProfile, str]]:
         rule = ROUTE_RULES.get(scene, ROUTE_RULES["default"])
         tiers = list(rule.get("tiers", []))
         long_context = bool(context_tokens and context_tokens >= LONG_CONTEXT_TIER_THRESHOLD)
@@ -966,7 +1054,7 @@ class LLMGateway:
             tiers = ["flagship"] + [t for t in tiers if t != "flagship"]
         tier_whitelist = TENANT_TIER_ALLOWLIST.get(tenant_id, ["flagship", "balanced", "fast", "nano"])
         requested = set(tiers)
-        candidates: List[Tuple[ModelProfile, str, float]] = []
+        candidates: list[tuple[ModelProfile, str, float]] = []
         for model in self._models.values():
             if not model.enabled or model.tier not in tier_whitelist or (requested and model.tier not in requested):
                 continue
@@ -1009,7 +1097,7 @@ class LLMGateway:
         return await client.post(url, headers=headers, json=payload, timeout=timeout)
 
     @staticmethod
-    def _provider_payload(model: ModelProfile, messages: List[dict], temperature: float, max_tokens: int) -> dict:
+    def _provider_payload(model: ModelProfile, messages: list[dict], temperature: float, max_tokens: int) -> dict:
         protocol = (model.protocol or "openai_chat_completions").lower()
         if protocol == "anthropic_messages":
             system = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "system")
@@ -1044,7 +1132,7 @@ class LLMGateway:
         return payload
 
     @staticmethod
-    def _parse_provider_response(model: ModelProfile, data: dict) -> Tuple[str, Dict[str, Any], str]:
+    def _parse_provider_response(model: ModelProfile, data: dict) -> tuple[str, dict[str, Any], str]:
         protocol = (model.protocol or "openai_chat_completions").lower()
         if protocol == "anthropic_messages":
             parts = data.get("content") or []
@@ -1071,10 +1159,10 @@ class LLMGateway:
         lowered = (body_text or "").lower()
         return any(marker in lowered for marker in _CONTEXT_OVERFLOW_MARKERS)
 
-    async def _call_model(self, model: ModelProfile, messages: List[dict],
+    async def _call_model(self, model: ModelProfile, messages: list[dict],
                           temperature: float, max_tokens: int,
                           deadline: float, trace: Callable[..., None],
-                          route_reason: str) -> Tuple[str, Dict[str, Any], bool]:
+                          route_reason: str) -> tuple[str, dict[str, Any], bool]:
         """调用单个模型（重试 + 错误分流）。
 
         Returns:
@@ -1100,7 +1188,7 @@ class LLMGateway:
         except ImportError:                      # 测试注入 Fake client 时无 httpx
             network_errors = (ConnectionError, TimeoutError, OSError, asyncio.TimeoutError)
 
-        last_error: Optional[BaseException] = None
+        last_error: BaseException | None = None
         for attempt in range(self._retry.max_attempts):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -1188,7 +1276,7 @@ class LLMGateway:
             f"Model {model.name} failed after retries: {last_error}") from last_error
 
     @staticmethod
-    def _parse_retry_after(resp: Any) -> Optional[float]:
+    def _parse_retry_after(resp: Any) -> float | None:
         try:
             value = resp.headers.get("Retry-After")
         except Exception:
@@ -1323,7 +1411,7 @@ class LLMGateway:
             from .metrics import metrics
             metrics.record_cache_event(cache, result)
 
-    def _idempotency_get(self, key: Optional[str]) -> Optional[GatewayResponse]:
+    def _idempotency_get(self, key: str | None) -> GatewayResponse | None:
         if not key:
             return None
         with self._lock:
@@ -1332,7 +1420,7 @@ class LLMGateway:
                 self._idempotency.move_to_end(key)
         return resp
 
-    def _idempotency_put(self, key: Optional[str], resp: GatewayResponse) -> None:
+    def _idempotency_put(self, key: str | None, resp: GatewayResponse) -> None:
         if not key:
             return
         with self._lock:
@@ -1341,7 +1429,7 @@ class LLMGateway:
             while len(self._idempotency) > self._idempotency_max:
                 self._idempotency.popitem(last=False)
 
-    def _check_rate_limit(self, tenant_id: str, user_id: Optional[str]) -> Optional[float]:
+    def _check_rate_limit(self, tenant_id: str, user_id: str | None) -> float | None:
         """Process-local fixed-window guard for direct gateway callers.
 
         Returns:
@@ -1360,7 +1448,7 @@ class LLMGateway:
             self._rate_limit_counts[key] = (count + 1, started)
             return None
 
-    def get_rate_limit_info(self) -> Dict[str, Any]:
+    def get_rate_limit_info(self) -> dict[str, Any]:
         now = time.monotonic()
         with self._lock:
             usage = {}
@@ -1454,10 +1542,10 @@ class LLMGateway:
 
         # ── Step 3: 预算 reserve（estimate → reserve）─
         est_input = estimate_tokens(req.messages)
-        reservation_id = await self._budget.reserve(req.tenant_id, est_input + max_out)
+        reservation_id = await self._budget.reserve(req.tenant_id, est_input + max_out, user_id=req.user_id)
 
         attempts_made = 0
-        last_error: Optional[BaseException] = None
+        last_error: BaseException | None = None
         try:
             # ── Step 4: Fallback 链 ──────────────────
             for i, (model, reason) in enumerate(candidates):
@@ -1471,10 +1559,10 @@ class LLMGateway:
                     last_error = GatewayError(f"Circuit open for {model.name}")
                     continue
 
-                def trace(**kw: Any) -> None:
+                def trace(_fallback_used: bool = fallback_used, **kw: Any) -> None:
                     nonlocal attempts_made
                     attempts_made += 1
-                    self._log_attempt(req, fallback_used=fallback_used, **kw)
+                    self._log_attempt(req, fallback_used=_fallback_used, **kw)
 
                 try:
                     content, usage, safety = await self._call_model(
@@ -1527,7 +1615,7 @@ class LLMGateway:
     # ── 同步包装（渐进迁移期）─────────────────────────
 
     @staticmethod
-    def _stream_payload(model: ModelProfile, messages: List[dict],
+    def _stream_payload(model: ModelProfile, messages: list[dict],
                         temperature: float, max_tokens: int) -> dict:
         payload = LLMGateway._provider_payload(model, messages, temperature, max_tokens)
         protocol = (model.protocol or "openai_chat_completions").lower()
@@ -1546,7 +1634,7 @@ class LLMGateway:
         return payload
 
     @staticmethod
-    def _stream_url_headers(model: ModelProfile) -> Tuple[str, Dict[str, str]]:
+    def _stream_url_headers(model: ModelProfile) -> tuple[str, dict[str, str]]:
         protocol = (model.protocol or "openai_chat_completions").lower()
         headers = {"Content-Type": "application/json"}
         if protocol == "anthropic_messages":
@@ -1559,7 +1647,7 @@ class LLMGateway:
                 {**headers, "Authorization": f"Bearer {model.api_key}"})
 
     @staticmethod
-    def _stream_json_line(model: ModelProfile, data: dict, state: Dict[str, Any]) -> str:
+    def _stream_json_line(model: ModelProfile, data: dict, state: dict[str, Any]) -> str:
         protocol = (model.protocol or "openai_chat_completions").lower()
         if protocol == "anthropic_messages":
             event_type = str(data.get("type") or "")
@@ -1596,7 +1684,7 @@ class LLMGateway:
         return ""
 
     async def _stream_once(self, model: ModelProfile, payload: dict,
-                           timeout: float, state: Dict[str, Any]) -> AsyncIterator[str]:
+                           timeout: float, state: dict[str, Any]) -> AsyncIterator[str]:
         client = self._get_http_client()
         url, headers = self._stream_url_headers(model)
         # httpx.AsyncClient.stream is required for true incremental delivery.
@@ -1609,8 +1697,8 @@ class LLMGateway:
                 except Exception:
                     body_text = str(getattr(response, "text", "") or "")
                 err = GatewayError(f"HTTP {status} from {model.name}: {body_text[:200]}")
-                setattr(err, "status_code", status)
-                setattr(err, "body_text", body_text)
+                err.status_code = status
+                err.body_text = body_text
                 raise err
             async for raw_line in response.aiter_lines():
                 line = (raw_line or "").strip()
@@ -1635,7 +1723,7 @@ class LLMGateway:
                     state["emitted"] = True
                     yield token
 
-    async def stream(self, req: GatewayRequest) -> AsyncIterator[Dict[str, Any]]:
+    async def stream(self, req: GatewayRequest) -> AsyncIterator[dict[str, Any]]:
         """True provider streaming with routing, fallback, budget and observability."""
         start = time.monotonic()
         deadline = start + self._retry.total_deadline
@@ -1696,9 +1784,9 @@ class LLMGateway:
             self._record_cache_event("exact_response", "miss")
 
         max_out = req.max_output_tokens or ROUTE_RULES.get(req.scene, ROUTE_RULES["default"])["max_output"]
-        reservation_id = await self._budget.reserve(req.tenant_id, estimate_tokens(req.messages) + max_out)
+        reservation_id = await self._budget.reserve(req.tenant_id, estimate_tokens(req.messages) + max_out, user_id=req.user_id)
         est_input = estimate_tokens(req.messages)
-        last_error: Optional[BaseException] = None
+        last_error: BaseException | None = None
         try:
             for index, (model, route_reason) in enumerate(candidates):
                 fallback_used = index > 0
@@ -1706,7 +1794,7 @@ class LLMGateway:
                     self._log_attempt(req, model=model, status="circuit_open", route_reason=route_reason, fallback_used=fallback_used)
                     last_error = GatewayError(f"Circuit open for {model.name}")
                     continue
-                state: Dict[str, Any] = {"input_tokens": 0, "output_tokens": 0, "finish_reason": "", "emitted": False}
+                state: dict[str, Any] = {"input_tokens": 0, "output_tokens": 0, "finish_reason": "", "emitted": False}
                 payload = self._stream_payload(model, req.messages, req.temperature, min(max_out, model.max_output))
                 attempt_id = uuid.uuid4().hex[:12]
                 attempt_start = time.monotonic()
@@ -1767,7 +1855,7 @@ class LLMGateway:
         import queue
         q: queue.Queue = queue.Queue()
         sentinel = object()
-        errors: List[BaseException] = []
+        errors: list[BaseException] = []
 
         def worker() -> None:
             async def consume() -> None:
@@ -1811,12 +1899,12 @@ class LLMGateway:
 
     # ── 便捷方法 ──────────────────────────────────────
 
-    async def chat_simple(self, messages: List[dict], scene: str = "default",
+    async def chat_simple(self, messages: list[dict], scene: str = "default",
                           tenant_id: str = "", **kwargs: Any) -> GatewayResponse:
         return await self.chat(GatewayRequest(
             messages=messages, scene=scene, tenant_id=tenant_id, **kwargs))
 
-    async def chat_text(self, messages: List[dict], scene: str = "default",
+    async def chat_text(self, messages: list[dict], scene: str = "default",
                         tenant_id: str = "", **kwargs: Any) -> str:
         resp = await self.chat_simple(messages, scene=scene,
                                       tenant_id=tenant_id, **kwargs)
@@ -1824,7 +1912,11 @@ class LLMGateway:
 
     # ── 观测接口 ──────────────────────────────────────
 
-    def get_stats(self) -> Dict[str, Any]:
+    async def check_daily_budget(self, tenant_id: str, user_id: str | None = None) -> dict[str, Any]:
+        """Pre-flight non-consuming budget check used before running RAG/agent graph."""
+        return await self._budget.check_available(tenant_id, user_id=user_id)
+
+    def get_stats(self) -> dict[str, Any]:
         """获取网关统计信息（加锁快照，避免遍历时并发 append 竞态）。"""
         with self._lock:
             log_snapshot = list(self._call_log)
@@ -1838,9 +1930,9 @@ class LLMGateway:
                        if ok_entries else 0.0)
         fallback_count = sum(1 for t in ok_entries if t.get("fallback_used"))
 
-        by_scene: Dict[str, int] = {}
-        by_model: Dict[str, int] = {}
-        by_status: Dict[str, int] = {}
+        by_scene: dict[str, int] = {}
+        by_model: dict[str, int] = {}
+        by_status: dict[str, int] = {}
         for t in log_snapshot:
             by_scene[t.get("scene", "?")] = by_scene.get(t.get("scene", "?"), 0) + 1
             by_model[t.get("model", "?")] = by_model.get(t.get("model", "?"), 0) + 1
@@ -1858,7 +1950,7 @@ class LLMGateway:
             "price_version": PRICE_VERSION,
         }
 
-    def get_recent_calls(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def get_recent_calls(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._call_log)[-limit:]
 
@@ -1867,7 +1959,7 @@ class LLMGateway:
 # 全局单例
 # ─────────────────────────────────────────────────────
 
-_gateway_instance: Optional[LLMGateway] = None
+_gateway_instance: LLMGateway | None = None
 _gateway_lock = threading.Lock()
 
 
