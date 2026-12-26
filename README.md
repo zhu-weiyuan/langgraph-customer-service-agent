@@ -220,11 +220,14 @@ CI（`.github/workflows/ci.yml`，已固定 `ruff==0.15.0` 避免新版 lint 规
 - `ruff check .`（当前仓库 0 告警通过）
 - `pytest tests/ -q -m "not integration" --no-header --cov=agent --cov-report=term --cov-fail-under=50`（纯单测，不依赖外部服务；连接真实 PostgreSQL 的测试标了 `@pytest.mark.integration`）
 
-最近一次本地全量门禁实测（与本次推送代码一致）：
+GitHub Actions 远端 CI 实测（Ubuntu，提交 `6317cd1`，run [51914438607](https://github.com/zhu-weiyuan/langgraph-customer-service-agent/actions/runs/51914438607)）：
 
-- `ruff check .`：**All checks passed（0 告警）**
-- 非集成 pytest：**673 passed, 11 skipped, 6 deselected（集成测试按标记排除）**，用时约 245s
-- `agent` 总覆盖率：**60.03%**（高于 50% CI 门禁线）
+| 矩阵 | `ruff check .` | 非集成 pytest | `agent` 总覆盖率 |
+| --- | --- | --- | --- |
+| Python 3.11 | All checks passed | **672 passed, 12 skipped, 6 deselected** | **59.30%**（门槛 50%） |
+| Python 3.12 | All checks passed | **672 passed, 12 skipped, 6 deselected** | **59.31%**（门槛 50%） |
+
+> 口径说明：本地 Windows 带 `.env` 全量跑为 `673 passed, 11 skipped, 6 deselected`、覆盖率 `60.03%`（1 项用例随本地环境变量配置跳过/执行差异，均通过）。当前仓库的 GitHub `push` 事件未自动触发 Actions（工作流 `state=active`、分支过滤配置正确），因此 `ci.yml` 额外开启了 `workflow_dispatch` 手动触发入口，每次推送后可在 Actions 页手动触发核验。`requirements.lock.txt` 已补齐 `opentelemetry-*` 与 `pytest-asyncio`，测试直接读取的 `eval/golden_set_generalization_v*.jsonl` 等评测集也已入库，干净 clone 即可复现单测。
 
 前端验证（本地实测通过）：
 
