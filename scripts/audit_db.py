@@ -1,4 +1,7 @@
-import sys, psycopg
+import sys
+
+import psycopg
+
 sys.stdout.reconfigure(encoding='utf-8')
 conn = psycopg.connect(
     "postgresql://langgraph:8dxSAxSGA3hcl3-8-6HzVbXcqLrDd_l5DKaDaBoigj4@127.0.0.1:5432/langgraph",
@@ -41,7 +44,7 @@ for v in variants:
 
 # 4. Check specific adversarial/hfr records are present
 cats = {"adversarial": 0, "high_fail_risk": 0}
-for cat in cats:
+for _cat in cats:
     # Read golden set to find IDs
     pass
 

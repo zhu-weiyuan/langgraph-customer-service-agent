@@ -1,6 +1,6 @@
 """Migrate u: prefixed sessions to bare user_id."""
+
 from agent import memory as m
-import sqlite3
 
 conn = m._get_connection()
 try:

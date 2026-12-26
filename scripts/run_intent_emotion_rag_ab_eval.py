@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """运行“原始 Query RAG”与“意图+情绪增强 RAG”的公平 A/B 评测。
 
 默认是离线词法 mock：只读 ``knowledge/``，不会调用 PostgreSQL、embedding、
@@ -16,7 +15,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -106,7 +105,8 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["RAG_BACKEND"] = "pgvector"
         os.environ["RAG_STRICT"] = "1"
         os.environ["RAG_SEARCH_CACHE_TTL"] = "0"
-        from agent.rag_backend import reset_cache, retrieve as pgvector_retrieve
+        from agent.rag_backend import reset_cache
+        from agent.rag_backend import retrieve as pgvector_retrieve
         reset_cache()
 
         def retriever(query: str, top_k: int, *, emotion: str = "neutral",
@@ -123,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         llm_generator=default_llm_generator if args.with_llm else None,
     )
     report.update({
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "dataset": str(args.dataset),
         "dataset_purpose": dataset_purpose(args.dataset),
         "dataset_fingerprint": report_fingerprint(cases),

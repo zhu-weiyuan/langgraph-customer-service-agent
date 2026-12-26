@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 零依赖压测器 —— langgraph-customer-service-agent 应用层压测。
 
@@ -42,19 +41,19 @@ import statistics
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any
 
 # ── 可选依赖守卫 ────────────────────────────────────────────
 try:
-    import httpx                                   # type: ignore
+    import httpx  # type: ignore
     HAVE_HTTPX = True
 except ImportError:                                # pragma: no cover
     httpx = None                                   # type: ignore
     HAVE_HTTPX = False
 
 try:
-    import psutil                                  # type: ignore
+    import psutil  # type: ignore
     HAVE_PSUTIL = True
 except ImportError:                                # pragma: no cover
     psutil = None                                  # type: ignore
@@ -90,11 +89,11 @@ class Sample:
     status: int          # HTTP 状态码；0 = 连接层异常
     ok: bool
     rate_limited: bool = False
-    ttft_ms: Optional[float] = None     # SSE 首 token
+    ttft_ms: float | None = None     # SSE 首 token
     error: str = ""
 
 
-def percentile(sorted_values: List[float], pct: float) -> float:
+def percentile(sorted_values: list[float], pct: float) -> float:
     """最近秩法（nearest-rank）分位数。空列表返回 0。"""
     if not sorted_values:
         return 0.0
@@ -108,9 +107,9 @@ class Collector:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self.samples: List[Sample] = []
+        self.samples: list[Sample] = []
         self.inflight = 0
-        self.inflight_samples: List[int] = []
+        self.inflight_samples: list[int] = []
         self.max_inflight = 0
         self.t0 = time.perf_counter()
 
@@ -137,13 +136,13 @@ class Collector:
 
     # -- 汇总 --
 
-    def summarize(self, wall_seconds: float) -> Dict[str, Any]:
+    def summarize(self, wall_seconds: float) -> dict[str, Any]:
         with self._lock:
             samples = list(self.samples)
             inflight = list(self.inflight_samples)
             max_inflight = self.max_inflight
 
-        def block(rows: List[Sample]) -> Dict[str, Any]:
+        def block(rows: list[Sample]) -> dict[str, Any]:
             lat = sorted(s.latency_ms for s in rows)
             ok = sum(1 for s in rows if s.ok)
             rl = sum(1 for s in rows if s.rate_limited)
@@ -166,12 +165,12 @@ class Collector:
                 "ttft_p95_ms": round(percentile(ttft, 95), 1) if ttft else None,
             }
 
-        by_scenario: Dict[str, Any] = {}
+        by_scenario: dict[str, Any] = {}
         for name in sorted({s.name for s in samples}):
             by_scenario[name] = block([s for s in samples if s.name == name])
 
-        status_dist: Dict[str, int] = {}
-        errors: Dict[str, int] = {}
+        status_dist: dict[str, int] = {}
+        errors: dict[str, int] = {}
         for s in samples:
             key = str(s.status) if s.status else "conn_error"
             status_dist[key] = status_dist.get(key, 0) + 1
@@ -198,7 +197,7 @@ class Collector:
 # ════════════════════════════════════════════════════════════
 
 class ScenarioPicker:
-    def __init__(self, weights: Dict[str, int]) -> None:
+    def __init__(self, weights: dict[str, int]) -> None:
         self.names = [n for n, w in weights.items() if w > 0]
         self.weights = [weights[n] for n in self.names]
         if not self.names:
@@ -214,7 +213,7 @@ def pick_message(rng: random.Random, turns: int) -> str:
     return rng.choice(QUESTIONS)
 
 
-def build_headers(api_key: str, idem: bool = False) -> Dict[str, str]:
+def build_headers(api_key: str, idem: bool = False) -> dict[str, str]:
     h = {"Content-Type": "application/json"}
     if api_key:
         h["X-API-Key"] = api_key
@@ -241,7 +240,7 @@ async def _run_async(cfg: argparse.Namespace, col: Collector) -> None:
             col.sample_inflight()
             await asyncio.sleep(0.1)
 
-    async def one_request(client: "httpx.AsyncClient", name: str,
+    async def one_request(client: httpx.AsyncClient, name: str,
                           session_id: str, turns: int) -> None:
         started = time.perf_counter()
         rel = col.now()
@@ -340,8 +339,8 @@ async def _run_async(cfg: argparse.Namespace, col: Collector) -> None:
 # ════════════════════════════════════════════════════════════
 
 def _stdlib_request(conn_factory, method: str, path: str,
-                    body: Optional[bytes], headers: Dict[str, str],
-                    sse: bool) -> Tuple[int, bool, Optional[float], str, bool]:
+                    body: bytes | None, headers: dict[str, str],
+                    sse: bool) -> tuple[int, bool, float | None, str, bool]:
     """返回 (status, ok, ttft_ms, error, done_seen)。"""
     started = time.perf_counter()
     conn = conn_factory()
@@ -353,7 +352,7 @@ def _stdlib_request(conn_factory, method: str, path: str,
             resp.read()
             return status, False, None, f"HTTP {status}", False
         if not sse:
-            raw = resp.read()
+            _raw = resp.read()
             return status, True, None, "", False
         ttft, done, err = None, False, ""
         for raw_line in resp:
@@ -459,10 +458,10 @@ def _run_threads(cfg: argparse.Namespace, col: Collector) -> None:
 # --profile：服务端 metrics + 本机进程资源
 # ════════════════════════════════════════════════════════════
 
-PROFILE_SAMPLES: List[Dict[str, Any]] = []
+PROFILE_SAMPLES: list[dict[str, Any]] = []
 
 
-def _proc_snapshot(name_filter: str) -> Dict[str, Any]:
+def _proc_snapshot(name_filter: str) -> dict[str, Any]:
     if not HAVE_PSUTIL:
         return {"psutil": False}
     rows = []
@@ -482,8 +481,8 @@ def _proc_snapshot(name_filter: str) -> Dict[str, Any]:
             "procs": rows[:16]}
 
 
-def _parse_prom(text: str, keys: Tuple[str, ...]) -> Dict[str, float]:
-    out: Dict[str, float] = {}
+def _parse_prom(text: str, keys: tuple[str, ...]) -> dict[str, float]:
+    out: dict[str, float] = {}
     for line in text.splitlines():
         if line.startswith("#") or not line.strip():
             continue
@@ -506,7 +505,7 @@ METRIC_KEYS = ("http_requests_total", "rate_limit_events_total",
 def _profile_loop_sync(cfg: argparse.Namespace, stop_at: float) -> None:
     import urllib.request
     while time.perf_counter() < stop_at:
-        snap: Dict[str, Any] = {"t": round(time.perf_counter(), 2),
+        snap: dict[str, Any] = {"t": round(time.perf_counter(), 2),
                                 "proc": _proc_snapshot(cfg.proc_filter)}
         try:
             with urllib.request.urlopen(cfg.host.rstrip("/") + "/api/metrics",
@@ -522,7 +521,7 @@ def _profile_loop_sync(cfg: argparse.Namespace, stop_at: float) -> None:
 async def _profile_loop_async(cfg: argparse.Namespace, stop_at: float) -> None:
     import asyncio
     while time.perf_counter() < stop_at:
-        snap: Dict[str, Any] = {"t": round(time.perf_counter(), 2),
+        snap: dict[str, Any] = {"t": round(time.perf_counter(), 2),
                                 "proc": _proc_snapshot(cfg.proc_filter)}
         try:
             async with httpx.AsyncClient(base_url=cfg.host, timeout=5) as c:
@@ -538,11 +537,11 @@ async def _profile_loop_async(cfg: argparse.Namespace, stop_at: float) -> None:
 # 报告输出
 # ════════════════════════════════════════════════════════════
 
-def _fmt_row(cells: List[str], widths: List[int]) -> str:
+def _fmt_row(cells: list[str], widths: list[int]) -> str:
     return "  ".join(c.ljust(w) for c, w in zip(cells, widths)).rstrip()
 
 
-def print_report(report: Dict[str, Any], cfg: argparse.Namespace) -> None:
+def print_report(report: dict[str, Any], cfg: argparse.Namespace) -> None:
     o = report["overall"]
     print("")
     print("=" * 78)
@@ -553,7 +552,7 @@ def print_report(report: Dict[str, Any], cfg: argparse.Namespace) -> None:
     print(f"users         : {cfg.users}   ramp: {cfg.ramp}s   "
           f"duration: {cfg.duration}s   think: "
           f"{cfg.think_min}-{cfg.think_max}s")
-    print(f"weights       : " + ", ".join(f"{k}={v}" for k, v in
+    print("weights       : " + ", ".join(f"{k}={v}" for k, v in
                                           cfg.weights.items() if v))
     print(f"wall time     : {report['wall_seconds']}s")
     print(f"mock_llm env  : MOCK_LLM={os.environ.get('MOCK_LLM', '(unset)')} "
@@ -607,7 +606,7 @@ def print_report(report: Dict[str, Any], cfg: argparse.Namespace) -> None:
     print("=" * 78)
 
 
-def write_csv(path: str, report: Dict[str, Any]) -> None:
+def write_csv(path: str, report: dict[str, Any]) -> None:
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["scenario", "requests", "ok", "failed", "rate_limited_429",
@@ -626,10 +625,10 @@ def write_csv(path: str, report: Dict[str, Any]) -> None:
 # CLI
 # ════════════════════════════════════════════════════════════
 
-def parse_weights(raw: List[str]) -> Dict[str, int]:
+def parse_weights(raw: list[str]) -> dict[str, int]:
     if not raw:
         return dict(DEFAULT_WEIGHTS)
-    out = {k: 0 for k in DEFAULT_WEIGHTS}
+    out = dict.fromkeys(DEFAULT_WEIGHTS, 0)
     for item in raw:
         for pair in item.split(","):
             if not pair.strip():
@@ -681,7 +680,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     cfg = build_parser().parse_args(argv)
     cfg.weights = parse_weights(cfg.weights)
     if cfg.users < 1:

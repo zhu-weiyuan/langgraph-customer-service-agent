@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Unit tests for message trimming (no LLM required).
 
 Tests the _trim_messages helper that prevents unbounded checkpoint growth.
@@ -7,7 +6,9 @@ Ref: docs.langchain.com/oss/python/langgraph/add-memory
 """
 
 import unittest
-from langchain_core.messages import HumanMessage, AIMessage
+
+from langchain_core.messages import AIMessage, HumanMessage
+
 from agent.nodes import _trim_messages
 
 

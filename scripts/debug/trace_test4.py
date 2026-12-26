@@ -1,7 +1,8 @@
 import sys
+
 sys.path.insert(0, '.')
 
-from agent.context_assembler import TokenBudgetAllocator, ContextPiece, ContextAssembler
+from agent.context_assembler import ContextAssembler, TokenBudgetAllocator
 
 # Patch to trace allocation decisions
 orig_add = TokenBudgetAllocator._add_piece
@@ -46,7 +47,7 @@ asem4 = ContextAssembler(allocator=alloc4)
 bundle4 = asem4.assemble(state4, "Reset not working", '')
 sys4 = bundle4.messages[0]['content']
 
-print(f"\n=== RESULT ===")
+print("\n=== RESULT ===")
 print(f"Has Official solution: {'Official solution' in sys4}")
 print(f"Has Step-by-step guide: {'Step-by-step guide' in sys4}")
 print(f"Has Unverified user tip: {'Unverified user tip' in sys4}")

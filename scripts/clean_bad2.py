@@ -1,9 +1,11 @@
-# -*- coding: utf-8 -*-
-import sys, os
+import os
+import sys
+
 sys.stdout.reconfigure(encoding='utf-8')
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import psycopg
+
 from agent.runtime_db import database_url
 
 conn = psycopg.connect(database_url(), autocommit=True)

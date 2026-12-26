@@ -1,12 +1,12 @@
-# -*- coding: utf-8 -*-
 """Build a resumable, on-disk cache of strict LLM query rewrites for evaluation."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from agent.agentic_vector_llm_rag import _load_rewrite_cache, _rewrite_queries
+
 from eval.benchmark_enriched import ENRICHED_BENCHMARK_DATASET
-from agent.agentic_vector_llm_rag import _rewrite_queries, _load_rewrite_cache
 
 
 def main() -> None:

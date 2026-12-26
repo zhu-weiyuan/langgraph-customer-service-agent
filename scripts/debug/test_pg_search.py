@@ -1,7 +1,8 @@
 from dotenv import load_dotenv
+
 load_dotenv()
-from agent.vector_rag import _get_embedding
 from agent.pgvector_store import search
+from agent.vector_rag import _get_embedding
 
 vec = _get_embedding('快递几天到')
 print(f'Embedding dim: {len(vec)}')

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Tests for Redis integration module.
 
 Tests cover all 5 Redis data structures and graceful fallback when Redis is unavailable.
@@ -9,7 +8,9 @@ For integration tests against a real Redis instance, set REDIS_URL env var.
 """
 
 import os
+
 import pytest
+
 from agent.redis_cache import RedisClient, get_redis
 
 

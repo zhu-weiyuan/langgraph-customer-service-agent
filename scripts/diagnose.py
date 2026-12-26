@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 scripts/diagnose.py — 一键真实环境诊断（启动服务器之前运行）。
 
@@ -16,7 +15,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import importlib
-import io
 import json
 import os
 import re
@@ -24,8 +22,8 @@ import sqlite3
 import sys
 import time
 import traceback
-import urllib.request
 import urllib.error
+import urllib.request
 
 # ── 项目根目录定位 + cwd 归一（相对路径 data/trace.db 等依赖 cwd）─────
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -103,7 +101,7 @@ def compact_tb(exc: BaseException, frames: int = 4) -> str:
 def load_dotenv_fallback(path: str) -> int:
     """手动解析 .env（python-dotenv 缺席时兜底），返回加载条数。"""
     count = 0
-    with io.open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
@@ -200,7 +198,7 @@ def check_deps() -> dict:
     # AsyncSqliteSaver（checkpointer 关键路径）
     try:
         m = importlib.import_module("langgraph.checkpoint.sqlite.aio")
-        getattr(m, "AsyncSqliteSaver")
+        m.AsyncSqliteSaver  # noqa: B018
         present["checkpoint_sqlite"] = True
         ok(g, "langgraph.checkpoint.sqlite (AsyncSqliteSaver)", "可导入")
     except Exception as exc:
@@ -490,8 +488,9 @@ def check_graph_smoke(imports_ok: bool, llm_ok: bool) -> None:
         return
     try:
         from langgraph.checkpoint.memory import MemorySaver
-        from agent.graph import build_graph
+
         from agent import runner
+        from agent.graph import build_graph
         graph = build_graph(MemorySaver())
         t0 = time.perf_counter()
         result = asyncio.run(runner.run("diag-smoke", "你好", graph=graph, timeout=30))
@@ -502,7 +501,7 @@ def check_graph_smoke(imports_ok: bool, llm_ok: bool) -> None:
             ok(g, "graph.ainvoke", f"{ms:.0f}ms intent={intent} 回复 {len(reply)} 字: {reply[:50]!r}")
         else:
             fail(g, "graph.ainvoke", f"{ms:.0f}ms intent={intent} 但回复为空", "检查 generate_reply 节点日志 / LLM 返回内容")
-    except asyncio.TimeoutError:
+    except TimeoutError:
         fail(g, "graph.ainvoke", "30s 超时", "LLM 太慢或节点死循环；查 GRAPH_TIMEOUT_SECONDS 与网关延迟")
     except Exception as exc:
         fail(g, "graph.ainvoke", compact_tb(exc, 4), "按上方 traceback 定位节点错误")

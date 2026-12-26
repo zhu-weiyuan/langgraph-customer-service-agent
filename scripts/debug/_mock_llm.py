@@ -1,7 +1,10 @@
-# -*- coding: utf-8 -*-
 """Mock LLM server (implements OpenAI-compatible API, returns instant canned replies)."""
-import sys, json, asyncio, os
+import asyncio
+import json
+import sys
+
 from aiohttp import web
+
 
 async def models(request):
     return web.json_response({'data': [{'id': 'mock-model'}], 'object': 'list'})

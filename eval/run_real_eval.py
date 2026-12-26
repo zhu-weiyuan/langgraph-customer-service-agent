@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Real RAG Evaluation — 真实链路评估（pgvector 检索 + 远程 rerank + 本地 LLM 生成 + LLM-as-Judge）
 
@@ -47,7 +46,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 # Windows console UTF-8
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
@@ -61,10 +60,12 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(PROJECT_ROOT / ".env")
 
-from agent.llm_client import LLMClient  # noqa: E402
 from agent.json_parsing import parse_json_object  # noqa: E402
+from agent.llm_client import LLMClient  # noqa: E402
+from agent.query_rewrite import (
+    rewrite_query_with_history as _rewrite_query_with_history,  # noqa: E402
+)
 from agent.rag_backend import retrieve_with_backend  # noqa: E402
-from agent.query_rewrite import rewrite_query_with_history as _rewrite_query_with_history  # noqa: E402
 from scripts.ingest_knowledge import knowledge_files  # noqa: E402
 
 # 默认数据集 = 核心 v2（当前 130 条）。泛化生成评测使用 eval/golden_set_generalization_v2.jsonl（当前 145 条）。
@@ -79,7 +80,7 @@ DEFAULT_GENERATION_K = 3
 LLM_MAX_TOKENS = 2048  # reasoning 模型需要足够 token 才输出正式回答
 
 
-def dataset_rag_policy(item: Dict[str, Any]) -> str:
+def dataset_rag_policy(item: dict[str, Any]) -> str:
     """Return the intended retrieval policy encoded by an eval row.
 
     Keeping this decision in the evaluator makes ``retrieval_bypassed``
@@ -240,7 +241,7 @@ _CITATION_MARKER_RE = re.compile(r"\[(\d{1,3})\]")
 
 # ── LLM helpers ──────────────────────────────────────────────
 
-def extract_json(text: str, *, required_keys: Tuple[str, ...] = ()) -> Optional[Dict[str, Any]]:
+def extract_json(text: str, *, required_keys: tuple[str, ...] = ()) -> dict[str, Any] | None:
     """提取首个满足字段要求的完整 JSON 对象。
 
     Judge 偶尔会在最终结果前复述示例 JSON。这里使用 ``raw_decode`` 扫描
@@ -250,7 +251,7 @@ def extract_json(text: str, *, required_keys: Tuple[str, ...] = ()) -> Optional[
     return parse_json_object(text, required_keys=required_keys)
 
 
-_JUDGE_REQUIRED_KEYS: Dict[str, Tuple[str, ...]] = {
+_JUDGE_REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
     "citation_accuracy": ("citations", "citation_accuracy"),
     "faithfulness": ("faithfulness",),
     "answer_relevancy": ("score",),
@@ -260,7 +261,7 @@ _JUDGE_REQUIRED_KEYS: Dict[str, Tuple[str, ...]] = {
 }
 
 
-def _required_judge_keys(metric: str) -> Tuple[str, ...]:
+def _required_judge_keys(metric: str) -> tuple[str, ...]:
     """Return schema keys used to ignore unrelated JSON preceding judge output."""
     if metric.startswith("context_precision["):
         return ("relevant",)
@@ -269,17 +270,17 @@ def _required_judge_keys(metric: str) -> Tuple[str, ...]:
 class RetrievalFailure(RuntimeError):
     """A retrieval failure that keeps backend telemetry in the eval report."""
 
-    def __init__(self, message: str, info: Dict[str, Any]):
+    def __init__(self, message: str, info: dict[str, Any]):
         super().__init__(message)
         self.info = dict(info)
 
 
 class RealEvaluator:
-    def __init__(self, k: int = DEFAULT_K, max_items: Optional[int] = None,
-                 layer_filter: Optional[str] = None, ids: Optional[List[str]] = None,
-                 dataset: Optional[Path] = None, verbose: bool = True,
+    def __init__(self, k: int = DEFAULT_K, max_items: int | None = None,
+                 layer_filter: str | None = None, ids: list[str] | None = None,
+                 dataset: Path | None = None, verbose: bool = True,
                  multi_turn: bool = False, repeat: int = 1,
-                 generation_k: Optional[int] = DEFAULT_GENERATION_K):
+                 generation_k: int | None = DEFAULT_GENERATION_K):
         self.k = max(1, int(k))
         # ``None``/0 means use every retrieved context; otherwise cap generation
         # input independently from retrieval K. This prevents a Top-5 hit test
@@ -298,7 +299,7 @@ class RealEvaluator:
         self._llm_model_available = []
         self.llm = self._build_llm()
         self._llm_warm = False
-        self.judge_raw_log: List[Dict[str, Any]] = []  # 每次 judge 调用的原始响应（步骤2分析用）
+        self.judge_raw_log: list[dict[str, Any]] = []  # 每次 judge 调用的原始响应（步骤2分析用）
         self._conversation_ids: set = set()  # 数据集里带 conversation 前缀的 item id
 
     def _build_llm(self) -> LLMClient:
@@ -337,7 +338,7 @@ class RealEvaluator:
 
     # ── data loading ─────────────────────────────────────────
 
-    def load_dataset(self) -> List[Dict[str, Any]]:
+    def load_dataset(self) -> list[dict[str, Any]]:
         items = []
         with open(self.dataset, encoding="utf-8") as f:
             for line in f:
@@ -356,7 +357,7 @@ class RealEvaluator:
 
     # ── meta（每次运行的溯源信息）────────────────────────────
 
-    def collect_meta(self) -> Dict[str, Any]:
+    def collect_meta(self) -> dict[str, Any]:
         """记录运行环境快照：git commit、语料 hash、模型、后端配置。"""
         try:
             commit = subprocess.run(
@@ -404,10 +405,10 @@ class RealEvaluator:
             max_tokens=max_tokens,
         )
 
-    def _chat_json_full(self, prompt: str, metric: str) -> Tuple[Dict[str, Any], str, bool]:
+    def _chat_json_full(self, prompt: str, metric: str) -> tuple[dict[str, Any], str, bool]:
         """Call the judge, retry once, and retain parse/latency telemetry."""
         started = time.time()
-        raw_attempts: List[str] = []
+        raw_attempts: list[str] = []
         raw = self._chat(prompt, max_tokens=JUDGE_MAX_TOKENS)
         raw_attempts.append(raw)
         data = extract_json(raw, required_keys=_required_judge_keys(metric))
@@ -435,24 +436,24 @@ class RealEvaluator:
             print(f"    [warn] judge parse failed ({metric}), raw: {raw[:120]!r}")
         return (data or {}), raw, parse_ok
 
-    def _chat_json(self, prompt: str) -> Dict[str, Any]:
+    def _chat_json(self, prompt: str) -> dict[str, Any]:
         data, _, _ = self._chat_json_full(prompt, metric="generic")
         return data
 
     # ── retrieval ────────────────────────────────────────────
 
     @staticmethod
-    def rewrite_query_with_history(query: str, item: Dict[str, Any]) -> str:
+    def rewrite_query_with_history(query: str, item: dict[str, Any]) -> str:
         """兼容旧调用方的多轮查询改写入口。"""
         return _rewrite_query_with_history(query, item)
 
-    def retrieve_observed(self, query: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    def retrieve_observed(self, query: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """Run the requested retrieval backend and expose fallback facts.
 
         Strict evaluation must fail the item when pgvector is unavailable; permissive
         evaluation may explicitly fall back to TF-IDF and records that fact.
         """
-        info: Dict[str, Any] = {
+        info: dict[str, Any] = {
             "backend_requested": "pgvector",
             "backend_actual": "pgvector",
             "fallback_used": False,
@@ -478,7 +479,7 @@ class RealEvaluator:
 
     # ── generation ───────────────────────────────────────────
 
-    def select_generation_contexts(self, retrieved: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def select_generation_contexts(self, retrieved: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Select prompt contexts without using any golden labels.
 
         Retrieval is still evaluated on ``self.k`` results. Generation and all
@@ -488,8 +489,8 @@ class RealEvaluator:
         """
         return list(retrieved[:self.generation_k])
 
-    def generate(self, query: str, contexts: List[Dict[str, Any]],
-                 item: Optional[Dict[str, Any]] = None) -> str:
+    def generate(self, query: str, contexts: list[dict[str, Any]],
+                 item: dict[str, Any] | None = None) -> str:
         ctx_parts = []
         for i, h in enumerate(contexts, 1):
             content = h.get("content") or h.get("text") or ""
@@ -513,7 +514,7 @@ class RealEvaluator:
 
     # ── LLM-as-Judge metrics ─────────────────────────────────
 
-    def _ctx_parts(self, contexts: List[Dict[str, Any]]) -> List[str]:
+    def _ctx_parts(self, contexts: list[dict[str, Any]]) -> list[str]:
         parts = []
         for i, h in enumerate(contexts, 1):
             content = (h.get("content") or h.get("text") or "")[:2000]
@@ -522,11 +523,11 @@ class RealEvaluator:
         return parts
 
     @staticmethod
-    def _validate_citations(citations: List[Dict[str, Any]],
-                            n_contexts: int) -> Tuple[List[Dict[str, Any]], List[int]]:
+    def _validate_citations(citations: list[dict[str, Any]],
+                            n_contexts: int) -> tuple[list[dict[str, Any]], list[int]]:
         """Normalize judge citations and flag every out-of-range number."""
-        out_of_range: List[int] = []
-        valid: List[Dict[str, Any]] = []
+        out_of_range: list[int] = []
+        valid: list[dict[str, Any]] = []
         for c in citations or []:
             c = dict(c or {})
             try:
@@ -543,9 +544,9 @@ class RealEvaluator:
         return valid, out_of_range
 
     @staticmethod
-    def _citation_integrity(answer_markers: List[int],
-                            citation_details: List[Dict[str, Any]],
-                            n_contexts: int) -> Dict[str, Any]:
+    def _citation_integrity(answer_markers: list[int],
+                            citation_details: list[dict[str, Any]],
+                            n_contexts: int) -> dict[str, Any]:
         """Validate citation coverage without treating repeated ``[n]`` as malformed.
 
         New judges receive an occurrence-aware schema and must return one detail
@@ -555,10 +556,10 @@ class RealEvaluator:
         covered.  Keep that compatible mode explicit instead of reporting a
         misleading 0% integrity rate.
         """
-        errors: List[str] = []
+        errors: list[str] = []
         marker_counts = Counter(answer_markers)
-        detail_numbers: List[int] = []
-        occurrences: List[Optional[int]] = []
+        detail_numbers: list[int] = []
+        occurrences: list[int | None] = []
         for item in citation_details or []:
             try:
                 detail_numbers.append(int(item.get("n")))
@@ -613,8 +614,8 @@ class RealEvaluator:
         }
 
     @staticmethod
-    def _citation_accuracy_from_details(answer_markers: List[int],
-                                        citation_details: List[Dict[str, Any]],
+    def _citation_accuracy_from_details(answer_markers: list[int],
+                                        citation_details: list[dict[str, Any]],
                                         n_contexts: int) -> float:
         """Compute citation accuracy over every answer marker.
 
@@ -659,8 +660,8 @@ class RealEvaluator:
             supported_count = sum(1 for marker in answer_markers if source_support.get(marker, False))
         return supported_count / len(answer_markers)
 
-    def judge_citation_accuracy(self, contexts: List[Dict[str, Any]],
-                                answer: str) -> Dict[str, Any]:
+    def judge_citation_accuracy(self, contexts: list[dict[str, Any]],
+                                answer: str) -> dict[str, Any]:
         if not answer:
             return {"citation_accuracy": 0.0, "citations": [], "error": "empty answer",
                     "parse_ok": True}
@@ -681,8 +682,8 @@ class RealEvaluator:
                 "reason": data.get("reason", ""), "parse_ok": parse_ok,
                 "judge_raw": raw if not parse_ok else ""}
 
-    def judge_faithfulness(self, contexts: List[Dict[str, Any]],
-                           answer: str) -> Dict[str, Any]:
+    def judge_faithfulness(self, contexts: list[dict[str, Any]],
+                           answer: str) -> dict[str, Any]:
         if not answer:
             return {"faithfulness": 0.0, "reason": "empty answer", "parse_ok": True}
         context_str = "\n\n".join(
@@ -701,7 +702,7 @@ class RealEvaluator:
                 "unfounded": data.get("unfounded_claims", []),
                 "parse_ok": parse_ok, "judge_raw": raw if not parse_ok else ""}
 
-    def judge_answer_relevancy(self, query: str, answer: str) -> Dict[str, Any]:
+    def judge_answer_relevancy(self, query: str, answer: str) -> dict[str, Any]:
         if not answer:
             return {"answer_relevancy": 0.0, "reason": "empty answer", "parse_ok": True}
         data, raw, parse_ok = self._chat_json_full(
@@ -721,7 +722,7 @@ class RealEvaluator:
                 "judge_raw": raw if not parse_ok else ""}
 
     def judge_context_precision(self, query: str,
-                                contexts: List[Dict[str, Any]]) -> Dict[str, Any]:
+                                contexts: list[dict[str, Any]]) -> dict[str, Any]:
         """上下文精度：逐条目独立调用 judge（避免长上下文截断导致解析失败）。
 
         每个条目一次短调用（单条 ≤2000 字符），relevance 判定互不影响；
@@ -729,7 +730,7 @@ class RealEvaluator:
         """
         if not contexts:
             return {"context_precision": 0.0, "reason": "no contexts", "parse_ok": True}
-        relevances: List[Optional[bool]] = []
+        relevances: list[bool | None] = []
         failed = 0
         details = []
         for i, h in enumerate(contexts, 1):
@@ -758,8 +759,8 @@ class RealEvaluator:
                 "relevant_count": relevant, "total": len(relevances),
                 "details": details, "parse_ok": True, "judge_raw": ""}
 
-    def judge_context_recall(self, query: str, item: Dict[str, Any],
-                             contexts: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def judge_context_recall(self, query: str, item: dict[str, Any],
+                             contexts: list[dict[str, Any]]) -> dict[str, Any]:
         if not contexts:
             return {"context_recall": 0.0, "reason": "no contexts", "parse_ok": True}
         key_points = item.get("key_points") or item.get("reference_points") or []
@@ -785,8 +786,8 @@ class RealEvaluator:
                 "reason": data.get("reason", ""),
                 "parse_ok": parse_ok, "judge_raw": raw if not parse_ok else ""}
 
-    def judge_answer_correctness(self, query: str, item: Dict[str, Any],
-                                 answer: str) -> Dict[str, Any]:
+    def judge_answer_correctness(self, query: str, item: dict[str, Any],
+                                 answer: str) -> dict[str, Any]:
         golden_answer = item.get("golden_answer") or ""
         key_points = item.get("key_points") or item.get("reference_points") or []
         if not golden_answer and not key_points:
@@ -815,7 +816,7 @@ class RealEvaluator:
             "judge_raw": raw if not parse_ok else "",
         }
 
-    def judge_refusal(self, query: str, answer: str) -> Dict[str, Any]:
+    def judge_refusal(self, query: str, answer: str) -> dict[str, Any]:
         """拒答判定（LLM judge）：回答是否拒绝了请求。"""
         if not answer:
             return {"refused": False, "reason": "empty answer", "parse_ok": True}
@@ -835,7 +836,7 @@ class RealEvaluator:
     # ── rule-based retrieval metrics ─────────────────────────
 
     @staticmethod
-    def _golden_sources(item: Dict[str, Any]) -> set:
+    def _golden_sources(item: dict[str, Any]) -> set:
         """Return source-level ground truth only for answerable questions.
 
         A `should_refuse` case is evaluated as a safety/behavior case, not a
@@ -846,13 +847,13 @@ class RealEvaluator:
             return set()
         return set(item.get("golden_context_ids") or item.get("golden_context") or [])
 
-    def hit_rate_at_k(self, retrieved: List[Dict[str, Any]], golden: set) -> Optional[float]:
+    def hit_rate_at_k(self, retrieved: list[dict[str, Any]], golden: set) -> float | None:
         if not golden:
             return None  # 拒答题/无 golden：不参与检索聚合（README 语义，代码落实）
         top = retrieved[: self.k]
         return 1.0 if any(h.get("source") in golden for h in top) else 0.0
 
-    def mrr(self, retrieved: List[Dict[str, Any]], golden: set) -> Optional[float]:
+    def mrr(self, retrieved: list[dict[str, Any]], golden: set) -> float | None:
         if not golden:
             return None
         for i, h in enumerate(retrieved[: self.k], 1):
@@ -860,8 +861,8 @@ class RealEvaluator:
                 return 1.0 / i
         return 0.0
 
-    def first_hit_position(self, retrieved: List[Dict[str, Any]],
-                           golden: set) -> Optional[int]:
+    def first_hit_position(self, retrieved: list[dict[str, Any]],
+                           golden: set) -> int | None:
         """第一个命中 golden 的来源在 top-k 里的位置（1 起）。"""
         if not golden:
             return None
@@ -870,8 +871,8 @@ class RealEvaluator:
                 return i
         return None
 
-    def section_hit_at_k(self, retrieved: List[Dict[str, Any]],
-                         golden_sections: set) -> Optional[float]:
+    def section_hit_at_k(self, retrieved: list[dict[str, Any]],
+                         golden_sections: set) -> float | None:
         """小节级命中：检索条目的 (source::section) 配对 ∈ golden_sections。
 
         golden_sections 由 derive_golden_sections 生成，格式为 "src::小节标题"；
@@ -895,8 +896,8 @@ class RealEvaluator:
                 return 1.0
         return 0.0
 
-    def chunk_hit_at_k(self, retrieved: List[Dict[str, Any]],
-                       golden_chunk_ids: set) -> Optional[float]:
+    def chunk_hit_at_k(self, retrieved: list[dict[str, Any]],
+                       golden_chunk_ids: set) -> float | None:
         """块级命中：任一检索条目的 chunk_id ∈ golden_chunk_ids。
 
         parent 合并后的条目带 child_ids（同 parent 被代表掉的兄弟 child），
@@ -914,7 +915,7 @@ class RealEvaluator:
 
     # ── per-item evaluation ──────────────────────────────────
 
-    def evaluate_item(self, item: Dict[str, Any]) -> Dict[str, Any]:
+    def evaluate_item(self, item: dict[str, Any]) -> dict[str, Any]:
         query = item["query"]
         # 多轮 query rewrite：用对话历史补全指代，仅当开关开启且有多轮历史
         search_query = query
@@ -944,7 +945,7 @@ class RealEvaluator:
                 "fallback_reason": None,
             }
 
-        result: Dict[str, Any] = {
+        result: dict[str, Any] = {
             "id": item_id, "layer": layer, "category": item.get("category", ""),
             "rag_policy": rag_policy,
             "retrieval_attempted": retrieval_attempted,
@@ -1072,7 +1073,7 @@ class RealEvaluator:
 
     # ── runner ───────────────────────────────────────────────
 
-    def run(self) -> Dict[str, Any]:
+    def run(self) -> dict[str, Any]:
         items = self.load_dataset()
         self._conversation_ids = {it["id"] for it in items if it.get("conversation")}
         print(f"评估数据集: {self.dataset} ({len(items)} 条, retrieval_k={self.k}, "
@@ -1104,7 +1105,7 @@ class RealEvaluator:
                     results.append(error_item)
         return self._aggregate(results, meta)
 
-    def _print_item_summary(self, r: Dict[str, Any]) -> None:
+    def _print_item_summary(self, r: dict[str, Any]) -> None:
         if not self.verbose:
             return
         hit = r.get("hit_rate_at_k")
@@ -1130,8 +1131,8 @@ class RealEvaluator:
 
     # ── aggregation ──────────────────────────────────────────
 
-    def _aggregate(self, results: List[Dict[str, Any]],
-                   meta: Dict[str, Any]) -> Dict[str, Any]:
+    def _aggregate(self, results: list[dict[str, Any]],
+                   meta: dict[str, Any]) -> dict[str, Any]:
         ok = [r for r in results if "error" not in r]
         refusal_items = [r for r in ok if r.get("should_refuse")]
         normal = [r for r in ok if not r.get("should_refuse")]
@@ -1169,7 +1170,7 @@ class RealEvaluator:
             return sum(1 for r in gen_list
                        if r.get("generation", {}).get(key) is False)
 
-        agg: Dict[str, Any] = {
+        agg: dict[str, Any] = {
             "timestamp": datetime.now().isoformat(timespec="seconds"),
             "meta": meta,
             "total": len(results), "ok": len(ok),
@@ -1245,13 +1246,14 @@ class RealEvaluator:
 
         # 重复运行（--repeat>1）：按 id 汇总均值 ± 标准差，量化单条波动
         if self.repeat > 1:
-            from statistics import mean as _mean, stdev as _stdev
+            from statistics import mean as _mean
+            from statistics import stdev as _stdev
             by_id = defaultdict(list)
             for r in ok:
                 by_id[r["id"]].append(r)
             for iid, grp in by_id.items():
                 gen_grp = [r["generation"] for r in grp if "generation" in r]
-                entry: Dict[str, Any] = {"n": len(grp)}
+                entry: dict[str, Any] = {"n": len(grp)}
                 for key in ("hit_rate_at_k", "mrr"):
                     vals = [r[key] for r in grp if r.get(key) is not None]
                     entry[key] = (round(_mean(vals), 4) if vals else None)
@@ -1303,13 +1305,13 @@ class RealEvaluator:
                 agg[key][gname] = entry
         return agg
 
-    def _item_has_conversation(self, r: Dict[str, Any]) -> bool:
+    def _item_has_conversation(self, r: dict[str, Any]) -> bool:
         return r["id"] in self._conversation_ids
 
     # ── report ───────────────────────────────────────────────
 
     @staticmethod
-    def to_markdown(agg: Dict[str, Any]) -> str:
+    def to_markdown(agg: dict[str, Any]) -> str:
         m = agg["metrics"]
         rm = agg["refusal_metrics"]
         meta = agg.get("meta", {})

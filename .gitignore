@@ -131,3 +131,8 @@ eval/vector_agentic_details.json
 # Local package cache and one-off evaluation scratch
 .pnpm-store/
 .tmp_generic.txt
+
+# Local scratch and step backups
+.tmp/
+config/*.bak-*
+

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 scripts/compare_rag_local.py — 容器内【真实检索】的普通 RAG vs Agentic RAG 对比
 
@@ -30,8 +29,9 @@ import os
 import sys
 import time
 from collections import defaultdict
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Sequence
+from typing import Any
 
 _ROOT = Path(__file__).resolve().parent.parent
 os.chdir(_ROOT)
@@ -67,7 +67,7 @@ def mrr(rel: Sequence[bool]) -> float:
 
 
 # ── 相关性判定:source ∈ golden_context_ids ────────────────────────
-def rel_by_source(hit: Dict[str, Any], golden_ids: Sequence[str]) -> bool:
+def rel_by_source(hit: dict[str, Any], golden_ids: Sequence[str]) -> bool:
     src = str(hit.get("source", "")).lower().replace(".md", "")
     for gid in golden_ids:
         if src == str(gid).lower().replace(".md", ""):
@@ -85,20 +85,20 @@ class Counters:
 
 
 def run_plain(query: str, retriever: LocalRetriever, k: int,
-              c: Counters) -> List[Dict[str, Any]]:
+              c: Counters) -> list[dict[str, Any]]:
     c.retrievals += 1
     return retriever.retrieve(query, top_k=k)[:k]
 
 
 def run_agentic(query: str, retriever: LocalRetriever, k: int, max_rounds: int,
-                min_hits: int, c: Counters) -> List[Dict[str, Any]]:
+                min_hits: int, c: Counters) -> list[dict[str, Any]]:
     """改写多变体 → 多路合并去重 → 命中门控 → 不足再改写 1 轮。"""
     current = query
-    best: List[Dict[str, Any]] = []
+    best: list[dict[str, Any]] = []
     for rnd in range(1, max_rounds + 1):
         c.rewrites += 1
         queries = rewrite(current) or [current]
-        merged: List[Dict[str, Any]] = []
+        merged: list[dict[str, Any]] = []
         seen = set()
         for q in queries:
             c.retrievals += 1
@@ -122,8 +122,8 @@ def run_agentic(query: str, retriever: LocalRetriever, k: int, max_rounds: int,
 
 
 # ── 评测 ───────────────────────────────────────────────────────────
-def evaluate(dataset: List[Dict[str, Any]], retriever: LocalRetriever,
-             k: int, rounds: int, min_hits: int) -> Dict[str, Any]:
+def evaluate(dataset: list[dict[str, Any]], retriever: LocalRetriever,
+             k: int, rounds: int, min_hits: int) -> dict[str, Any]:
     metric_names = ("HitRate", "Recall", "MRR", "Precision")
     # 分层累加:tier -> metric -> {plain, agentic}
     tier_sum = {t: {m: {"plain": 0.0, "agentic": 0.0} for m in metric_names}
@@ -213,7 +213,7 @@ def _fmt(plain: float, agentic: float) -> str:
     return f"{plain:6.3f} | {agentic:6.3f} | {d:+.3f} {_arrow(d)}"
 
 
-def report(res: Dict[str, Any], k: int) -> None:
+def report(res: dict[str, Any], k: int) -> None:
     print("=" * 78)
     print(f"真实检索对比(BM25 本地检索器 · 知识库真实段落) · Top-{k} · N={res['n']}")
     print("=" * 78)
@@ -285,7 +285,7 @@ def main() -> int:
         print("[错误] 评测集为空", file=sys.stderr)
         return 1
 
-    print(f"加载知识库并构建 BM25 索引 ...")
+    print("加载知识库并构建 BM25 索引 ...")
     t0 = time.perf_counter()
     retriever = LocalRetriever()
     print(f"语料段数={len(retriever.corpus)} · 评测集={len(rows)} 条 · "

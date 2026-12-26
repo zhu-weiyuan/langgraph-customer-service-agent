@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 Golden Set 验证脚本 — 捕获所有已知 schema 漂移、字段缺失、ID 重复、chunk 存在性等问题
 
@@ -10,14 +9,13 @@ Golden Set 验证脚本 — 捕获所有已知 schema 漂移、字段缺失、ID
     python scripts/validate_golden_set.py --json             # JSON 输出供 CI 解析
 """
 
-import json
-import os
-import sys
 import argparse
-from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple, Optional
+import json
+import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -74,7 +72,7 @@ class Issue:
     field: str
     message: str
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "severity": self.severity,
             "file": self.file,
@@ -89,8 +87,8 @@ class Issue:
 class ValidationResult:
     file: str
     total_samples: int
-    issues: List[Issue] = field(default_factory=list)
-    stats: Dict[str, Any] = field(default_factory=dict)
+    issues: list[Issue] = field(default_factory=list)
+    stats: dict[str, Any] = field(default_factory=dict)
 
     @property
     def error_count(self) -> int:
@@ -104,7 +102,7 @@ class ValidationResult:
     def info_count(self) -> int:
         return sum(1 for i in self.issues if i.severity == "INFO")
 
-    def to_dict(self) -> Dict:
+    def to_dict(self) -> dict:
         return {
             "file": self.file,
             "total_samples": self.total_samples,
@@ -117,7 +115,7 @@ class ValidationResult:
 
 
 # ─── 工具函数 ─────────────────────────────────────────────────────
-def load_jsonl(path: Path) -> List[Tuple[int, Dict]]:
+def load_jsonl(path: Path) -> list[tuple[int, dict]]:
     """返回 [(line_no, obj), ...]"""
     results = []
     with path.open("r", encoding="utf-8") as f:
@@ -133,7 +131,7 @@ def load_jsonl(path: Path) -> List[Tuple[int, Dict]]:
     return results
 
 
-def load_kb_chunks() -> Set[str]:
+def load_kb_chunks() -> set[str]:
     """Build the real chunk-id manifest from the production chunker.
 
     This intentionally does not guess p/c ranges: guessed IDs can make a
@@ -143,7 +141,7 @@ def load_kb_chunks() -> Set[str]:
         from agent.hybrid_rag import chunk_document
     except Exception:
         return set()
-    chunks: Set[str] = set()
+    chunks: set[str] = set()
     for path in sorted(KB_DIR.glob("*.md")):
         if path.name == "README.md" or path.name.startswith("_"):
             continue
@@ -162,9 +160,9 @@ def load_kb_chunks() -> Set[str]:
 
 # ─── 核心校验器 ──────────────────────────────────────────────────
 class GoldenSetValidator:
-    def __init__(self, kb_chunks: Optional[Set[str]] = None):
+    def __init__(self, kb_chunks: set[str] | None = None):
         self.kb_chunks = kb_chunks or load_kb_chunks()
-        self.seen_ids: Set[str] = set()
+        self.seen_ids: set[str] = set()
 
     def validate_v2(self, path: Path) -> ValidationResult:
         """校验 golden_set_v2.jsonl（generation 核心集）"""
@@ -195,11 +193,11 @@ class GoldenSetValidator:
             id_counter[sample_id] += 1
 
             # 1. 必填字段（长对话样本可能缺 layer/category/difficulty）
-            for field in REQUIRED_FIELDS_V2:
-                if field not in obj:
+            for field_item in REQUIRED_FIELDS_V2:
+                if field_item not in obj:
                     result.issues.append(Issue(
-                        "ERROR", str(path), line_no, sample_id, field,
-                        f"缺失必填字段: {field}"
+                        "ERROR", str(path), line_no, sample_id, field_item,
+                        f"缺失必填字段: {field_item}"
                     ))
                     missing_standard_fields += 1
 
@@ -282,11 +280,11 @@ class GoldenSetValidator:
             ids_in_order.append(sample_id)
 
             # 必填字段
-            for field in REQUIRED_FIELDS_RAG_HARD:
-                if field not in obj:
+            for field_item in REQUIRED_FIELDS_RAG_HARD:
+                if field_item not in obj:
                     result.issues.append(Issue(
-                        "ERROR", str(path), line_no, sample_id, field,
-                        f"缺失必填字段: {field}"
+                        "ERROR", str(path), line_no, sample_id, field_item,
+                        f"缺失必填字段: {field_item}"
                     ))
 
             # 值域校验
@@ -363,7 +361,7 @@ class GoldenSetValidator:
 
     # ─── 具体校验方法 ────────────────────────────────────────────
     def _check_field_values(self, result: ValidationResult, path: Path,
-                            line_no: int, sample_id: str, obj: Dict):
+                            line_no: int, sample_id: str, obj: dict):
         # difficulty
         diff = obj.get("difficulty")
         if diff and diff not in VALID_DIFFICULTIES:
@@ -407,12 +405,12 @@ class GoldenSetValidator:
                                        f"should_refuse 必须是布尔值: {sr}"))
 
         # key_points / reference_points 必须是列表
-        for field in ("key_points", "reference_points", "golden_sections", "golden_chunk_ids",
+        for field_item in ("key_points", "reference_points", "golden_sections", "golden_chunk_ids",
                       "golden_context_ids", "expected_keywords"):
-            val = obj.get(field)
+            val = obj.get(field_item)
             if val is not None and not isinstance(val, list):
-                result.issues.append(Issue("ERROR", str(path), line_no, sample_id, field,
-                                           f"{field} 必须是列表，实际: {type(val).__name__}"))
+                result.issues.append(Issue("ERROR", str(path), line_no, sample_id, field_item,
+                                           f"{field_item} 必须是列表，实际: {type(val).__name__}"))
 
         # conversation 必须是列表且每项含 role/content
         conv = obj.get("conversation")
@@ -433,7 +431,7 @@ class GoldenSetValidator:
                                        "metadata_filter 必须是字典"))
 
     def _check_structure_consistency(self, result: ValidationResult, path: Path,
-                                     line_no: int, sample_id: str, obj: Dict):
+                                     line_no: int, sample_id: str, obj: dict):
         """检测结构不一致：golden_context 类型、reference_points 类型、required_key_points vs key_points"""
         # golden_context 在 v2 中实际上是列表（源文件名列表），这是正常的
         # 但 long-conv-memory 样本的 golden_context 是列表，与其他样本一致 ✓
@@ -480,7 +478,7 @@ class GoldenSetValidator:
                                        "exact-match/multi-hop 类样本建议标注 sg=true（语义鸿沟）"))
 
     def _check_noise_probe(self, result: ValidationResult, path: Path,
-                           line_no: int, sample_id: str, obj: Dict):
+                           line_no: int, sample_id: str, obj: dict):
         is_probe = bool(obj.get("noise_probe"))
         probe_fields = ("base_id", "injected_noise_chunk_id",
                         "injected_noise_source", "noise_position")
@@ -506,7 +504,7 @@ class GoldenSetValidator:
                                        "noise_position", "必须是非负整数"))
 
     def _check_chunk_ids(self, result: ValidationResult, path: Path,
-                         line_no: int, sample_id: str, obj: Dict):
+                         line_no: int, sample_id: str, obj: dict):
         chunk_ids = obj.get("golden_chunk_ids", [])
         for cid in chunk_ids:
             if not isinstance(cid, str):
@@ -525,7 +523,7 @@ class GoldenSetValidator:
                                            f"chunk_id 在当前 KB 扫描中未发现（可能 ingest 后才存在）: {cid}"))
 
     def _check_metadata_filter_consistency(self, result: ValidationResult, path: Path,
-                                           line_no: int, sample_id: str, obj: Dict):
+                                           line_no: int, sample_id: str, obj: dict):
         mf = obj.get("metadata_filter", {})
         gcids = obj.get("golden_context_ids", [])
         if isinstance(mf, dict) and "source" in mf and isinstance(gcids, list):
@@ -536,7 +534,7 @@ class GoldenSetValidator:
                                            f"metadata_filter.source={mf_source} 不在 golden_context_ids={gcids} 中"))
 
     def _check_refusal_format(self, result: ValidationResult, path: Path,
-                              line_no: int, sample_id: str, obj: Dict):
+                              line_no: int, sample_id: str, obj: dict):
         ans = obj.get("golden_answer", "")
         if not isinstance(ans, str):
             result.issues.append(Issue("ERROR", str(path), line_no, sample_id, "golden_answer",
@@ -545,15 +543,14 @@ class GoldenSetValidator:
             result.issues.append(Issue("WARN", str(path), line_no, sample_id, "golden_answer",
                                        f"拒答题建议以「拒绝」开头以便规则匹配: {ans[:50]}"))
 
-    def _check_id_continuity(self, result: ValidationResult, path: Path, ids: List[str]):
+    def _check_id_continuity(self, result: ValidationResult, path: Path, ids: list[str]):
         """检查 ID 是否为连续序列（按前缀分组：nXX, eXX, aXX, hXX）"""
-        from collections import defaultdict
         groups = defaultdict(list)
         for sid in ids:
             # 匹配 n01, e01, a01, h01 等格式
             if len(sid) >= 3 and sid[0] in "neah" and sid[1:].isdigit():
                 groups[sid[0]].append(int(sid[1:]))
-        
+
         for prefix, nums in groups.items():
             nums.sort()
             gaps = []
@@ -564,7 +561,7 @@ class GoldenSetValidator:
                 for a, b in gaps:
                     result.issues.append(Issue("ERROR", str(path), 0, f"{prefix}{a}-{prefix}{b}", "id_continuity",
                                                f"ID 不连续 ({prefix}组): 缺失 {prefix}{a+1} 到 {prefix}{b-1}"))
-        
+
         # 文件顺序不是评测语义的一部分。历史数据可能按题型/风险重新编排，
         # 只要 ID 唯一且各前缀无缺号，就不应因行序变化破坏验证。
 

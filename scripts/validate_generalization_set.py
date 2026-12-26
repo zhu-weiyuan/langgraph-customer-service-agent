@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """Validate the generalization evaluation set without touching runtime data."""
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import sys
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATASET = ROOT / "eval" / "golden_set_generalization_v1.jsonl"
@@ -27,8 +26,8 @@ def normalize_text(value: Any) -> str:
     return re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", str(value or "").lower())
 
 
-def load_jsonl(path: Path) -> List[Dict[str, Any]]:
-    rows: List[Dict[str, Any]] = []
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
     with path.open("r", encoding="utf-8-sig") as fh:
         for line_no, line in enumerate(fh, 1):
             if not line.strip():
@@ -44,11 +43,11 @@ def load_jsonl(path: Path) -> List[Dict[str, Any]]:
     return rows
 
 
-def validate(rows: Iterable[Dict[str, Any]], core_rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+def validate(rows: Iterable[dict[str, Any]], core_rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
     rows = list(rows)
     core_rows = list(core_rows)
-    errors: List[str] = []
-    warnings: List[str] = []
+    errors: list[str] = []
+    warnings: list[str] = []
     required = {
         "id", "layer", "split", "category", "difficulty", "question", "query",
         "golden_answer", "golden_context", "golden_context_ids", "metadata_filter",

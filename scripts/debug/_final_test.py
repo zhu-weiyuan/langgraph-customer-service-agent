@@ -1,5 +1,8 @@
 """Comprehensive test: Vue frontend, ZYW login, SSE streaming."""
-import urllib.request, json, os, sys
+import json
+import sys
+import urllib.request
+
 sys.stdout.reconfigure(encoding='utf-8')
 
 def test(name, fn):
@@ -69,12 +72,12 @@ def test_sse():
     headers = dict(resp.headers)
     assert 'x-accel-buffering' in str(headers).lower(), f'Missing X-Accel-Buffering: {headers}'
     assert 'text/event-stream' in str(headers).lower(), f'Wrong content type: {headers}'
-    
+
     buffer = b''
     token_count = 0
     progress_count = 0
     done = False
-    
+
     while not done:
         chunk = resp.read(4096)
         if not chunk:
@@ -100,7 +103,7 @@ def test_sse():
         last_line = text.rfind('\n\n')
         if last_line >= 0:
             buffer = buffer[last_line+2:]
-    
+
     resp.close()
     print(f'  progress={progress_count}, token={token_count}, done={done}')
     assert token_count > 0, 'No token frames received'

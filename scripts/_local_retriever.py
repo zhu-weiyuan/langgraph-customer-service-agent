@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 scripts/_local_retriever.py — 容器内零依赖真实检索器(BM25 + 规则改写)
 
@@ -31,8 +30,9 @@ import json
 import math
 import re
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 _ROOT = Path(__file__).resolve().parent.parent
 _KNOWLEDGE_DIR = _ROOT / "knowledge"
@@ -48,18 +48,18 @@ _STOPWORDS = {
     "的", "了", "吗", "呢", "啊", "呀", "吧", "哦", "嘛", "怎么", "怎样", "如何",
     "什么", "多久", "多少", "哪", "哪个", "哪里", "哪些", "是不是", "能不能",
     "可以", "请问", "一下", "这个", "那个", "我", "我的", "你", "它", "他",
-    "有", "没", "要", "会", "想", "呀", "咋",
+    "有", "没", "要", "会", "想", "咋",
 }
 
 
-def tokenize(text: str) -> List[str]:
+def tokenize(text: str) -> list[str]:
     """混合分词:CJK 用 bigram+单字,英数字整词+字符。零外部依赖。"""
     if not text:
         return []
     text = text.lower()
     atoms = _TOKEN_SPLIT.findall(text)
-    tokens: List[str] = []
-    cjk_run: List[str] = []
+    tokens: list[str] = []
+    cjk_run: list[str] = []
 
     def _flush_cjk() -> None:
         # 单字
@@ -86,13 +86,13 @@ def tokenize(text: str) -> List[str]:
 # ──────────────────────────────────────────────────────────────────
 # 语料加载:knowledge/*.md → 段
 # ──────────────────────────────────────────────────────────────────
-def load_corpus(knowledge_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
+def load_corpus(knowledge_dir: Path | None = None) -> list[dict[str, Any]]:
     kdir = Path(knowledge_dir) if knowledge_dir else _KNOWLEDGE_DIR
-    corpus: List[Dict[str, Any]] = []
+    corpus: list[dict[str, Any]] = []
     for md in sorted(kdir.glob("*.md")):
         source = md.stem
         title = source
-        buf: List[str] = []
+        buf: list[str] = []
         for line in md.read_text(encoding="utf-8").splitlines():
             if line.startswith("## "):
                 if buf:
@@ -122,12 +122,12 @@ class BM25:
         self.N = len(self.docs_tokens)
         self.doc_len = [len(t) for t in self.docs_tokens]
         self.avgdl = (sum(self.doc_len) / self.N) if self.N else 0.0
-        self.tf: List[Counter] = [Counter(t) for t in self.docs_tokens]
+        self.tf: list[Counter] = [Counter(t) for t in self.docs_tokens]
         df: Counter = Counter()
         for c in self.tf:
             df.update(c.keys())
         # BM25 idf(带 +1 平滑,恒为正,避免高频词负分)
-        self.idf: Dict[str, float] = {
+        self.idf: dict[str, float] = {
             term: math.log(1 + (self.N - n + 0.5) / (n + 0.5))
             for term, n in df.items()
         }
@@ -145,7 +145,7 @@ class BM25:
             s += idf * (f * (self.k1 + 1)) / (denom if denom else 1.0)
         return s
 
-    def search(self, query_tokens: Sequence[str], top_k: int) -> List[tuple]:
+    def search(self, query_tokens: Sequence[str], top_k: int) -> list[tuple]:
         scored = [(i, self.score(query_tokens, i)) for i in range(self.N)]
         scored = [(i, sc) for i, sc in scored if sc > 0.0]
         scored.sort(key=lambda x: x[1], reverse=True)
@@ -156,7 +156,7 @@ class BM25:
 # 检索器
 # ──────────────────────────────────────────────────────────────────
 class LocalRetriever:
-    def __init__(self, knowledge_dir: Optional[Path] = None) -> None:
+    def __init__(self, knowledge_dir: Path | None = None) -> None:
         self.corpus = load_corpus(knowledge_dir)
         # 标题权重更高:标题重复 2 次拼进可检索文本
         self._doc_tokens = [
@@ -164,9 +164,9 @@ class LocalRetriever:
         ]
         self.bm25 = BM25(self._doc_tokens)
 
-    def retrieve(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
+    def retrieve(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
         qt = tokenize(query)
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
         for idx, score in self.bm25.search(qt, top_k):
             c = self.corpus[idx]
             results.append({"title": c["title"], "text": c["text"],
@@ -177,7 +177,7 @@ class LocalRetriever:
 # ──────────────────────────────────────────────────────────────────
 # 规则改写(模拟 Agentic Query Rewrite,无 LLM)
 # ──────────────────────────────────────────────────────────────────
-def _load_synonyms() -> Dict[str, List[str]]:
+def _load_synonyms() -> dict[str, list[str]]:
     if _SYNONYMS_PATH.exists():
         try:
             return json.loads(_SYNONYMS_PATH.read_text(encoding="utf-8"))
@@ -201,7 +201,7 @@ def _strip_question_words(query: str) -> str:
 def _keyword_extract(query: str) -> str:
     """抽取有信息量的词:英数字 token + 长度≥2 的中文段。"""
     atoms = re.findall(r"[a-zA-Z0-9]+|[一-鿿]+", query.lower())
-    kept: List[str] = []
+    kept: list[str] = []
     for a in atoms:
         if re.match(r"[a-zA-Z0-9]+", a):
             kept.append(a)
@@ -214,7 +214,7 @@ def _keyword_extract(query: str) -> str:
     return " ".join(kept)
 
 
-def rewrite(query: str, max_variants: int = 3) -> List[str]:
+def rewrite(query: str, max_variants: int = 3) -> list[str]:
     """规则改写:返回 [原query, 变体...](去重)。模拟 Agentic 多变体召回。
 
     变体来源:
@@ -222,10 +222,10 @@ def rewrite(query: str, max_variants: int = 3) -> List[str]:
       2) 疑问词/语气词剥离后的关键词串
       3) 纯关键词抽取串
     """
-    variants: List[str] = [query]
+    variants: list[str] = [query]
 
     # 1) 同义词扩展:命中的原词 → 追加"原query + 同义词"变体
-    syn_terms: List[str] = []
+    syn_terms: list[str] = []
     for k, vs in _SYNONYMS.items():
         if k in query:
             syn_terms.extend(vs)
@@ -243,7 +243,7 @@ def rewrite(query: str, max_variants: int = 3) -> List[str]:
         variants.append(kw)
 
     # 去重、保序、限量
-    out: List[str] = []
+    out: list[str] = []
     for v in variants:
         v = v.strip()
         if v and v not in out:

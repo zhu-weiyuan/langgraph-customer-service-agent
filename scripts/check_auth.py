@@ -1,11 +1,12 @@
-# -*- coding: utf-8 -*-
 """Read app_fastapi.py to find auth mechanism for memory API"""
-import sys, os
+import os
+import sys
+
 sys.stdout.reconfigure(encoding='utf-8')
 base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, base)
 
-src = open(os.path.join(base, 'app_fastapi.py'), 'r', encoding='utf-8').read()
+src = open(os.path.join(base, 'app_fastapi.py'), encoding='utf-8').read()
 lines = src.split('\n')
 
 print(f"File: {os.path.join(base, 'app_fastapi.py')} ({len(lines)} lines)")

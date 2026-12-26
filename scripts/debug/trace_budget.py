@@ -1,6 +1,7 @@
 import sys
+
 sys.path.insert(0, '.')
-from agent.context_assembler import TokenBudgetAllocator, ContextPiece
+from agent.context_assembler import ContextPiece, TokenBudgetAllocator
 
 alloc = TokenBudgetAllocator(context_window=1000, reserved_output=256)
 full = alloc.full_budget  # 744

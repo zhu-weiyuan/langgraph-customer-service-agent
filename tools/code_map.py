@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """Generate a zero-dependency code map for the customer-service agent.
 
 Outputs under docs/code_map/:
@@ -25,7 +24,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "code_map"
@@ -50,8 +49,8 @@ def esc_md(text: Any) -> str:
     return str(text if text is not None else "").replace("|", "\\|").replace("\n", " ")
 
 
-def iter_python_files() -> List[Path]:
-    files: List[Path] = []
+def iter_python_files() -> list[Path]:
+    files: list[Path] = []
     app_file = ROOT / "app_fastapi.py"
     if app_file.exists():
         files.append(app_file)
@@ -73,14 +72,14 @@ def first_doc_line(node: ast.AST) -> str:
 
 class SourceModel:
     def __init__(self) -> None:
-        self.files: List[Path] = iter_python_files()
+        self.files: list[Path] = iter_python_files()
         self.module_names = {module_name(p) for p in self.files}
-        self.paths: Dict[str, Path] = {module_name(p): p for p in self.files}
-        self.trees: Dict[str, ast.Module] = {}
-        self.modules: Dict[str, Dict[str, Any]] = {}
-        self.local_symbols: Dict[str, Dict[str, ast.AST]] = defaultdict(dict)
-        self.imported_symbols: Dict[str, Dict[str, Tuple[str, str]]] = defaultdict(dict)
-        self.parse_errors: List[Dict[str, str]] = []
+        self.paths: dict[str, Path] = {module_name(p): p for p in self.files}
+        self.trees: dict[str, ast.Module] = {}
+        self.modules: dict[str, dict[str, Any]] = {}
+        self.local_symbols: dict[str, dict[str, ast.AST]] = defaultdict(dict)
+        self.imported_symbols: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
+        self.parse_errors: list[dict[str, str]] = []
 
     def build(self) -> None:
         for path in self.files:
@@ -128,8 +127,8 @@ class SourceModel:
             pkg = pkg + node.module.split(".")
         return ".".join(pkg)
 
-    def _extract_imports(self, current: str, tree: ast.Module) -> List[str]:
-        found: List[str] = []
+    def _extract_imports(self, current: str, tree: ast.Module) -> list[str]:
+        found: list[str] = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -137,12 +136,12 @@ class SourceModel:
                         found.append(alias.name)
                     elif "." in alias.name:
                         # e.g. `import agent.memory` imported as package module
-                        parent = alias.name.rsplit(".", 1)[0]
+                        _parent = alias.name.rsplit(".", 1)[0]
                         if alias.name in self.module_names:
                             found.append(alias.name)
             elif isinstance(node, ast.ImportFrom):
                 base = self._resolve_relative_base(current, node)
-                candidates: List[str] = []
+                candidates: list[str] = []
                 if base in self.module_names:
                     candidates.append(base)
                 for alias in node.names:
@@ -163,8 +162,8 @@ class SourceModel:
         # stable unique
         return list(dict.fromkeys(found))
 
-    def _extract_routes(self, tree: ast.Module) -> List[Dict[str, Any]]:
-        routes: List[Dict[str, Any]] = []
+    def _extract_routes(self, tree: ast.Module) -> list[dict[str, Any]]:
+        routes: list[dict[str, Any]] = []
         for node in tree.body:
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -187,15 +186,15 @@ class SourceModel:
                         })
         return routes
 
-    def module_imports(self, name: str) -> List[str]:
+    def module_imports(self, name: str) -> list[str]:
         return list(self.modules.get(name, {}).get("imports", []))
 
     # ── call extraction ────────────────────────────────────────────
-    def direct_calls(self, module: str, func_name: str) -> List[str]:
+    def direct_calls(self, module: str, func_name: str) -> list[str]:
         node = self.local_symbols.get(module, {}).get(func_name)
         if node is None:
             return []
-        names: List[str] = []
+        names: list[str] = []
         for sub in ast.walk(node):
             if not isinstance(sub, ast.Call):
                 continue
@@ -218,15 +217,15 @@ class SourceModel:
         }
         return [n for n in dict.fromkeys(names) if n not in skip]
 
-    def resolve_call(self, module: str, name: str) -> Optional[Tuple[str, str]]:
+    def resolve_call(self, module: str, name: str) -> tuple[str, str] | None:
         if name in self.local_symbols.get(module, {}):
             return (module, name)
         if name in self.imported_symbols.get(module, {}):
             return self.imported_symbols[module][name]
         return None
 
-    def transitive_refs(self, module: str, func_name: str, depth: int = 2) -> List[str]:
-        results: List[str] = []
+    def transitive_refs(self, module: str, func_name: str, depth: int = 2) -> list[str]:
+        results: list[str] = []
 
         def visit(mod: str, fn_name: str, remaining: int, seen: set) -> None:
             key = (mod, fn_name)
@@ -247,14 +246,14 @@ class SourceModel:
         visit(module, func_name, depth, set())
         return list(dict.fromkeys(results))
 
-    def find_symbol_line(self, module: str, symbol: str) -> Optional[int]:
+    def find_symbol_line(self, module: str, symbol: str) -> int | None:
         node = self.local_symbols.get(module, {}).get(symbol)
         return getattr(node, "lineno", None)
 
-    def async_node_map(self) -> Dict[str, str]:
+    def async_node_map(self) -> dict[str, str]:
         """Read ASYNC_NODES = {'node': afunc, ...} from agent/nodes.py via AST."""
         tree = self.trees.get("agent.nodes")
-        result: Dict[str, str] = {}
+        result: dict[str, str] = {}
         if tree is None:
             return result
         for node in tree.body:
@@ -269,7 +268,7 @@ class SourceModel:
 
 
 # ── Layer grouping ─────────────────────────────────────────────────
-LAYER_SPEC: List[Tuple[str, List[str]]] = [
+LAYER_SPEC: list[tuple[str, list[str]]] = [
     ("入口/API", ["app_fastapi"]),
     ("执行编排", [
         "agent.runner", "agent.graph", "agent.state", "agent.context_assembler",
@@ -322,12 +321,12 @@ LAYER_COLORS = {
 }
 
 
-def layer_of(module: str, layer_map: Dict[str, str]) -> str:
+def layer_of(module: str, layer_map: dict[str, str]) -> str:
     return layer_map.get(module, "其他")
 
 
-def build_layer_map(model: SourceModel) -> Dict[str, str]:
-    layer_map: Dict[str, str] = {}
+def build_layer_map(model: SourceModel) -> dict[str, str]:
+    layer_map: dict[str, str] = {}
     for layer, modules in LAYER_SPEC:
         for mod in modules:
             if mod in model.modules and mod not in layer_map:
@@ -391,7 +390,7 @@ OVERVIEW_LABELS = {
 }
 
 
-def collect_layer_edges(model: SourceModel, layer_map: Dict[str, str]) -> Counter:
+def collect_layer_edges(model: SourceModel, layer_map: dict[str, str]) -> Counter:
     all_names = set(model.modules)
     layer_edges: Counter = Counter()
     for mod in model.modules:
@@ -404,7 +403,7 @@ def collect_layer_edges(model: SourceModel, layer_map: Dict[str, str]) -> Counte
     return layer_edges
 
 
-def render_layer_overview(model: SourceModel, layer_map: Dict[str, str]) -> Tuple[str, Dict[str, Any]]:
+def render_layer_overview(model: SourceModel, layer_map: dict[str, str]) -> tuple[str, dict[str, Any]]:
     layer_edges = collect_layer_edges(model, layer_map)
     missing = [e for e in OVERVIEW_PRIMARY_EDGES if layer_edges.get(e, 0) <= 0]
     if missing:
@@ -454,7 +453,7 @@ def render_layer_overview(model: SourceModel, layer_map: Dict[str, str]) -> Tupl
     return "\n".join(lines) + "\n", stats
 
 
-def render_layer_full(model: SourceModel, layer_map: Dict[str, str]) -> Tuple[str, Dict[str, Any]]:
+def render_layer_full(model: SourceModel, layer_map: dict[str, str]) -> tuple[str, dict[str, Any]]:
     layer_edges = collect_layer_edges(model, layer_map)
     layer_ids = {layer: f"layer_{idx}" for idx, (layer, _) in enumerate(LAYER_SPEC)}
     style_ids = {layer: f"style_{idx}" for idx, (layer, _) in enumerate(LAYER_SPEC)}
@@ -474,7 +473,7 @@ def render_layer_full(model: SourceModel, layer_map: Dict[str, str]) -> Tuple[st
     return "\n".join(lines) + "\n", stats
 
 
-def render_core_overview(model: SourceModel, layer_map: Dict[str, str]) -> Tuple[str, Dict[str, Any]]:
+def render_core_overview(model: SourceModel, layer_map: dict[str, str]) -> tuple[str, dict[str, Any]]:
     nodes = [m for m in MAIN_CHAIN_MODULES if m in model.modules]
     node_set = set(nodes)
     edges_set = {
@@ -484,7 +483,7 @@ def render_core_overview(model: SourceModel, layer_map: Dict[str, str]) -> Tuple
         if dep in node_set
     }
     lines = ["flowchart TB"]
-    by_layer: Dict[str, List[str]] = defaultdict(list)
+    by_layer: dict[str, list[str]] = defaultdict(list)
     for mod in nodes:
         by_layer[layer_of(mod, layer_map)].append(mod)
     layer_ids = {layer: f"core_layer_{idx}" for idx, (layer, _) in enumerate(LAYER_SPEC)}
@@ -506,7 +505,7 @@ def render_core_overview(model: SourceModel, layer_map: Dict[str, str]) -> Tuple
     return "\n".join(lines) + "\n", stats
 
 
-def render_core_full(model: SourceModel, layer_map: Dict[str, str]) -> Tuple[str, Dict[str, Any]]:
+def render_core_full(model: SourceModel, layer_map: dict[str, str]) -> tuple[str, dict[str, Any]]:
     nodes = [m for m in CORE_MODULES if m in model.modules]
     node_set = set(nodes)
     edges_set = {
@@ -518,7 +517,7 @@ def render_core_full(model: SourceModel, layer_map: Dict[str, str]) -> Tuple[str
     layer_ids = {layer: f"layer_{idx}" for idx, (layer, _) in enumerate(LAYER_SPEC)}
     style_ids = {layer: f"style_{idx}" for idx, (layer, _) in enumerate(LAYER_SPEC)}
     lines = ["flowchart TB"]
-    by_layer: Dict[str, List[str]] = defaultdict(list)
+    by_layer: dict[str, list[str]] = defaultdict(list)
     for mod in nodes:
         by_layer[layer_of(mod, layer_map)].append(mod)
     for layer, _ in LAYER_SPEC:
@@ -542,7 +541,7 @@ def render_core_full(model: SourceModel, layer_map: Dict[str, str]) -> Tuple[str
     adjacency = {m: [d for d in model.module_imports(m) if d in all_names] for m in all_names}
     fan_in = Counter()
     fan_out = {m: len(adjacency[m]) for m in all_names}
-    for m, deps in adjacency.items():
+    for _m, deps in adjacency.items():
         for d in deps:
             fan_in[d] += 1
     cycles = tarjan_scc(adjacency)
@@ -559,13 +558,13 @@ def render_core_full(model: SourceModel, layer_map: Dict[str, str]) -> Tuple[str
     return "\n".join(lines) + "\n", stats
 
 
-def tarjan_scc(graph: Dict[str, List[str]]) -> List[List[str]]:
+def tarjan_scc(graph: dict[str, list[str]]) -> list[list[str]]:
     index = 0
-    stack: List[str] = []
+    stack: list[str] = []
     on_stack: set = set()
-    indices: Dict[str, int] = {}
-    low: Dict[str, int] = {}
-    result: List[List[str]] = []
+    indices: dict[str, int] = {}
+    low: dict[str, int] = {}
+    result: list[list[str]] = []
 
     def strongconnect(v: str) -> None:
         nonlocal index
@@ -580,7 +579,7 @@ def tarjan_scc(graph: Dict[str, List[str]]) -> List[List[str]]:
             elif w in on_stack:
                 low[v] = min(low[v], indices[w])
         if low[v] == indices[v]:
-            comp: List[str] = []
+            comp: list[str] = []
             while True:
                 w = stack.pop()
                 on_stack.remove(w)
@@ -596,7 +595,7 @@ def tarjan_scc(graph: Dict[str, List[str]]) -> List[List[str]]:
 
 
 # ── Agent node semantics (curated, cross-checked against AST) ──────
-NODE_META: Dict[str, Dict[str, str]] = {
+NODE_META: dict[str, dict[str, str]] = {
     "identify_intent": {
         "role": "意图分类、领域意图/槽位抽取、命令计划、情感识别",
         "chain": "`_acall_llm_json` → `LLMGateway.chat(scene=intent_classification)`；`parse_intent` / `build_command_plan` / `build_multi_agent_plan`；`sentiment_analyze` 走 `asyncio.to_thread`",
@@ -642,12 +641,12 @@ NODE_META: Dict[str, Dict[str, str]] = {
 }
 
 
-def render_agent_nodes(model: SourceModel) -> Tuple[str, List[Dict[str, Any]], str]:
+def render_agent_nodes(model: SourceModel) -> tuple[str, list[dict[str, Any]], str]:
     node_map = model.async_node_map()
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for node, fn_name in node_map.items():
         node_line = model.find_symbol_line("agent.nodes", fn_name)
-        local_node = model.local_symbols.get("agent.nodes", {}).get(node)
+        _local_node = model.local_symbols.get("agent.nodes", {}).get(node)
         meta = NODE_META.get(node, {
             "role": "", "chain": "", "reads": "", "writes": "",
         })
@@ -777,15 +776,15 @@ Note over R,TW: /api/tasks is a separate Redis Streams + Agent Worker path.
 """
 
 
-def write_readme(model: SourceModel, layer_map: Dict[str, str], stats: Dict[str, Any],
-                 node_rows: List[Dict[str, Any]], node_table: str) -> None:
+def write_readme(model: SourceModel, layer_map: dict[str, str], stats: dict[str, Any],
+                 node_rows: list[dict[str, Any]], node_table: str) -> None:
     routes = model.modules.get("app_fastapi", {}).get("routes", [])
     chat_route = next((r for r in routes if r["path"] == "/api/chat"), None)
-    graph_funcs = model.modules.get("agent.graph", {}).get("functions", [])
-    runner_funcs = model.modules.get("agent.runner", {}).get("functions", [])
-    obs_funcs = model.modules.get("agent.observability", {}).get("functions", [])
+    _graph_funcs = model.modules.get("agent.graph", {}).get("functions", [])
+    _runner_funcs = model.modules.get("agent.runner", {}).get("functions", [])
+    _obs_funcs = model.modules.get("agent.observability", {}).get("functions", [])
 
-    lines: List[str] = []
+    lines: list[str] = []
     lines.append("# 客服 Agent 代码地图\n")
     lines.append("> 自动生成：`python tools/code_map.py`。分析范围：`app_fastapi.py` + `agent/**/*.py`，"
                  "使用 Python 标准库 `ast` 做静态解析，不修改生产代码。\n")
@@ -884,7 +883,7 @@ def write_readme(model: SourceModel, layer_map: Dict[str, str], stats: Dict[str,
     (OUT / "README.md").write_text("\n".join(lines), encoding="utf-8")
 
 
-def write_html(node_rows: List[Dict[str, Any]]) -> None:
+def write_html(node_rows: list[dict[str, Any]]) -> None:
     """Standalone visual page. Mermaid is loaded from CDN; raw source remains readable offline."""
     def diagram(filename: str) -> str:
         return html.escape((OUT / filename).read_text(encoding="utf-8"))
@@ -979,7 +978,7 @@ def write_html(node_rows: List[Dict[str, Any]]) -> None:
     (OUT / "index.html").write_text(doc, encoding="utf-8")
 
 
-def validate_symbols(model: SourceModel) -> List[str]:
+def validate_symbols(model: SourceModel) -> list[str]:
     checks = [
         ("app_fastapi", "chat"),
         ("agent.runner", "run_stream"),
@@ -992,7 +991,7 @@ def validate_symbols(model: SourceModel) -> List[str]:
         ("agent.rate_limiter", "RedisTokenBucketLimiter"),
         ("agent.memory", "save_conversation"),
     ]
-    missing: List[str] = []
+    missing: list[str] = []
     for mod, sym in checks:
         if sym not in model.local_symbols.get(mod, {}):
             missing.append(f"{mod}.{sym}")

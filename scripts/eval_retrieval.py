@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 检索评估脚本 — HitRate@5 / MRR（retriever 注入式）
 
@@ -24,12 +23,11 @@ from __future__ import annotations
 
 # 注意：load_dotenv() 不在模块级别调用，避免污染测试进程环境。
 # 仅在 CLI 入口（main）和需要环境变量的后端（make_hybrid_retriever）中加载。
-
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Dict, List
 
 ROOT = Path(__file__).resolve().parent.parent
 EVAL_FILE = ROOT / "eval" / "retrieval_eval.jsonl"
@@ -42,9 +40,9 @@ TOP_K = 5
 # 核心评估逻辑（纯函数，retriever 注入）
 # ---------------------------------------------------------------------------
 
-def load_cases(path: Path = EVAL_FILE) -> List[Dict]:
+def load_cases(path: Path = EVAL_FILE) -> list[dict]:
     cases = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:
@@ -52,7 +50,7 @@ def load_cases(path: Path = EVAL_FILE) -> List[Dict]:
     return cases
 
 
-def judge_hit(results: List[Dict], keywords: List[str]) -> int:
+def judge_hit(results: list[dict], keywords: list[str]) -> int:
     """返回首个命中位置（1-based），未命中返回 0。"""
     lowered = [k.lower() for k in keywords]
     for rank, r in enumerate(results[:TOP_K], start=1):
@@ -63,14 +61,14 @@ def judge_hit(results: List[Dict], keywords: List[str]) -> int:
     return 0
 
 
-def evaluate(retriever_fn: Callable[[str], List[Dict]],
-             cases: List[Dict]) -> Dict:
+def evaluate(retriever_fn: Callable[[str], list[dict]],
+             cases: list[dict]) -> dict:
     """retriever_fn(query) -> [{title, content/text, ...}]。
 
     Returns: {"hit_rate_at_5", "mrr", "n", "per_category", "failures"}
     """
     hits, rr_sum = 0, 0.0
-    per_cat: Dict[str, Dict[str, float]] = {}
+    per_cat: dict[str, dict[str, float]] = {}
     failures = []
     for case in cases:
         try:
@@ -110,7 +108,7 @@ def evaluate(retriever_fn: Callable[[str], List[Dict]],
 # 内置 retriever 后端
 # ---------------------------------------------------------------------------
 
-def make_mock_retriever(cases: List[Dict]) -> Callable[[str], List[Dict]]:
+def make_mock_retriever(cases: list[dict]) -> Callable[[str], list[dict]]:
     """mock：用评估集自身关键词造一个"完美+噪声"知识库，验证评估管线可跑。
 
     故意让部分 case（id 尾数为 0）只在 rank 3 命中，检验 MRR 计算。
@@ -124,7 +122,7 @@ def make_mock_retriever(cases: List[Dict]) -> Callable[[str], List[Dict]]:
             "id": case["id"],
         })
 
-    def retriever(query: str) -> List[Dict]:
+    def retriever(query: str) -> list[dict]:
         target = next((d for d in kb if d["query"] == query), None)
         noise = [{"title": f"无关文档{i}", "content": "与主题无关的内容占位。",
                   "score": 0.1, "source": "noise", "parent_id": None}
@@ -139,10 +137,10 @@ def make_mock_retriever(cases: List[Dict]) -> Callable[[str], List[Dict]]:
     return retriever
 
 
-def make_tfidf_retriever() -> Callable[[str], List[Dict]]:
+def make_tfidf_retriever() -> Callable[[str], list[dict]]:
     from agent.rag import retrieve  # 需要 jieba + knowledge/
 
-    def retriever(query: str) -> List[Dict]:
+    def retriever(query: str) -> list[dict]:
         hits = retrieve(query, top_k=TOP_K, use_vector=False)
         for h in hits:
             h.setdefault("content", h.get("text", ""))
@@ -150,7 +148,7 @@ def make_tfidf_retriever() -> Callable[[str], List[Dict]]:
     return retriever
 
 
-def make_hybrid_retriever(backend: str) -> Callable[[str], List[Dict]]:
+def make_hybrid_retriever(backend: str) -> Callable[[str], list[dict]]:
     import os
     try:
         from dotenv import load_dotenv

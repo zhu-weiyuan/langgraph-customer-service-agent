@@ -21,7 +21,7 @@ except Exception as e:
 # Check user_ids in sessions
 try:
     rows = conn.execute('SELECT DISTINCT user_id, COUNT(*) as cnt FROM sessions GROUP BY user_id').fetchall()
-    print(f'\nUser IDs in sessions:')
+    print('\nUser IDs in sessions:')
     for r in rows:
         print(dict(r))
 except Exception as e:

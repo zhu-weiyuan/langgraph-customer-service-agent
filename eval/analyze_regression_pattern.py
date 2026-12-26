@@ -1,7 +1,6 @@
-# -*- coding: utf-8 -*-
-import json, sys
+import json
+import sys
 from pathlib import Path
-from collections import Counter, defaultdict
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
@@ -20,7 +19,8 @@ case_map = {c['id']: c for c in cases}
 # 分类分析
 worse_cases = []
 for cid in v4_map:
-    if cid not in v6_map: continue
+    if cid not in v6_map:
+        continue
     v4_rank = v4_map[cid]['enhanced']['retrieval'].get('rank', 0)
     v6_rank = v6_map[cid]['enhanced']['retrieval'].get('rank', 0)
     if v6_rank < v4_rank:

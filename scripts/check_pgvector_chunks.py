@@ -1,5 +1,4 @@
 #!/usr/bin/env python
-# -*- coding: utf-8 -*-
 """check_pgvector_chunks — 核实 pgvector 里的父子分块 / 向量 / 重排模型是否真的可用。
 
 为什么需要这个脚本:
@@ -75,14 +74,14 @@ def main() -> int:
                 "WHERE NOT is_parent AND parent_id IS NOT NULL")
     linked = cur.fetchone()[0]
 
-    print(f"\n── 父子分块 ──")
+    print("\n── 父子分块 ──")
     print(f"  总块数 {total}  parent {parents}  child {children}  "
           f"child 带 parent_id {linked}")
     if parents == 0:
         print(f"{BAD} 没有任何 parent 行 —— 父子分块**没有生效**,"
               f"检索会走 orphan 透传(不报错但等于没有这一环)")
-        print(f"       修:python scripts\\ingest_knowledge.py --child-size 300 "
-              f"--parent-size 1200")
+        print("       修:python scripts\\ingest_knowledge.py --child-size 300 "
+              "--parent-size 1200")
         fails += 1
     elif children == 0:
         print(f"{BAD} 只有 parent 没有 child —— 灌库参数不对")
@@ -98,7 +97,7 @@ def main() -> int:
     # ── 4) 向量列 ──
     cur.execute("SELECT count(*) FROM rag_chunks WHERE embedding IS NOT NULL")
     with_vec = cur.fetchone()[0]
-    print(f"\n── 向量 ──")
+    print("\n── 向量 ──")
     print(f"  有 embedding 的块 {with_vec}/{total}")
     if with_vec == 0:
         print(f"{BAD} 一条向量都没有 —— 向量检索会整条腿空转,只剩 BM25")
@@ -123,7 +122,7 @@ def main() -> int:
               f"数据量小无妨,上量会慢")
 
     # ── 6) Cross-Encoder 是真模型还是降级了 ──
-    print(f"\n── 重排 ──")
+    print("\n── 重排 ──")
     try:
         from agent.hybrid_rag import CrossEncoderReranker
         rr = CrossEncoderReranker()
@@ -142,8 +141,8 @@ def main() -> int:
             ], top_n=2)
             if getattr(rr, "_model", None) is None:
                 print(f"{BAD} 库在但模型加载失败({name})—— 实际走的是 RuleReranker")
-                print(f"       多半是下载不通,可先手动 huggingface 拉模型,"
-                      f"或用 RAG_RERANKER_MODEL 换本地路径")
+                print("       多半是下载不通,可先手动 huggingface 拉模型,"
+                      "或用 RAG_RERANKER_MODEL 换本地路径")
                 fails += 1
             else:
                 top = (scored[0].get("title") if scored else "?")
@@ -158,7 +157,7 @@ def main() -> int:
 
     # ── 7) 端到端检索(可选)──
     if args.query:
-        print(f"\n── 端到端检索 RAG_BACKEND=pgvector ──")
+        print("\n── 端到端检索 RAG_BACKEND=pgvector ──")
         os.environ["RAG_BACKEND"] = "pgvector"
         try:
             from agent.rag_backend import retrieve

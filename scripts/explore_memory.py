@@ -1,6 +1,7 @@
-# -*- coding: utf-8 -*-
 """探索长期记忆系统结构"""
-import sys, os
+import os
+import sys
+
 sys.stdout.reconfigure(encoding='utf-8')
 base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, base)
@@ -17,7 +18,7 @@ with get_connection() as conn:
         "ORDER BY table_name"
     ).fetchall()
     print("Tables:", [t['table_name'] for t in tables])
-    
+
     for tbl in ['user_memories', 'user_profiles', 'user_preferences', 'conversation_history', 'sessions']:
         cols = conn.execute(
             "SELECT column_name, data_type FROM information_schema.columns "
@@ -27,7 +28,7 @@ with get_connection() as conn:
         print("\n%s columns:" % tbl)
         for c in cols:
             print("  %s (%s)" % (c['column_name'], c['data_type']))
-    
+
     # Check for existing memory data
     for tbl in ['user_memories', 'user_profiles', 'user_preferences']:
         cnt = conn.execute("SELECT COUNT(*) FROM %s" % tbl).fetchone()
@@ -39,6 +40,7 @@ with get_connection() as conn:
 
     # Inspect memory functions
     import inspect
+
     from agent import memory as mem_module
     mem_funcs = []
     for name in dir(mem_module):

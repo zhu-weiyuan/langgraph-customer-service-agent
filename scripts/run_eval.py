@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 run_eval.py —— 分层评测 CLI。跑检索/生成/Agent/工程四层，出分层指标表 + 不达标项
 + 与上次基线对比，结果落 SQLite（eval/eval_results.db）。
@@ -43,7 +42,6 @@ from __future__ import annotations
 
 import argparse
 import importlib
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -52,7 +50,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from eval.harness import (  # noqa: E402
-    EvalRunner, ResultStore, build_mock_agent_fn, load_golden_set, LAYERS,
+    LAYERS,
+    EvalRunner,
+    ResultStore,
+    build_mock_agent_fn,
+    load_golden_set,
 )
 
 
@@ -72,8 +74,7 @@ def _mock_judge(system: str, user: str) -> str:
     * 相关性打分：query 与 answer 有重叠 → 4 分，否则 1 分。
     * 成对比较：偏向更长的回答（演示位置偏差治理不受顺序影响）。
     """
-    from eval.metrics import overlap_ratio
-    low = system + user
+    _low = system + user
     if "核查" in system or "支撑" in user:
         # 粗暴解析 user 里的“断言”与“上下文”
         return "YES"

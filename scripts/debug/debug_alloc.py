@@ -1,7 +1,8 @@
 import sys
+
 sys.path.insert(0, '.')
 
-from agent.context_assembler import TokenBudgetAllocator, ContextPiece, ContextAssembler
+from agent.context_assembler import ContextAssembler, TokenBudgetAllocator
 
 # Monkey-patch to trace allocation
 orig_add = TokenBudgetAllocator._add_piece

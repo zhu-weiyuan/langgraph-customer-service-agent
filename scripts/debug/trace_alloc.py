@@ -1,8 +1,9 @@
 import sys
+
 sys.path.insert(0, '.')
 
 # Patch _add_piece to see exact budget flow
-from agent.context_assembler import TokenBudgetAllocator, ContextPiece, ContextAssembler
+from agent.context_assembler import ContextAssembler, TokenBudgetAllocator
 
 orig_add = TokenBudgetAllocator._add_piece
 def debug_add(self, piece, available_tokens, preserve_head=True):

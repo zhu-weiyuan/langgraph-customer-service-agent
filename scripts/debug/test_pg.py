@@ -1,8 +1,12 @@
-import os, asyncio
+import asyncio
+import os
+
 os.chdir(r'C:\Users\Administrator\.openclaw\workspace\langgraph-customer-service-agent')
 from dotenv import load_dotenv
+
 load_dotenv()
 import asyncpg
+
 
 async def test():
     conn = await asyncpg.connect(os.getenv('DATABASE_URL'))

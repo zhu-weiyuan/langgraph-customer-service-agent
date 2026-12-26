@@ -1,7 +1,8 @@
-# -*- coding: utf-8 -*-
 """Test Agentic RAG retrieval."""
-import sys, io
-if not sys.stdin.isatty() is False and '__pytest' not in sys.modules:
+import io
+import sys
+
+if sys.stdin.isatty() is not False and '__pytest' not in sys.modules:
     try:
         sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
     except (AttributeError, ValueError):

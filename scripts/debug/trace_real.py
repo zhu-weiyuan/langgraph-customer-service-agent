@@ -1,7 +1,8 @@
 import sys
+
 sys.path.insert(0, '.')
 
-from agent.context_assembler import TokenBudgetAllocator, ContextPiece, ContextAssembler
+from agent.context_assembler import ContextAssembler, TokenBudgetAllocator
 
 # Monkey-patch to trace allocation decisions
 orig_add = TokenBudgetAllocator._add_piece
@@ -44,7 +45,7 @@ asem = ContextAssembler(allocator=alloc)
 
 bundle = asem.assemble(state, 'query', '')
 
-print(f"\n=== RESULT ===")
+print("\n=== RESULT ===")
 sys_content = bundle.messages[0]['content']
 print(f"Has task_goal: {'task_goal' in sys_content}")
 print(f"Has doc:: {'doc:' in sys_content}")

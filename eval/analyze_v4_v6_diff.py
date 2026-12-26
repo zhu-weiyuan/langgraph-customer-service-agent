@@ -1,7 +1,7 @@
-# -*- coding: utf-8 -*-
-import json, sys
-from pathlib import Path
+import json
+import sys
 from collections import defaultdict
+from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
@@ -25,18 +25,18 @@ unchanged = []
 for cid in v4_map:
     if cid not in v6_map:
         continue
-    
+
     v4_enh = v4_map[cid]['enhanced']['retrieval']
     v6_enh = v6_map[cid]['enhanced']['retrieval']
-    
+
     v4_rank = v4_enh.get('rank', 0)
     v6_rank = v6_enh.get('rank', 0)
-    
+
     case = case_map.get(cid, {})
     query = case.get('query', 'unknown')
     category = case.get('category', 'unknown')
     scenario = case.get('scenario', 'unknown')
-    
+
     if v6_rank < v4_rank:  # rank 下降 = 变差（0 表示未召回）
         worse.append({
             'id': cid, 'query': query, 'category': category, 'scenario': scenario,

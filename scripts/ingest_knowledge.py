@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 ingest_knowledge.py — knowledge/*.md → chunk(child300/parent1200) → embed → pgvector
 
@@ -29,7 +28,6 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -41,7 +39,7 @@ PARENT_SIZE = 1200
 EXCLUDED_FILES = frozenset({"README.md"})
 
 
-def knowledge_files(kb_dir: Path) -> List[Path]:
+def knowledge_files(kb_dir: Path) -> list[Path]:
     """Return importable knowledge markdown files in deterministic order.
 
     README files describe the repository and must never be embedded as customer
@@ -64,7 +62,7 @@ def parse_index_version(value: str, default: int = 1) -> int:
 
 def collect_chunk_stats(kb_dir: Path,
                         child_size: int = CHILD_SIZE,
-                        parent_size: int = PARENT_SIZE) -> Dict:
+                        parent_size: int = PARENT_SIZE) -> dict:
     """扫描 kb_dir/*.md 并分块统计（不连 PG、不嵌入；目录缺失返回零值）。"""
     from agent.hybrid_rag import chunk_document
 
@@ -92,9 +90,9 @@ def collect_chunk_stats(kb_dir: Path,
 def run_ingest(kb_dir: Path, child_size: int, parent_size: int,
                index_version: int, prune_stale: bool = False) -> int:
     from agent.embedding_client import EmbeddingClient
-    from agent.pgvector_hybrid import PgHybridStore
     from agent.hybrid_rag import chunk_document
     from agent.knowledge_graph import sync_document_graph
+    from agent.pgvector_hybrid import PgHybridStore
     from agent.runtime_db import init_runtime_schema
 
     kb_dir = Path(kb_dir)
@@ -109,7 +107,7 @@ def run_ingest(kb_dir: Path, child_size: int, parent_size: int,
         embed_many_fn=client.embed,
     )
 
-    print(f"[ingest] ensuring RAG + runtime graph schemas")
+    print("[ingest] ensuring RAG + runtime graph schemas")
     store.ensure_schema()
     init_runtime_schema()
 
@@ -181,6 +179,7 @@ def run_versioned_ingest(kb_dir: Path, child_size: int, parent_size: int,
                          embedding_model: str = "") -> int:
     """Build an isolated v2 index and optionally activate it after completion."""
     import hashlib
+
     from agent.embedding_client import EmbeddingClient
     from agent.pgvector_hybrid import PgHybridStore
     from agent.runtime_db import init_runtime_schema
@@ -195,11 +194,13 @@ def run_versioned_ingest(kb_dir: Path, child_size: int, parent_size: int,
 
     h = hashlib.sha256()
     for md in md_files:
-        h.update(md.name.encode("utf-8")); h.update(md.read_bytes())
+        h.update(md.name.encode("utf-8"))
+        h.update(md.read_bytes())
     corpus_hash = h.hexdigest()
     client = EmbeddingClient.from_env(strict=True)
     store = PgHybridStore.from_env(embed_fn=client.embed_one, embed_many_fn=client.embed)
-    store.ensure_schema(); init_runtime_schema()
+    store.ensure_schema()
+    init_runtime_schema()
     store.create_index_version(
         index_version, corpus_hash=corpus_hash,
         embedding_model=embedding_model or os.getenv("EMBEDDING_MODEL", ""),
@@ -213,7 +214,8 @@ def run_versioned_ingest(kb_dir: Path, child_size: int, parent_size: int,
             counts = store.upsert_versioned_document(
                 index_version, md.stem, text, title=md.stem, source=md.stem,
                 child_size=child_size, parent_size=parent_size)
-            total["parents"] += counts["parents"]; total["children"] += counts["children"]
+            total["parents"] += counts["parents"]
+            total["children"] += counts["children"]
             print(f"[ingest:v2] ({i}/{len(md_files)}) {md.name}: "
                   f"parents={counts['parents']} children={counts['children']}")
         store.set_index_status(index_version, "shadow")
@@ -233,7 +235,7 @@ def run_versioned_ingest(kb_dir: Path, child_size: int, parent_size: int,
 
 # ── CLI ──────────────────────────────────────────────────────
 
-def main(argv: List[str] = None) -> int:
+def main(argv: list[str] = None) -> int:
     import os
     ap = argparse.ArgumentParser(description="knowledge/*.md → pgvector 导入（排除 README.md）")
     ap.add_argument("--kb-dir", default=str(DEFAULT_KB_DIR))

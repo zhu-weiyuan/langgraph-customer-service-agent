@@ -1,7 +1,8 @@
 import sys
+
 sys.path.insert(0, '.')
 
-from agent.context_assembler import TokenBudgetAllocator, ContextPiece, ContextAssembler
+from agent.context_assembler import ContextAssembler, ContextPiece, TokenBudgetAllocator
 
 alloc = TokenBudgetAllocator(context_window=1000, reserved_output=256)
 asem = ContextAssembler(allocator=alloc)
@@ -66,7 +67,7 @@ for p in selected:
     print(f"  [{p.label}] tokens={p.token_estimate} start={repr(p.content[:50])}")
 
 # Now check what assemble() produces for system_parts
-print(f"\n=== Building system_parts ===")
+print("\n=== Building system_parts ===")
 system_parts = [prompt.content]
 
 for piece in selected:
@@ -89,7 +90,7 @@ for piece in selected:
         system_parts.append(piece.content)
 
 system_content = "\n\n".join(system_parts)
-print(f"\n=== Final system_content ===")
+print("\n=== Final system_content ===")
 print(system_content[:500])
 print()
 print(f"Has task_goal: {'task_goal' in system_content}")

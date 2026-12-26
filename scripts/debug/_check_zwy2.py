@@ -1,4 +1,5 @@
 from agent import memory as m
+
 c = m._get_connection()
 r = c.execute(
     "SELECT user_id, title, message_count FROM sessions WHERE user_id=?",

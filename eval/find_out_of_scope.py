@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
-import json, sys
+import json
+import sys
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -29,11 +29,11 @@ for c in cases:
     if cid not in v4_map:
         continue
     v4_rank = v4_map[cid]['enhanced']['retrieval'].get('rank', 0)
-    
+
     if v4_rank == 0:  # 未召回
         query = c['query']
         category = c.get('category', 'unknown')
-        
+
         # 判断是否真的超纲
         # 1. 闲聊/结束语/无关请求 - 本来就不应召回
         if category in ['闲聊', '结束语', '无关请求']:
@@ -63,7 +63,7 @@ for c in cases:
                 key_concepts.append('国际漫游')
             if '掉电' in query or '耗电' in query:
                 key_concepts.append('待机耗电')
-            
+
             kb_coverage_missing.append({
                 'id': cid,
                 'query': query,
@@ -71,18 +71,19 @@ for c in cases:
                 'missing_concepts': key_concepts if key_concepts else ['未知领域']
             })
 
-print(f"=== 超纲题（非业务查询）===")
+print("=== 超纲题（非业务查询）===")
 print(f"共 {len(out_of_scope)} 条 - 这些本来就不应该从 KB 召回")
 for o in out_of_scope[:15]:
     print(f"  [{o['id']}] {o['query']}")
     print(f"    类别: {o['category']}, 原因: {o['reason']}")
 print()
 
-print(f"=== KB 覆盖缺口（真正的业务超纲题）===")
+print("=== KB 覆盖缺口（真正的业务超纲题）===")
 print(f"共 {len(kb_coverage_missing)} 条 - 这些是真实业务需求但 KB 未覆盖")
 
 # 按缺失概念分组
 from collections import defaultdict
+
 missing_by_concept = defaultdict(list)
 for m in kb_coverage_missing:
     for concept in m['missing_concepts']:

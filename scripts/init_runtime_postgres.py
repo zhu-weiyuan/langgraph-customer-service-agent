@@ -1,6 +1,7 @@
 """Initialize the PostgreSQL runtime schema without requiring the app process."""
 import os
 from pathlib import Path
+
 import psycopg
 
 root = Path(__file__).resolve().parents[1]

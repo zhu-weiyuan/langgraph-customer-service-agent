@@ -1,5 +1,6 @@
 """Check docker mounts."""
-import json, subprocess
+import json
+import subprocess
 
 result = subprocess.run(
     ['docker', 'inspect', 'langgraph-cs-agent', '--format', '{{json .Mounts}}'],

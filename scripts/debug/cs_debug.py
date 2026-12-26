@@ -1,5 +1,7 @@
-from agent.context_assembler import ContextAssembler, TokenBudgetAllocator, ContextPiece
 import re
+
+from agent.context_assembler import ContextAssembler, TokenBudgetAllocator
+
 
 def est(s):
     c = len(re.findall(r'[一-鿿]', s))
@@ -33,7 +35,7 @@ dpos = sys_content.find('doc:')
 ddot = sys_content.find('doc ')
 print(f"task_goal at: {tg_pos}, 'doc:' at: {dpos}, 'doc ' at: {ddot}")
 
-# ============================================================  
+# ============================================================
 # TEST 3: test_priority_ordering_correctness
 # Budget=500-128=372. Max 5 history messages. Need emotional msgs NOT replaced by filler
 # ============================================================

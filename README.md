@@ -1,567 +1,267 @@
-# 🤖 LangGraph 智能客服 Agent — 生产级 AI 客服系统
+# LangGraph 智能客服（小米 / REDMI 领域）
 
-> **A production-grade AI Customer Service Agent built with LangGraph, featuring Hybrid RAG, Multi-model LLM Gateway, Full Observability & Self-Improvement Loop.**
+面向手机咨询与售后场景的工程化客服 Agent：LangGraph 显式状态机 + 混合检索 RAG + 机型卡片与型号身份门 + 图谱证据监督器 + 多模型 LLM Gateway，配套 Vue 3 玻璃拟态前端、机型目录与全链路消融评测工具链。
 
-[![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://python.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-green.svg)](https://fastapi.tiangolo.com)
-[![LangGraph](https://img.shields.io/badge/LangGraph-0.2+-orange.svg)](https://langchain-ai.github.io/langgraph/)
-[![Vue3](https://img.shields.io/badge/Vue3-3.4+-brightgreen.svg)](https://vuejs.org)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/zhu-weiyuan/langgraph-customer-service-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/zhu-weiyuan/langgraph-customer-service-agent/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
+[![Vue](https://img.shields.io/badge/Vue-3.5-brightgreen.svg)](https://vuejs.org/)
 
----
+> 本 README 只描述代码里**已经实现**的能力，评测数字均来自仓库本地真实运行的报告（`eval/reports/` 为本地产物目录、不入库，复现脚本与所用数据集路径见下方「评测与有用性论证」）。同时如实列出**负向与中性结论**，不把原型或噱头当收益。
 
-## 📖 目录 / Table of Contents
-
-- [项目亮点](#-项目亮点--key-highlights)
-- [架构概览](#-架构概览--architecture-overview)
-- [核心能力](#-核心能力--core-capabilities)
-- [快速开始](#-快速开始--quick-start)
-- [配置指南](#-配置指南--configuration)
-- [API 接口](#-api-接口--api-endpoints)
-- [评测体系](#-评测体系--evaluation-system)
-- [项目结构](#-项目结构--project-structure)
-- [部署指南](#-部署指南--deployment)
-- [贡献指南](#-贡献指南--contributing)
-
----
-
-## 🌟 项目亮点 / Key Highlights
-
-| 维度 | 技术实现 | 面试话术 |
-|------|----------|----------|
-| **状态编排** | LangGraph StateGraph 6节点 + 条件边路由 + PostgreSQL Checkpointer | "把多轮客服流程显式化：意图识别→回复生成→满意度检测→重试/升级人工" |
-| **知识检索** | Hybrid RAG (Dense+Sparse+RRF) + PgVector + Agentic RAG (查询改写→充分性判断→重试) | "单次检索对口语化表达不稳，Agentic RAG 让 LLM 先改写再判断是否够用" |
-| **模型治理** | LLM Gateway：多模型路由、Fallback 链、熔断器、Token 预算、精确缓存、成本统计 | "统一模型入口，业务代码不直接调模型，做路由/限流/成本控制" |
-| **安全防护** | Prompt Injection Guard + PII 脱敏 + 四层限流 + JWT/API Key 双认证 | "输入先过注入检测，日志脱敏，Redis Lua 原子限流，支持 fail-closed" |
-| **可观测性** | Prometheus 11+指标 + OTel 链路追踪 + TraceSession 8分区 + 告警服务 | "每请求结构化 Trace，PII 脱敏落盘，支持回放对比" |
-| **自改进闭环** | Feedback Store + Prompt Registry (版本化+影子评测) + 自动化改进周期 | "低分/负向反馈自动收集→生成候选 Prompt→影子评测→人工审批→发布" |
-| **前端交付** | Vue3+Vite：SSE流式、会话列表、满意度评分、语音I/O、暗色模式、双语 | "完整前后端分离交付，非纯后端 Demo" |
-| **评测体系** | 四层指标(检索/生成/Agent/工程) + LLM-as-Judge(去位置偏差) + 真实/离线双模式 | "检索管召回排序，生成管忠实度/完整性，Agent管工具调用，工程管结构/延迟" |
-
----
-
-## 🏗️ 架构概览 / Architecture Overview
+## 架构概览（主链）
 
 ```mermaid
-graph TD
-    A[Vue3 Frontend] -->|HTTP / SSE| B[FastAPI App Layer]
-    B -->|Auth / RateLimit / Metrics| C[LangGraph Workflow]
-    C --> D[identify_intent]
-    D --> E[generate_reply]
-    E -->|ending| F[check_satisfaction]
-    E -->|retry| G[finalize]
-    E -->|normal| H[END]
-    F --> I[process_satisfaction]
-    I -->|satisfied| G
-    I -->|dissatisfied & retry<2| E
-    I -->|dissatisfied≥2 or strong_negative| J[escalate_to_human]
-    J -->|interrupt| G
-    G --> H
-    
-    C -->|RAG Query| K[RAG Layer]
-    K --> L[Hybrid Retrieval]
-    L -->|Dense + Sparse + RRF| M[PgVector / TF-IDF Fallback]
-    K --> N[Agentic RAG Loop]
-    
-    C -->|LLM Call| O[LLM Gateway]
-    O --> P[Routing + Fallback]
-    O --> Q[Token Budget]
-    O --> R[Exact Cache]
-    O --> S[Circuit Breaker]
-    
-    C -->|Observability| T[TraceSession]
-    T --> U[Prometheus / OTel]
-    T --> V[Alert Service]
+flowchart TD
+    U["用户 / 语音"] --> FE["Vue3 前端<br/>玻璃拟态 · 机型目录 · SSE · 语音"]
+    FE --> API["FastAPI 层<br/>鉴权 · PromptGuard · 多层限流 · Token 预算前置预检"]
+    API --> G["LangGraph 状态图（PostgreSQL Checkpointer）<br/>identify_intent → generate_reply → check_satisfaction"]
+    G -->|连续不满意 / 强负面情绪| ESC["escalate_to_human → finalize"]
+    G --> RAG["Hybrid / Agentic RAG<br/>Dense + BM25 → RRF → 重排 → 型号身份门 / 机型卡片 → 图谱监督器"]
+    RAG --> PG[("PostgreSQL + pgvector<br/>知识 / 图谱 / 机型表")]
+    RAG --> SNAP["机型 JSON 快照兜底<br/>data/phone_catalog.json"]
+    G --> GW["LLM Gateway<br/>路由 · 预算 · 缓存 · 熔断 · Fallback"]
+    GW --> LLM["OpenAI 兼容模型服务"]
+    API --> REDIS[("Redis（可选降级）<br/>限流 · 缓存 · 预算账本")]
 ```
 
-### 数据流向
+## 核心能力
 
-```
-用户提问
-    ↓
-FastAPI: Auth → RateLimit → Metrics → PromptGuard
-    ↓
-LangGraph: identify_intent (情感分析) → generate_reply
-    ↓                                    ↓
-                              Agentic RAG (query rewrite → retrieve → evaluate → retry)
-                              ↓
-                        Hybrid Retrieval (dense+sparse+RRF+rerank)
-                              ↓
-                        Context Assembler (memory + RAG + tone + compaction)
-                              ↓
-                        LLM Gateway (route → budget → cache → call → fallback)
-                              ↓
-                        回复 + 记忆保存 + Trace 落盘
-```
+### 1. 多轮状态机与人机协同
+- 6 个显式节点：`identify_intent` → `generate_reply` → `check_satisfaction` → `process_satisfaction` → `escalate_to_human` / `finalize`。
+- 连续不满意或强负面情绪触发升级人工，配合 `interrupt` 支持人工介入挂起与恢复。
+- 状态持久化**强制使用 PostgreSQL Checkpointer**（`build_graph` 拒绝内存降级），避免进程重启静默丢失对话状态；支持同步线程池与原生异步执行模式。
 
----
+### 2. 混合检索 RAG、重切与重排收敛
+- 双路召回：向量检索（pgvector + 可配置 Embedding 服务）+ 词项检索（BM25 / TF-IDF）→ RRF 融合 → 规则/远程重排 → Parent-Child 父块上下文扩展。
+- `RAG_BACKEND` 支持 `tfidf`（代码默认，本地词项兜底）、`hybrid`、`pgvector`（`.env.example` 默认示例为 `pgvector`）。pgvector 失败自动回退并记录警告，不静默吞错。
+- Agentic RAG 支持 Fast（单次检索）与 Deep（查询改写 → 检索 → 充分性判断 → 有界重试）模式；非检索意图（闲聊/情绪、域外 OOD、非手机品类）走前置与 grounding 拦截，不硬塞无关上下文。
+- 结构化重切（`agent/knowledge_chunking.py`）与全量重建脚本（`scripts/rebuild_clean_rag.py`），知识索引版本化（`migrations/008_rag_index_versioning.sql`）。
 
-## ⚡ 核心能力 / Core Capabilities
+### 3. 近一年小米 / REDMI 机型库、目录页与卡片收窄
+- 时间窗：**2025-12-25 至 2026-12-25**（快照日 `2026-12-25`），中国大陆公开零售与已公开上架的渠道/运营商定制机型；海外独占、POCO、平板与 IoT 不混入国行手机参数。
+- 收录规模：**31 个可查询条目**——26 款基础机型（Xiaomi 8 款 + REDMI 18 款）+ 5 个独立特别/焕新版本（按条目品牌归属计 REDMI 19、Xiaomi 12）；仅传闻未发布的型号不录入。
+- 价格口径严格区分首发建议零售价、首销优惠价、官方调价与渠道展示价，**不把国补后价格当官方定价**；无统一公开裸机价的渠道机留空说明。
+- 双重数据源：PostgreSQL `phone_models` / `phone_variants`（`migrations/009_phone_catalog.sql`，同步脚本 `scripts/sync_phone_catalog.py`）+ 随仓库分发的 JSON 快照 `data/phone_catalog.json`（数据库不可达时目录查询仍可工作）。
+- 前端机型目录页 `frontend/src/components/DeviceCatalogView.vue`：支持系列/品牌筛选与按发布日期、价格、电池排序；公开接口 `GET /api/catalog/models`、`GET /api/catalog/meta` 无需鉴权即可浏览。
+- 聊天内结构化机型卡片已做防误注入收窄：含“空调/电视/耳机”等非手机品类词且无手机型号命中时不注入；去掉裸“小米”品牌词触发；无预算/电池约束时不注入“最新款兜底卡”。
 
-### 1️⃣ 多轮对话编排
-- **6 个显式节点**：`identify_intent` → `generate_reply` → `check_satisfaction` → `process_satisfaction` → `escalate_to_human` → `finalize`
-- **智能路由**：连续 2 次不满意或强负面情绪(强度≥4)自动触发人工升级
-- **状态持久化**：PostgreSQL `AsyncPostgresSaver` / `PostgresSaver`，不支持 SQLite 降级（防止静默丢失对话）
-- **中断恢复**：`langgraph.types.interrupt` 实现人工介入挂起/恢复
+### 4. 型号身份门（Grounding Gate）
+位于 `agent/agentic_rag.py`（`_extract_query_models` / `_models_supported`）：
+- 提取问题中所有点名的具体型号：支持“小米↔Xiaomi、红米↔REDMI”品牌写法互换与库内别名，同时用正则识别**未入库型号 token**；右边界拦截 `Pro` / `Max` / `Ultra` / `T` 等后缀字母被错误截断；在原始字符串上匹配避免空格压缩后词边界失效。
+- 规则：点名的**每一个**具体型号都必须在召回证据块中出现，否则判 `grounded=False`，不注入这段上下文给 LLM，改走“未收录 / 请确认型号”的诚实回复。
+- 用户只提“小米99 Ultra”“小米 88 Pro”等未收录/虚构型号时，不会把 K 系列或相邻型号参数硬凑给它。
 
-### 2️⃣ Hybrid RAG 知识检索
-| 特性 | 说明 |
-|------|------|
-| **双路召回** | 向量(Embedding) + 关键词(BM25/TF-IDF) |
-| **融合策略** | RRF (k=60) + Rule Reranker + 语义去重 |
-| **Parent-Child** | 300字 child 检索 → 1200字 parent 输出 |
-| **后端可选** | `tfidf` (默认) / `hybrid` / `pgvector` (PostgreSQL) |
-| **Agentic 模式** | Fast (单次 pgvector) / Deep (LLM 改写+评估+重试，≤2轮) |
-| **自动降级** | pgvector 失败自动回退 TF-IDF，记录警告 |
+### 5. 图谱证据充分性监督器
+位于 `agent/graph_supervisor.py`（默认开启，`GRAPH_SUPERVISOR_ENABLED=0` 可退回固定 2 跳）：
+- 最多 1 跳起步（无种子实体则 0 跳），额外补跳上限 `max_extra_hops`（默认 2，即总跳数 ≤ 3）。
+- 早停条件：证据已覆盖用户明确问到的 aspect（内置电池、充电、价格、SoC、屏幕、相机、内存、保修、退换、物流 10 类规则）、frontier 耗尽、或每跳新增关系边际新颖度低于阈值（收益递减）。
+- 噪声过滤：图谱证据须锚定主实体（而非裸“保修/电池”标签节点），且支撑文本覆盖至少一个所问 aspect；贪心按 aspect 多样化挑选，避免一个方面挤占全部名额。
 
-### 3️⃣ LLM Gateway 统一模型层
-```python
-# 核心能力
-- 多模型路由：按 scene + tenant + tier 选择 (nano/fast/balanced/flagship)
-- Fallback 链：主模型失败自动切备用，熔断器 per provider/model
-- 重试策略：指数退避 + 全抖动，总 deadline 约束 (默认 60s)
-- Token 预算：estimate → reserve → usage → reconcile，按自然日重置
-- 精确缓存：SHA256(tenant+prompt_version+model+messages)，仅低风险场景启用
-- 幂等键：X-Idempotency-Key 防重放
-- 成本统计：版本化价格表 MODEL_PRICES，按真实 usage 计费
-```
+### 6. 意图识别（四分类）与情感
+- 标签规范：`eval/INTENT_LABEL_GUIDE.md`。**四分类只有 `consult`（咨询）、`chat`（闲聊/准备开口）、`complaint`（投诉/追责/反讽）、`ending`（结束）**，域外/OOD 与拒答样本**不进四分类**，走独立前置规则/守卫处理。
+- 双后端（`agent/intent_classifier.py`）：
+  - `llm`（默认）：LLM JSON 分类 + 白名单归一化（非法值回退 `consult`）+ 业务规则护栏（防止短口语业务请求被误判为闲聊而跳过 RAG）。
+  - `macbert`（显式开启 `INTENT_CLASSIFIER_BACKEND=macbert`）：加载本地微调 checkpoint，低于置信度阈值或推理异常自动回退 LLM；模型目录由 `INTENT_MACBERT_MODEL_DIR` 指定。
 
-### 4️⃣ 安全治理
-| 防护层 | 实现 |
-|--------|------|
-| **Prompt 注入** | System Prompt 加固 + 输入扫描 (`agent/security/prompt_guard.py`) |
-| **PII 脱敏** | 手机号/身份证/邮箱等检测，日志/Trace 自动脱敏 (`agent/security/pii_redactor.py`) |
-| **限流** | Redis Lua 四层令牌桶 (global/ip/user/session)，故障时本地 50% 降级 |
-| **认证** | JWT (HS256) + API Key，支持 query 参数兼容 |
-| **并发闸** | `asyncio.Semaphore`，超出返回 429 |
+### 7. 安全、预算与可观测性
+- 输入 Prompt 注入防护（`prompt_guard.py`）与 PII 脱敏；Redis Lua 原子令牌桶多层限流（用户/会话/IP/租户）；JWT + 刷新令牌轮换与 `API_KEYS` 双认证；本地 `API_KEYS` 为空时全接口放开（仅限开发）。
+- **Token 预算前置预检**：按用户隔离账本，超额请求在跑意图/RAG/LLM（原先白耗 5~7 秒最后报英文错）之前直接返回中文提示并发送完整 SSE `done` 帧。
+- LLM Gateway：多模型路由、Fallback 链、熔断器、Token 预算预占与结算、精确/Redis 缓存、重试。
+- 可观测与自改进：Prometheus 指标（`/api/metrics`）、OpenTelemetry Trace、Trace 回放；用户反馈（`/api/feedback`、评分 `/api/rating`、点踩 `/api/reaction`）、Prompt Registry 版本化 + 影子评测 + 人工审批发布（`/api/admin/prompts/*`）。
 
-### 5️⃣ 可观测性栈
-- **TraceSession**：8分区结构化 (prompt/retrieval/memory/tool/model/cost/result/latency)，finally 落盘
-- **指标**：11+ Prometheus 指标 (`/api/metrics`)，内置文本格式降级
-- **告警**：滑动窗口 30s 评估 5 条规则 (错误率/延迟/限流/降级/聊天错误)
-- **链路追踪**：OTel OTLP 导出 (可选)，结构化 JSON 日志 + contextvars
-- **回放工具**：`trace_tool.py list --low-score --failed` / `show` / `replay --rerun` / `diff`
+## 快速开始
 
-### 6️⃣ 自我改进闭环 (P4)
-```
-低评分/负向反馈/升级/追问
-        ↓
-FeedbackStore 收集
-        ↓
-PromptRegistry 生成候选 (candidate → pending_approval → approved)
-        ↓
-Shadow Evaluation (自动跑测试集，达标才进 pending)
-        ↓
-人工审批 → 发布 / 回滚
-        ↓
-CLI: improvement_cycle.py / approve_prompt.py
-```
+### 依赖与约束
+- Python 3.11+、Node.js 18+。
+- **PostgreSQL 16 + pgvector（强依赖，Checkpointer 必需）**。
+- Redis（推荐用于多 worker 共享限流/缓存/预算；不可达时按配置降级）。
+- 一个 OpenAI 兼容 LLM 服务（`.env.example` 默认指向本地 `http://127.0.0.1:8080/v1`，也可填云端 API）。
+- 向量检索需要 Embedding 服务（示例默认 SiliconFlow `Qwen/Qwen3-Embedding-8B`）；无向量服务时可设 `RAG_BACKEND=tfidf` 使用本地词项检索兜底。
 
-### 7️⃣ 前端工作台
-- **技术栈**：Vue3 + Vite + Pinia + TypeScript
-- **核心功能**：聊天工作台、会话列表(搜索/导出)、⭐星级评分、👍emoji反应、语音I/O、暗色模式、中英双语
-- **分析面板**：KPI 卡片、意图/情绪分布图表、评分可视化、自动刷新
-- **SSE 流式**：token 级流式展示，断连自动取消
+### 1. 启动基础设施
 
----
-
-## 🚀 快速开始 / Quick Start
-
-### 前置要求
-- Python 3.11+
-- PostgreSQL 15+ (with pgvector extension) — **生产必需**
-- Redis 7+ (限流/缓存)
-- 本地 LLM 服务 (llama.cpp / vLLM) 或云 API Key
-
-### 1. 克隆与依赖
 ```bash
-git clone https://github.com/your-org/langgraph-customer-service-agent.git
+# PostgreSQL + pgvector
+docker run -d --name cs-postgres \
+  -e POSTGRES_USER=langgraph -e POSTGRES_PASSWORD=change-me -e POSTGRES_DB=langgraph \
+  -p 5432:5432 pgvector/pgvector:pg16
+
+# Redis（可选但推荐）
+docker run -d --name cs-redis -p 6379:6379 redis:7-alpine
+```
+
+### 2. 安装依赖与配置
+
+```bash
+git clone https://github.com/zhu-weiyuan/langgraph-customer-service-agent.git
 cd langgraph-customer-service-agent
 
-# Python 依赖
-pip install -r requirements.txt
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+source .venv/bin/activate
+pip install -r requirements.lock.txt
 
-# 前端依赖 (可选)
-cd frontend && npm install && cd ..
-```
-
-### 2. 环境配置
-```bash
 cp .env.example .env
-# 编辑 .env 必填项：
-# OPENAI_BASE_URL=http://your-llm:8080/v1
-# OPENAI_API_KEY=sk-xxx
-# JWT_SECRET=your-secret-key
-# POSTGRES_DSN=postgresql://user:pass@host:5432/db
 ```
 
-### 3. 启动方式
+编辑 `.env` 至少确认以下项与上面的容器一致：
 
-#### A. Docker Compose (推荐，一键全栈)
-```bash
-mkdir -p data logs
-docker compose -f docker-compose.prod.yml up -d --build
-# 含监控：docker compose -f docker-compose.prod.yml --profile monitoring up -d
-curl localhost:7860/healthz
+```dotenv
+DATABASE_URL=postgresql://langgraph:change-me@127.0.0.1:5432/langgraph
+POSTGRES_DSN=postgresql://langgraph:change-me@127.0.0.1:5432/langgraph
+PG_DSN=postgresql://langgraph:change-me@127.0.0.1:5432/langgraph
+RAG_PG_DSN=postgresql://langgraph:change-me@127.0.0.1:5432/langgraph
+OPENAI_BASE_URL=http://127.0.0.1:8080/v1
+OPENAI_API_KEY=sk-your-key
+API_KEYS=          # 本地留空免鉴权；生产必须设置
 ```
 
-#### B. 本地开发 (单进程)
-```bash
-# 终端 1: 启动后端
-uvicorn app_fastapi:app --host 0.0.0.0 --port 7860 --reload
+初始化运行时 PostgreSQL 表，并按 `migrations/README.md` 应用其余迁移（含 `007_knowledge_graph.sql`、`009_phone_catalog.sql`；可选同步机型到数据库 `python scripts/sync_phone_catalog.py`，不同步时自动用 JSON 快照）：
 
-# 终端 2: 启动前端
-cd frontend && npm run dev
-# 访问 http://localhost:5173 (代理到 :7860)
+```bash
+python scripts/init_runtime_postgres.py
 ```
 
-#### C. 生产多 Worker
+### 3. 启动后端与前端
+
 ```bash
-# 读取 $WORKERS (默认 2)
-WORKERS=4 python app_fastapi.py
+# 后端（默认端口 7860）
+uvicorn app_fastapi:app --host 127.0.0.1 --port 7860
+
+# 前端（另一个终端，5173 端口）
+cd frontend
+npm install
+BACKEND_URL=http://127.0.0.1:7860 npm run dev
 ```
 
-### 4. 验证
-```bash
-# 健康检查
-curl http://localhost:7860/healthz
-curl http://localhost:7860/api/ready
+> Windows 仓库里也有 `start_all.bat` 一键脚本，但其中写死了作者本机绝对路径（`C:\Users\Administrator\...`），跨机器请使用上面的通用命令。
 
-# 发送测试消息
-curl -X POST http://localhost:7860/api/chat \
+验证与调用：
+
+```bash
+curl http://127.0.0.1:7860/api/health
+curl http://127.0.0.1:7860/api/catalog/meta
+
+# 非流式对话
+curl -X POST http://127.0.0.1:7860/api/chat \
   -H "Content-Type: application/json" \
-  -d '{"message": "小米手机怎么连接 WiFi？", "stream": true}'
+  -d '{"message":"REDMI Note 系列电池容量大概多少？","stream":false}'
+
+# SSE 流式对话
+curl -N -X POST http://127.0.0.1:7860/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"你好","stream":true}'
 ```
 
 ---
 
-## ⚙️ 配置指南 / Configuration
+## 评测与有用性论证（含正负向真实结果）
 
-### 必填环境变量 (生产环境)
+### 口径纪律
+1. **检索指标分母只含检索样本**：主审计集 `eval/rag_audit_retrieval_v1.jsonl` 共 **120 题**（5 个难度/对抗层 × 24 题：A 模板规格、B 释义低词汇重叠、C 近邻型号混淆、D 多维度复合、E 政策与否定）。非检索对抗集 `eval/rag_audit_nonrag_v1.jsonl`（**24 条**：闲聊情绪、带关键词 OOD、无关键词 OOD、虚构型号陷阱各 6 条）**绝不混入检索 HitRate 分母**，单独报告“误注入率”。
+2. **意图四分类指标不含 OOD/拒答**：`eval/intent_generalization_v6_clean.jsonl`（403 条，四类标签）已从数据层剔除旧版 `ood_rejection` 层；OOD 表现单独做诊断，不算“分类准确率”。
+3. **难样本不注水**：`intent_hard_audit_20261225.json` 对旧评测 18 条标 `difficulty=hard` 的样本逐条核查，只有 **11 条真难**，其余为普通直白查询（4）、带明显关键词（2）、标签争议（1），另有字段不一致样本。本 README 不把关键词简单句包装成 hard 提升幅度。
 
-| 变量 | 说明 | 示例 |
-|------|------|------|
-| `OPENAI_BASE_URL` | OpenAI 兼容推理端点 | `http://llama.cpp:8080/v1` |
-| `OPENAI_API_KEY` | 推理 API Key | `sk-local` |
-| `JWT_SECRET` | HS256 签名密钥，**必填**，否则管理端点 403 | `super-secret-key` |
-| `POSTGRES_DSN` | PostgreSQL 连接串 (含 pgvector) | `postgresql://user:pass@pg:5432/langgraph` |
+### A. 型号身份门成对消融（2026-12-26 实测）
+复现：`python scripts/eval_model_identity_gate_ablation.py`；报告：`model_identity_gate_ablation_20261226.json`。
 
-### 运行时参数
+| 测试项（分母） | OFF（关闭门） | ON（开启门） | 结论 |
+|---|---:|---:|---|
+| 虚构型号陷阱上下文非空率（6 题，`part3` 同口径成对） | 100% | **0%** | 原先把相近真机参数喂给虚构型号，加门后全部拦截 |
+| 其他非检索题上下文非空率（闲聊情绪 / 带关键词 OOD / 无关键词 OOD，各 6 题） | 0% / 0% / 0% | 0% / 0% / 0% | 未误伤、未退化成乱检索 |
+| 只给错误候选池时错误候选被放行率（83 例） | 96.39% | **38.55%** | 大幅阻断错型号证据；仍有少量通过见下方限制 |
+| 只给兄弟机型卡时凭兄弟卡放行率（24 例） | 100% | **0%** | 给正确卡时通过率仍为 **100%**（0 误拒） |
+| 31 个真实机型卡金标事实包含率（31 条，`part2`） | 100% | **100%** | 正常机型查询零丢失 |
+| 120 题最终交付精确型号事实命中率（`full_delivered_exact_model_fact`） | 92.50% | **92.50%** | 最终交付精确事实零损失 |
+| 初筛候选池纯门通过率（120 题，`pool` 级） | 97.50% | 94.17% | **诚实代价**：非金标候选被多拦 4 例（上下文变化 4 例，未丢 gold） |
 
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `PORT` | `7860` | 监听端口 |
-| `WORKERS` | `2` | Uvicorn worker 数 |
-| `LOG_LEVEL` | `INFO` | 日志级别 |
-| `GRAPH_TIMEOUT_SECONDS` | `120` | Graph 执行超时，反向代理需设更大 |
-| `SYNC_GRAPH_MAX_WORKERS` | `8` | 每进程同步 PostgreSQL Graph 专用并发上限；多 worker 时总量会倍增 |
-| `SYNC_GRAPH_QUEUE_WAIT_SECONDS` | `10` | 等待真实 Graph 槽位的上限；耗尽时返回可重试 busy |
-| `SHUTDOWN_TIMEOUT_SECONDS` | `30` | 优雅关闭排空窗口 |
-| `CONCURRENCY_WAIT_SECONDS` | `10` | 并发闸等待后 429 |
+- 门纯计算开销均值 **0.487 ms/次**（正则与别名集合匹配，无额外 LLM 调用）。
 
-### RAG 后端选择
+### B. RAG 组件消融：谁有用、谁冗余？（120 题）
+复现：`python scripts/eval_rag_component_ablation.py` / `recompute_ablation_v2_matcher.py`；报告：`final_consolidated_ablation_tables.json`（统一 v2 事实匹配器口径）。
 
-| `RAG_BACKEND` | 说明 | 适用场景 |
-|---------------|------|----------|
-| `tfidf` | 纯 TF-IDF + BM25，无外部依赖 | 开发/测试/无 GPU 环境 |
-| `hybrid` | 进程内双路 + RRF + rerank | 单机生产，无 pgvector |
-| `pgvector` | PostgreSQL + pgvector，单 SQL 双路检索 | **生产推荐**，支持大规模 |
+| 对照臂 | exact@1 | exact@5 | ctx_fact_hit@5 | 上下文均值字符 | 有用性结论 |
+|---|---:|---:|---:|---:|---|
+| `prod_full`（基线） | 54.17% | 95.00% | 96.67% | 4466 | — |
+| `no_rerank_rrf_clean`（去掉重排） | **47.50%** | 91.67% | 95.00% | 4465 | **重排有用**：贡献 exact@1 +6.67pp、exact@5 +3.33pp |
+| `rerank_win_10`（重排窗口 24 → 10） | 55.00% | 95.83% | 96.67% | 4459 | **保精度省延迟**：独立延迟基准（每组 12 次）远程重排 p50 从 **1283.7ms 降到 792.2ms**，均值从 1746.7ms 降到 **840.4ms（-52%）** |
+| `no_model_boost`（去型号加权） | 63.33% | 91.67% | 95.00% | 4461 | **反直觉负收益项**：去掉型号加权 exact@1 反而更高，说明旧型号加权干扰了精确排首位（exact@5 也下降，需按指标而非直觉取舍） |
+| `backfill_off_only` / `no_gates_and_backfill` | 54.17% | 95.00% | 96.67% | 4465 | **几乎零触发的冗余**：回填触发率 `backfill_rate = 0%`，关掉后指标完全不变，后续已做分数解耦与门控清理 |
+| `no_parent_map`（去父块映射） | 53.33% | **92.50%** | 94.17% | **2586** | **父块映射有用**：虽然能省 42% 上下文字符，但 exact@5 掉 2.5pp、ctx 命中掉 2.5pp，不为省 token 删除 |
+| `no_catalog_prepend`（去机型卡前置） | 54.17% | 93.33% | 96.67% | 4498 | 机型卡前置对 exact@5 有 +1.67pp 小幅正贡献 |
 
-> **注意**：`pgvector` 模式需 PostgreSQL 安装 `pgvector` 扩展，并跑 `scripts/ingest_knowledge.py` 建立索引。
+### C. 图谱证据监督器：诚实对比（clean 120 题）
+复现：`python scripts/eval_postfix_verification.py`；报告：`postfix_rag_verification_clean_20261225-212003.json`。
 
-### 模型配置 (可选)
-```bash
-# 模型注册表 (JSON，优先级高于环境变量)
-MODEL_REGISTRY_PATH=config/model_registry.json
+| 图谱臂 | ctx_fact_hit@5 | exact@1 | exact@5 | 兄弟机噪声率 `sibling_only` | Top5 平均图谱块数 |
+|---|---:|---:|---:|---:|---:|
+| `graph_off`（关图谱） | **95.83%** | **54.17%** | **95.00%** | **0.83%** | 0 |
+| `graph_on_supervisor`（监督器早停） | 91.67% | 54.17% | 85.00% | 6.67% | 1.39 |
+| `graph_on_fixed2hop`（固定 2 跳） | 87.50% | 54.17% | 81.67% | 5.83% | 1.80 |
 
-# 价格版本 (用于成本统计)
-PRICE_VERSION=2026-07
-```
+**诚实结论（不夸大图谱）**：
+- 监督器相对盲目固定 2 跳，确实**减少了注入的图谱块数**（1.39 vs 1.80）并**缓解了命中率下滑**（ctx_fact_hit@5 91.67% vs 87.50%，exact@5 85.0% vs 81.67%），早停与相关性过滤是有效的。
+- 但在当前纯规格参数类检索集上，**开启图谱（无论哪种模式）仍不如 `graph_off`**，且兄弟机噪声率更高。最终交付口径下开/关图谱身份门的精确事实命中率均为 92.5%（因 Top5 预留名额与门控限制）。因此当前定位是：图谱作为关系证据补充可用但默认不强依赖，后续需改进图谱证据与主检索的融合排序才能谈净增益。
 
----
+### D. 意图识别：TF-IDF+LR vs MacBERT 差距与代价
+复现：`python scripts/eval_tfidf_lr_vs_macbert.py`；报告：`tfidf_lr_vs_macbert_20261226.json`。四分类标签为 `consult / chat / complaint / ending`，**不含拒答/OOD**。训练/验证/测试划分（315 / 40 / 48）随仓库放在 `eval/splits/intent_macbert_v7_clean/`，重叠扣除对照集在 `eval/splits/intent_macbert_v3/`；脚本内 `ood_v1.jsonl` 仅用于 OOD 强制分类诊断，不参与四分类准确率计算。
 
-## 🔌 API 接口 / API Endpoints
+| 测试子集 | TF-IDF+LR Acc（Macro-F1） | 旧 MacBERT Acc（Macro-F1） | 新 MacBERT（clean v7）Acc（Macro-F1） | 新 MacBERT 比 TF-IDF 差距 |
+|---|---:|---:|---:|---:|
+| `v7_test_48`（48 题；注意其中 19 题与旧 checkpoint 训练/验证集重叠） | 83.33%（0.837） | 87.50%（0.873） | **95.83%**（0.958） | **+12.50 个百分点** |
+| `common_unseen_clean_29`（29 题，剔除与新旧训练/验证集重叠的干净未见过子集） | 86.21%（0.820） | 86.21%（0.816） | **93.10%**（0.889） | **+6.89 个百分点** |
 
-### 核心聊天接口
-| 端点 | 方法 | 说明 |
-|------|------|------|
-| `/api/chat` | POST | `{"message":"...", "session_id":"...", "stream":false}` → JSON 或 SSE 流式 |
-| `/api/session/<id>` | GET | 会话详情 (消息、意图、情绪、满意度) |
-| `/api/sessions` | GET | 会话列表 `?search=keyword&limit=20` |
-| `/api/export/<id>` | GET | 导出会话 JSON |
+**精度之外的代价与负向发现（必须一起看）**：
+- **体积与延迟差约 2~3 个数量级**：TF-IDF+LR 模型仅 **0.35 MB**，CPU 推理 p50 **0.67 ms**（p95 1.28 ms）；新 MacBERT checkpoint **390.68 MB**，GPU p50 **17.29 ms**，CPU p50 **55.67 ms**（p95 122.53 ms）。
+- **MacBERT 的 softmax 置信度不能拿来拦 OOD**：在单独 31 条 OOD 强制分类诊断中（不计入上面四分类准确率），新 MacBERT 的 OOD 平均最大置信度高达 **0.906**，阈值 `<0.5` 对 OOD 的拦截率为 **0%**（即把域外全自信地判成 `consult/chat`）。TF-IDF 虽 OOD 拦截率较高（`<0.5` 时 64.5%），但会误伤 27.6% 域内样本。这正是**不把 OOD 塞进四分类、也不靠分类器置信度软阈值做拒答**的原因。
 
-### 反馈与评分
-| 端点 | 方法 | 说明 |
-|------|------|------|
-| `/api/rating` | POST | `{"session_id":"...", "stars":5}` 星级评分 |
-| `/api/reaction` | POST | `{"session_id":"...", "emoji":"👍"}` emoji 反应 |
-| `/api/feedback` | POST | `{"session_id":"...", "query":"...", "answer":"..."}` 文本反馈 |
+### 单元测试、覆盖率与 CI
+CI（`.github/workflows/ci.yml`，已固定 `ruff==0.15.0` 避免新版 lint 规则漂移）在 Python 3.11 / 3.12 上执行：
+- `ruff check .`（当前仓库 0 告警通过）
+- `pytest tests/ -q -m "not integration" --no-header --cov=agent --cov-report=term --cov-fail-under=50`（纯单测，不依赖外部服务；连接真实 PostgreSQL 的测试标了 `@pytest.mark.integration`）
 
-### 记忆与分析
-| 端点 | 方法 | 说明 |
-|------|------|------|
-| `/api/memory` | GET | 当前用户长期记忆列表 |
-| `/api/analytics` | GET | 统计数据 (用于前端分析面板) |
-| `/api/observability` | GET | 可观测性指标 (用于前端分析面板) |
+最近一次本地全量门禁实测（与本次推送代码一致）：
 
-### 认证与管理
-| 端点 | 方法 | 说明 |
-|------|------|------|
-| `/api/auth/login` | POST | `{"username":"...", "password":"..."}` → JWT |
-| `/api/auth/register` | POST | 用户注册 |
-| `/api/auth/me` | GET | 当前用户信息 |
-| `/api/admin/prompts` | GET/POST | Prompt Registry 管理 (需 admin scope) |
+- `ruff check .`：**All checks passed（0 告警）**
+- 非集成 pytest：**673 passed, 11 skipped, 6 deselected（集成测试按标记排除）**，用时约 245s
+- `agent` 总覆盖率：**60.03%**（高于 50% CI 门禁线）
 
-### 监控与健康
-| 端点 | 方法 | 说明 |
-|------|------|------|
-| `/healthz` | GET | 存活探针 (k8s liveness) |
-| `/api/ready` | GET | 就绪探针 (k8s readiness，不可用返回 503) |
-| `/api/health` | GET | 完整健康 (LLM/DB/Redis/限流) |
-| `/api/metrics` | GET | Prometheus 指标文本格式 |
-
----
-
-## 📊 评测体系 / Evaluation System
-
-> 完整文档见 [`eval/README.md`](eval/README.md) 与 [`eval/EVAL_METRICS.md`](eval/EVAL_METRICS.md)
-
-### 四层指标体系
-
-| 层 | 核心指标 | 目标阈值 | 评测方式 |
-|------|----------|----------|----------|
-| **检索 Retrieval** | Recall@5, HitRate@5, MRR, Context Precision, Context Recall | ≥0.85/0.90/0.80/0.80/0.85 | 规则/Embedding/LLM Judge |
-| **生成 Generation** | Faithfulness, Answer Relevance, Completeness, Context Usage, Noise Sensitivity, Refusal Correctness | ≥0.90/0.80/0.80/0.50/≤0.15/≥0.90 | LLM-as-Judge (逐句/去偏) |
-| **Agent** | Tool Selection Acc, Param Acc, Task Completion, Error Recovery, Stability(pass@N) | ≥0.90/0.85/0.85/0.70/≥0.95 | 轨迹对比 |
-| **工程 Engineering** | JSON合法率, Schema通过率, TTFT/E2E p95, 重试率, 幻觉率 | ≥0.98/0.95/观测/≤0.20/≤0.10 | 运行记录 |
-
-### 评测数据集
-
-| 数据集 | 样本数 | 特点 |
-|--------|--------|------|
-| `golden_set_v2.jsonl` | **114** | 生成层核心集，chunk级 golden、多轮上下文、sg/multi_hop 标注、24 noise_probe |
-| `rag_eval_hard.jsonl` | **92** | 检索硬核集，27语义鸿沟题、6多跳、4拒答、12KB全覆盖 |
-| `golden_set.jsonl` | **63** | 早期四层集：retrieval(22)+generation(15)+agent(14)+engineering(12) |
-
-### 运行评测
+前端验证（本地实测通过）：
 
 ```bash
-# 1. 离线全量跑 (零费用，Mock 模式)
-python scripts/run_eval.py --layer all --mock
-
-# 2. 真实小跑 (先看费用)
-set RAG_BACKEND=hybrid
-python scripts/eval_real.py --mode both --limit 8
-
-# 3. 真实全量跑 (需配置 .env)
-python scripts/eval_real.py --mode both --backend pgvector --csv real_result.csv
-
-# 4. 仅检索层 (便宜)
-python scripts/eval_real.py --mode retrieval --backend pgvector
+cd frontend
+npm run build     # Vite 生产构建通过
+npm run test:sse  # SSE 分帧/CRLF/多行 data 解析测试 3/3 通过
 ```
 
-### 关键评测结果 (最新真实跑分)
+## 关键目录结构
 
-| 指标 | 真实 pgvector 报告 | 离线 Mock 基线 |
-|------|-------------------|----------------|
-| HitRate@5 | 1.000 | 1.000 |
-| MRR | 1.000 | 1.000 |
-| Context Recall | 1.000 | 1.000 |
-| Context Precision | 0.783 | 1.000 |
-| Faithfulness | 1.000 | 1.000 |
-| Answer Relevancy | 0.867 | 1.000 |
-| Answer Correctness | 1.000 | 1.000 |
-| Citation Accuracy | 0.783 | 1.000 |
-| Citation Integrity Rate | 0.333 | — |
-
-> **改进重点**：Context Precision / Citation Accuracy 需优化 rerank 阈值与引用纪律 Prompt。
-
----
-
-## 📁 项目结构 / Project Structure
-
-```
+```text
 langgraph-customer-service-agent/
-├── app_fastapi.py              # FastAPI 生产入口 (P2+)
-├── app_original_sync.py        # 归档：同步版本 (仅作参考)
+├── app_fastapi.py                 # FastAPI 主入口、/api/chat SSE、认证/限流/预算装配、机型目录 API
 ├── agent/
-│   ├── __init__.py
-│   ├── graph.py                # LangGraph 工作流定义
-│   ├── state.py                # CustomerServiceState (唯一状态定义)
-│   ├── nodes.py                # 节点实现 (intent/reply/satisfaction/escalate/finalize)
-│   ├── runner.py               # Graph 执行封装 (超时/流式/错误分类)
-│   ├── llm_gateway.py          # 多模型网关 (路由/重试/预算/缓存/熔断)
-│   ├── hybrid_rag.py           # Hybrid RAG: 双路召回+RRF+rerank+parent-child
-│   ├── agentic_rag.py          # Agentic RAG: query rewrite → sufficiency check → retry
-│   ├── pgvector_hybrid.py      # PostgreSQL + pgvector 检索后端
-│   ├── embedding_client.py     # OpenAI 兼容 embedding 客户端
-│   ├── rate_limiter.py         # 4层 Redis 令牌桶限流
-│   ├── auth.py                 # JWT + API Key 认证
-│   ├── circuit_breaker.py      # 熔断器 (per provider/model)
-│   ├── context_compaction.py   # 上下文压缩 (LLM 摘要替代截断)
-│   ├── context_assembler.py    # 上下文组装 (RAG + Memory + Tone + Compaction)
-│   ├── metrics.py              # Prometheus 指标 (prometheus_client 或内置降级)
-│   ├── observability.py        # TraceSession + TraceService + AlertService
-│   ├── prompt_registry.py      # 版本化 Prompt + 审批流
-│   ├── feedback_store.py       # 反馈记录 (评分/反应/升级/追问)
-│   ├── user_memory.py          # 长期用户记忆
-│   ├── rag_backend.py          # 运行时检索后端路由 (tfidf/hybrid/pgvector)
-│   ├── security/
-│   │   ├── prompt_guard.py     # Prompt 注入检测
-│   │   └── pii_redactor.py     # PII 扫描与脱敏
-│   └── ... (其余工具模块)
-├── frontend/                    # Vue3 + Vite 前端
-│   ├── src/
-│   │   ├── App.vue             # 主布局
-│   │   ├── components/         # ChatInput/MessageList/SessionSidebar/AnalyticsPanel...
-│   │   ├── stores/chat.ts      # 聊天状态 + SSE 流式
-│   │   ├── stores/ui.ts        # UI 状态 (侧栏/主题/语言)
-│   │   └── api/client.ts       # API 封装 + SSE 解析
-│   └── package.json
-├── knowledge/                   # 13 个领域 Markdown 知识库 (自动加载)
-├── monitoring/                  # Prometheus + Grafana 配置
-├── eval/                        # 评测系统
-│   ├── harness.py              # 评测运行器 (GoldenCase/Scorer)
-│   ├── metrics.py              # 四层纯函数指标实现
-│   ├── EVAL_METRICS.md         # 指标速查表 (面试可背版)
-│   ├── EVAL_REAL_README.md     # 真实评测说明
-│   └── *.jsonl                 # 评测数据集
-├── scripts/                     # 工具脚本
-│   ├── eval_real.py            # 端到端真实评测
-│   ├── eval_retrieval.py       # 检索基准测试
-│   ├── improvement_cycle.py    # P4 自我改进周期
-│   ├── approve_prompt.py       # Prompt 审批 CLI
-│   ├── trace_tool.py           # Trace 回放/对比
-│   ├── ingest_knowledge.py     # 知识库入库 pgvector
-│   ├── validate_golden_set.py  # 数据集校验器
-│   ├── fix_golden_sets.py      # 自动修补工具
-│   └── gen_noise_probes.py     # 噪声 Probe 生成器
-├── templates/                   # 旧版 HTML 模板 (兼容)
-├── docker-compose.prod.yml      # 生产 Docker Compose
-├── DEPLOYMENT.md               # 部署指南
-├── HEALTHCHECK.md              # 健康检查 + 告警参考
-└── README.md                    # 本文件
+│   ├── graph.py / nodes.py        # LangGraph 6 节点状态机与 PostgreSQL Checkpointer
+│   ├── intent_classifier.py       # MacBERT 在线四分类（低置信回退 LLM）
+│   ├── rag_backend.py             # Hybrid RAG 后端选择、召回/重排/卡片注入编排
+│   ├── agentic_rag.py             # Agentic 检索、充分性判断与型号身份门 grounding
+│   ├── graph_supervisor.py        # 图谱证据充分性监督器（早停 + ≤2 补跳 + 噪声过滤）
+│   ├── knowledge_chunking.py      # 结构化知识重切
+│   ├── phone_catalog.py           # 机型目录查询/筛选（PG 表 + JSON 快照兜底）与卡片证据构造
+│   ├── sentiment.py / voice.py    # 情感分析与语音 ASR/TTS WebSocket
+│   └── llm_gateway.py             # 模型网关：路由、预算、熔断、缓存、Fallback
+├── frontend/src/                  # Vue3 + Pinia：玻璃拟态主题、DeviceCatalogView 机型目录等
+├── knowledge/                     # 产品知识库与近一年小米/REDMI 机型 Markdown 知识
+├── data/phone_catalog.json        # 31 款机型结构化快照（随仓库分发）
+├── migrations/                    # 001~009 PostgreSQL / pgvector / 图谱 / 机型表迁移
+├── eval/                          # 意图规范、评测集（jsonl）与评测脚本
+├── scripts/                       # 重建索引、同步机型库、消融与复评脚本
+└── tests/                         # 纯单测（CI 口径）与 integration 标记测试
 ```
 
----
+## 已知限制（如实说明）
 
-## 🐳 部署指南 / Deployment
-
-### Docker Compose 生产部署
-```yaml
-# docker-compose.prod.yml 包含：
-# - app (FastAPI 多 worker)
-# - postgres (pgvector enabled)
-# - redis (限流/缓存)
-# - prometheus + grafana (可选 profile)
-```
-
-```bash
-# 1. 准备目录
-mkdir -p data logs monitoring/grafana/dashboards
-
-# 2. 配置环境
-cp .env.example .env
-# 必改：POSTGRES_DSN, OPENAI_BASE_URL, OPENAI_API_KEY, JWT_SECRET
-
-# 3. 启动
-docker compose -f docker-compose.prod.yml up -d --build
-
-# 4. 启动监控 (可选)
-docker compose -f docker-compose.prod.yml --profile monitoring up -d
-# Grafana: http://localhost:3000 (admin/admin)
-```
-
-### Kubernetes 部署要点
-- **Checkpoint**：必须用 PostgreSQL (`USE_POSTGRES=1`)，禁用 SQLite
-- **优雅关闭**：`preStop` hook 等待 `SHUTDOWN_TIMEOUT_SECONDS`，配合 `terminationGracePeriodSeconds`
-- **并发控制**：`MAX_CONCURRENT_REQUESTS` + `RATE_LIMIT_*` 限制单 Pod 吞吐
-- **指标聚合**：多副本需开启 Prometheus multiprocess mode (`prometheus_multiproc_dir`)
-
-### 已知限制 (详见 [DEPLOYMENT.md](DEPLOYMENT.md))
-- SSE token 粒度依赖 LangGraph 版本，旧版降级为节点级切片
-- ContextOverflowError 压缩重试仅 1 次，仍溢出返回 413
-- `/api/sessions` 直读 SQLite，百万行需分页/物化视图
-- 人工升级挂起 Graph，暂无 HTTP resume 端点
-- Trace/Feedback SQLite 无自动清理，需定期归档
-- 多 worker `/api/metrics` 返回单进程值，精确聚合需 multiprocess mode
-
----
-
-## 🤝 贡献指南 / Contributing
-
-### 开发规范
-```bash
-# 语法检查
-python -m py_compile agent/*.py
-
-# 单测
-python -m pytest tests/ -v
-
-# 代码风格
-ruff check .
-ruff format .
-```
-
-### 提交信息规范
-```
-feat: 新增 Agentic RAG query rewrite 功能
-fix: 修复 ContextOverflowError 压缩重试逻辑
-docs: 更新评测指标文档
-refactor: 重构 LLM Gateway 重试策略
-chore: 清理临时文件
-```
-
-### 评测驱动开发
-1. 修改检索/生成逻辑前，先跑 `python scripts/run_eval.py --layer all --mock`
-2. 关注 Δ 对比，确保核心指标不回退
-3. 真实评测前务必 `--limit` 小跑估算费用
-
----
-
-## 📚 文档导航 / Documentation
-
-| 文档 | 说明 |
-|------|------|
-| [DEPLOYMENT.md](DEPLOYMENT.md) | 多 worker 部署、优雅关闭、已知限制 |
-| [HEALTHCHECK.md](HEALTHCHECK.md) | 健康端点、Prometheus 指标、告警规则 |
-| [docs/TRACE_REPLAY.md](docs/TRACE_REPLAY.md) | Trace 回放、对比、排查 RAG 迭代 |
-| [docs/PROMPT_SYSTEM.md](docs/PROMPT_SYSTEM.md) | Prompt Registry 工作流、自我改进周期 |
-| [docs/RAG_UPGRADE.md](docs/RAG_UPGRADE.md) | pgvector 迁移运维手册 |
-| [eval/README.md](eval/README.md) | 评测系统使用指南 |
-| [eval/EVAL_METRICS.md](eval/EVAL_METRICS.md) | 四层指标定义、手算例、面试背诵版 |
-
----
-
-## 📄 License
-
-MIT License — 详见 [LICENSE](LICENSE)
-
----
-
-## 🙏 致谢
-
-- [LangGraph](https://github.com/langchain-ai/langgraph) — 状态化 Agent 编排框架
-- [pgvector](https://github.com/pgvector/pgvector) — PostgreSQL 向量检索
-- [SiliconFlow](https://siliconflow.cn) — Embedding & Reranker API
-- [Vue.js](https://vuejs.org) / [Vite](https://vitejs.dev) — 前端框架
-
----
-
-> **面试准备提示**：本项目把 "模型直出" 升级为 "可控系统"，核心在于 **LangGraph 编排** + **Hybrid/Agentic RAG** + **LLM Gateway 治理** + **安全/可观测/评测闭环**。建议结合 `INTERVIEW_GUIDE.md` 与 `EVAL_METRICS.md` 准备。
-
----
-
-# 🌐 English Version (README_EN.md)
-
-> The English version is available at [README_EN.md](README_EN.md)
-
----
-
-## 📝 中文版已完整包含在上方
-
-本 README 已包含完整中文文档。如需单独的英文版文件，请参考 `README_EN.md`。
-
----
-
-**最后更新**：2026-08-20 | **版本**：3.0.0 | **维护者**：LangGraph Customer Service Agent Team
+- **强依赖 PostgreSQL**：Checkpointer 不允许内存降级；本地单机不装 Postgres 无法直接跑通完整图执行。
+- **MacBERT 模型权重不入库**：仓库只含训练与评测脚本，默认后端是 `llm`；需自行训练（`eval/train_intent_macbert_balanced.py`）后配置 `INTENT_CLASSIFIER_BACKEND=macbert` 与 `INTENT_MACBERT_MODEL_DIR`。且如前文实测，不能靠其 softmax 置信度拦截 OOD。
+- **型号身份门的残余误放行**：在“只给错误候选池”的 83 例极限对抗里，开启门后仍有 38.55% 被放行（部分命中是切片标题与文本组合中的共现字符串，或查询未提取出明确型号 token），因此它是必要的 grounding 约束而非 100% 幻觉保证。
+- **图谱对纯规格问答尚未形成净增益**（见消融 C 节）；重排远程接口延迟受外部服务波动影响。
+- **价格是可追溯快照而非实时成交价**；活动价、国补与地区渠道政策以结算页为准。

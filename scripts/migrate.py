@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Minimal SQL migration runner for PostgreSQL.
 
@@ -106,7 +105,7 @@ def main() -> None:
                     conn.rollback()
                     print(f" FAILED: {exc}")
                     print(f"  -> fix the SQL or mark it applied with --baseline; file: {f}")
-                    raise SystemExit(1)
+                    raise SystemExit(1) from exc
             conn.commit()
             print(" ok")
 

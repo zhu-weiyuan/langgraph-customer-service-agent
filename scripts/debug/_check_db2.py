@@ -9,7 +9,7 @@ tables = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetch
 for t in [r[0] for r in tables]:
     print(f'=== {t} ===')
     try:
-        schema = conn.execute(f'SELECT sql FROM sqlite_master WHERE name=?', (t,)).fetchone()
+        schema = conn.execute('SELECT sql FROM sqlite_master WHERE name=?', (t,)).fetchone()
         print(schema['sql'] if schema else 'no schema')
     except Exception as e:
         print(f'Error: {e}')

@@ -1,22 +1,22 @@
-# -*- coding: utf-8 -*-
 import json
 import os
 import sys
 from pathlib import Path
-from typing import Dict, List
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 if sys.platform == 'win32' and hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
-from eval.benchmark_dataset import SUMMARY_STATS
-from eval.benchmark_enriched import ENRICHED_BENCHMARK_DATASET
-from agent.rag import retrieve as hybrid_retrieve, _load_knowledge_base
 from agent.agentic_vector_llm_rag import agentic_llm_hybrid_retrieve
 
+from agent.rag import _load_knowledge_base
+from agent.rag import retrieve as hybrid_retrieve
+from eval.benchmark_dataset import SUMMARY_STATS
+from eval.benchmark_enriched import ENRICHED_BENCHMARK_DATASET
 
-def compute_metrics(results: List[Dict]) -> Dict[str, float]:
+
+def compute_metrics(results: list[dict]) -> dict[str, float]:
     if not results:
         return {"hit_rate_1": 0.0, "hit_rate_3": 0.0, "recall_at_3": 0.0, "mrr": 0.0, "coverage": 0.0}
     n = len(results)
@@ -44,7 +44,7 @@ def compute_metrics(results: List[Dict]) -> Dict[str, float]:
     }
 
 
-def compute_enriched_metrics(results: List[Dict]) -> Dict[str, float]:
+def compute_enriched_metrics(results: list[dict]) -> dict[str, float]:
     if not results:
         return {
             "preferred_hit_rate_1": 0.0,
@@ -99,7 +99,7 @@ def compute_enriched_metrics(results: List[Dict]) -> Dict[str, float]:
     }
 
 
-def make_row(item: Dict, retrieved_sources: List[str], extra: Dict = None) -> Dict:
+def make_row(item: dict, retrieved_sources: list[str], extra: dict = None) -> dict:
     gt = set(item['ground_truth'])
     hit1 = retrieved_sources[0] in gt if retrieved_sources else False
     hit3 = any(src in gt for src in retrieved_sources[:3])

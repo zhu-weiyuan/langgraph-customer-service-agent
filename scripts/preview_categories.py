@@ -1,8 +1,9 @@
-# -*- coding: utf-8 -*-
-import sys, json
+import json
+import sys
+
 sys.stdout.reconfigure(encoding='utf-8')
 
-with open('tests/data/golden_set_500_zwy.json', 'r', encoding='utf-8') as f:
+with open('tests/data/golden_set_500_zwy.json', encoding='utf-8') as f:
     data = json.load(f)
 
 cats = {}

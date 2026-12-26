@@ -1,6 +1,9 @@
-# -*- coding: utf-8 -*-
 """Live check the API endpoint and database"""
-import sys, os, json, urllib.request
+import json
+import os
+import sys
+import urllib.request
+
 sys.stdout.reconfigure(encoding='utf-8')
 
 # 1. Test API
@@ -20,6 +23,7 @@ except Exception as e:
 print("\n=== Database ===")
 os.environ['DATABASE_URL'] = 'postgresql://langgraph:8dxSAxSGA3hcl3-8-6HzVbXcqLrDd_l5DKaDaBoigj4@127.0.0.1:5432/langgraph'
 import psycopg
+
 c = psycopg.connect(os.environ['DATABASE_URL'], autocommit=True)
 cnt = c.execute("SELECT COUNT(*) FROM user_memories WHERE user_id='zwy' AND is_deleted=FALSE").fetchone()[0]
 print(f"user_memories for zwy: {cnt}")

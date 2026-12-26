@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Read-only Graph-RAG integrity check")
     parser.add_argument("--output", type=Path, help="write JSON report to this path")
     args = parser.parse_args(argv)
-    report = {"generated_at": datetime.now(timezone.utc).isoformat(), **run()}
+    report = {"generated_at": datetime.now(UTC).isoformat(), **run()}
     payload = json.dumps(report, ensure_ascii=False, indent=2)
     print(payload)
     if args.output:

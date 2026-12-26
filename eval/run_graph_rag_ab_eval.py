@@ -16,9 +16,10 @@ import argparse
 import json
 import sys
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable, Iterable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -140,8 +141,8 @@ def run_live(cases: list[dict[str, Any]], k: int, tenant_id: str) -> dict[str, A
     ready, reason = prerequisites()
     if not ready:
         return {"status": "unavailable", "reason": reason, "samples": len(cases)}
-    from agent.rag_backend import retrieve
     from agent.knowledge_graph import PostgresKnowledgeGraph
+    from agent.rag_backend import retrieve
     graph = PostgresKnowledgeGraph()
     return run_ab(
         cases,
@@ -162,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--k must be >= 1")
     cases = load_cases(args.dataset)
     report = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "dataset": str(args.dataset),
         "tenant_id": args.tenant_id,
         **run_live(cases, args.k, args.tenant_id),

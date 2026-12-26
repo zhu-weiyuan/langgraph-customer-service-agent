@@ -12,9 +12,10 @@ import argparse
 import json
 import re
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET = ROOT / "eval" / "golden_set_generalization_v2.jsonl"
@@ -62,7 +63,7 @@ STOPWORDS = {
     "的", "了", "吗", "呢", "啊", "呀", "吧", "哦", "嗯", "我", "你", "他", "她", "它",
     "我们", "你们", "这个", "那个", "哪个", "什么", "怎么", "如何", "怎样", "可以", "能否", "是否",
     "请问", "想问", "告诉", "一下", "帮", "帮我", "有关", "相关", "现在", "还是", "比较", "以及",
-    "以及", "有没有", "为什么", "多少", "哪里", "哪个", "一个", "一台", "一部", "手机", "问题",
+    "有没有", "为什么", "多少", "哪里", "一个", "一台", "一部", "手机", "问题",
     "请", "要", "需要", "能", "会", "有", "是", "在", "和", "与", "或", "都", "很", "太",
 }
 
@@ -224,7 +225,7 @@ def audit(rows: list[dict[str, Any]], docs: dict[str, str], parse_errors: list[s
             add_issue(issues, "WARN", "DUPLICATE_QUERY", None, f"normalized query appears {count} times")
 
     for row in rows:
-        row_id = row.get("id", "<missing>")
+        _row_id = row.get("id", "<missing>")
         missing = REQUIRED_FIELDS - set(row)
         if missing:
             add_issue(issues, "ERROR", "MISSING_FIELDS", row, ", ".join(sorted(missing)))

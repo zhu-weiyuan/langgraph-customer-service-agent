@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 LangGraph Customer Service Agent - Entry Point
 
@@ -15,9 +14,8 @@ Features:
     - Session persistence and resume via SQLite checkpointer
 """
 
-import sys
 import io
-import json
+import sys
 from uuid import uuid4
 
 # Windows UTF-8 compatibility
@@ -25,7 +23,8 @@ if sys.platform == 'win32':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
 
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
+
 from agent.graph import build_graph
 
 
@@ -159,7 +158,7 @@ def run_test(graph):
             pass
 
         final_state = graph.get_state(config)
-        print(f"\nScenario 1 complete")
+        print("\nScenario 1 complete")
         print(f"  Intent: {final_state.values.get('intent')}")
         print(f"  Retry count: {final_state.values.get('retry_count', 0)}")
 
@@ -184,7 +183,7 @@ def run_test(graph):
             pass
 
         final_state = graph.get_state(config)
-        print(f"\nScenario 2 complete")
+        print("\nScenario 2 complete")
         print(f"  Satisfaction: {final_state.values.get('satisfaction')}")
         print(f"  Retry count: {final_state.values.get('retry_count', 0)}")
 
@@ -209,14 +208,14 @@ def run_test(graph):
             pass
 
         final_state = graph.get_state(config)
-        print(f"\nScenario 3 complete")
+        print("\nScenario 3 complete")
         print(f"  Escalated: {final_state.values.get('escalate')}")
 
     except Exception as e:
         if "interrupt" in str(e).lower() or "Interrupt" in str(e):
             print("\nSession suspended! Waiting for human intervention")
             print(f"  Session ID: {session_id}")
-            print(f"  Use resume_session() to restore")
+            print("  Use resume_session() to restore")
         else:
             print(f"Scenario 3 error: {e}")
 
@@ -249,7 +248,7 @@ def run_test(graph):
             pass
 
         final_state = graph.get_state(config)
-        print(f"\nScenario 4 complete - Session resolved")
+        print("\nScenario 4 complete - Session resolved")
 
     except Exception as e:
         print(f"Scenario 4 error: {e}")
@@ -259,9 +258,9 @@ def run_test(graph):
     print("=" * 60)
     print("Test Summary")
     print("=" * 60)
-    print(f"All scenarios completed")
+    print("All scenarios completed")
     print(f"  Session ID: {session_id}")
-    print(f"  Checkpoints saved to checkpoints.db")
+    print("  Checkpoints saved to checkpoints.db")
     print(f"  Use 'resume {session_id}' to restore this session")
     print("=" * 60)
     print()
@@ -294,7 +293,7 @@ def run_resume_demo(graph):
 
     # Save current state
     saved_state = graph.get_state(config)
-    print(f"\nSession state saved")
+    print("\nSession state saved")
     print(f"  Message count: {len(saved_state.values.get('messages', []))}")
     print(f"  Intent: {saved_state.values.get('intent')}")
 
@@ -306,7 +305,7 @@ def run_resume_demo(graph):
 
     # Restore session
     restored_state = graph_restored.get_state(config)
-    print(f"\nSession restored")
+    print("\nSession restored")
     print(f"  Message count: {len(restored_state.values.get('messages', []))}")
     print(f"  Intent: {restored_state.values.get('intent')}")
 

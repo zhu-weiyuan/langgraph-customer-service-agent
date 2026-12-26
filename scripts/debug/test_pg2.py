@@ -1,8 +1,12 @@
-import os, asyncio
+import asyncio
+import os
+
 os.chdir(r'C:\Users\Administrator\.openclaw\workspace\langgraph-customer-service-agent')
 from dotenv import load_dotenv
+
 load_dotenv()
 import asyncpg
+
 
 async def test():
     conn = await asyncpg.connect(os.getenv('DATABASE_URL'))
@@ -23,7 +27,8 @@ async def test():
         for r in rows:
             print(f'  {r["chunk_key"][:20]}: {r["similarity"]:.4f} - {r["title"]}')
     # Test with a query embedding
-    import requests, json
+
+    import requests
     payload = {"model": "Qwen/Qwen3-Embedding-4B", "input": "快递几天到"}
     headers = {"Authorization": f"Bearer {os.getenv('EMBEDDING_API_KEY')}", "Content-Type": "application/json"}
     try:

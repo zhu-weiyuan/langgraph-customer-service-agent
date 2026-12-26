@@ -1,5 +1,7 @@
 """Test SSE streaming with the new token chunking."""
-import urllib.request, json, sys, time
+import json
+import time
+import urllib.request
 
 url = 'http://localhost:7860/api/chat'
 data = json.dumps({
@@ -63,7 +65,7 @@ finally:
     resp.close()
 
 elapsed = time.perf_counter() - start
-print(f'\n=== Results ===')
+print('\n=== Results ===')
 print(f'Time: {elapsed:.2f}s')
 print(f'Frames: progress={frame_types["progress"]}, token={frame_types["token"]}, done={frame_types["done"]}, error={frame_types["error"]}')
 print(f'Total chars received in tokens: {total_chars}')

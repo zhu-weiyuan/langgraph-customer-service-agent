@@ -25,8 +25,8 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from agent.observability import get_trace_service  # noqa: E402
 from agent import trace_replay  # noqa: E402
+from agent.observability import get_trace_service  # noqa: E402
 
 
 def _load_retriever():

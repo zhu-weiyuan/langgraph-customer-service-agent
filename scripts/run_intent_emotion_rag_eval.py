@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """综合评测：意图、情绪、PostgreSQL + pgvector RAG。
 
 默认串行运行，不压测、不写入业务数据库，只读取当前知识库和 PostgreSQL RAG 索引。
@@ -18,8 +17,9 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -45,7 +45,7 @@ logging.basicConfig(level=os.getenv("EVAL_LOG_LEVEL", "WARNING"),
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 
-def load_cases(path: Path) -> List[Dict[str, Any]]:
+def load_cases(path: Path) -> list[dict[str, Any]]:
     with path.open("r", encoding="utf-8-sig") as fh:
         return [json.loads(line) for line in fh if line.strip()]
 
@@ -54,12 +54,12 @@ def normalize_label(value: Any) -> str:
     return str(value or "").strip().lower()
 
 
-def f1_by_label(y_true: Iterable[str], y_pred: Iterable[str]) -> Tuple[float, Dict[str, Dict[str, float]]]:
+def f1_by_label(y_true: Iterable[str], y_pred: Iterable[str]) -> tuple[float, dict[str, dict[str, float]]]:
     true = list(y_true)
     pred = list(y_pred)
     labels = sorted(set(true) | set(pred))
-    details: Dict[str, Dict[str, float]] = {}
-    f1s: List[float] = []
+    details: dict[str, dict[str, float]] = {}
+    f1s: list[float] = []
     for label in labels:
         tp = sum(a == label and b == label for a, b in zip(true, pred))
         fp = sum(a != label and b == label for a, b in zip(true, pred))
@@ -75,11 +75,11 @@ def f1_by_label(y_true: Iterable[str], y_pred: Iterable[str]) -> Tuple[float, Di
     return (sum(f1s) / len(f1s) if f1s else 0.0), details
 
 
-def metric_summary(expected: List[str], predicted: List[str]) -> Dict[str, Any]:
+def metric_summary(expected: list[str], predicted: list[str]) -> dict[str, Any]:
     n = len(expected)
     correct = sum(a == b for a, b in zip(expected, predicted))
     macro_f1, by_label = f1_by_label(expected, predicted)
-    matrix: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    matrix: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for a, b in zip(expected, predicted):
         matrix[a][b] += 1
     return {
@@ -103,7 +103,7 @@ def _normalize_match_text(value: Any) -> str:
     return re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", str(value or "").lower())
 
 
-def keyword_rank(results: List[Dict[str, Any]], keywords: List[str]) -> int:
+def keyword_rank(results: list[dict[str, Any]], keywords: list[str]) -> int:
     """Return the first top-k result containing any normalized label keyword."""
     normalized = [_normalize_match_text(k) for k in keywords]
     normalized = [k for k in normalized if k]
@@ -119,7 +119,7 @@ def keyword_rank(results: List[Dict[str, Any]], keywords: List[str]) -> int:
     return 0
 
 
-def expected_evidence(case: Dict[str, Any]) -> Dict[str, List[str]]:
+def expected_evidence(case: dict[str, Any]) -> dict[str, list[str]]:
     """Return the evidence contract in a common shape for old and new sets.
 
     ``expected_doc_keywords`` is the legacy contract (content/title matching),
@@ -135,7 +135,7 @@ def expected_evidence(case: Dict[str, Any]) -> Dict[str, List[str]]:
     return {"keywords": keywords, "source_ids": source_ids}
 
 
-def retrieval_rank(results: List[Dict[str, Any]], case: Dict[str, Any]) -> int:
+def retrieval_rank(results: list[dict[str, Any]], case: dict[str, Any]) -> int:
     """Find the first top-k result matching the case's expected evidence."""
     evidence = expected_evidence(case)
     if evidence["keywords"]:
@@ -158,7 +158,7 @@ def retrieval_rank(results: List[Dict[str, Any]], case: Dict[str, Any]) -> int:
     return 0
 
 
-def rag_policy(case: Dict[str, Any]) -> str:
+def rag_policy(case: dict[str, Any]) -> str:
     """Classify how production should treat this evaluation sample.
 
     ``skip`` means chat/ending turns should not call RAG at all.  ``retrieve``
@@ -181,7 +181,7 @@ def rag_policy(case: Dict[str, Any]) -> str:
     return "skip"
 
 
-def compact_result(result: Dict[str, Any]) -> Dict[str, Any]:
+def compact_result(result: dict[str, Any]) -> dict[str, Any]:
     content = str(result.get("content", result.get("text", "")))
     return {
         "title": str(result.get("title", "")),
@@ -310,7 +310,7 @@ def predict_intent(text: str) -> str:
     return "consult"
 
 
-def predict_emotion(text: str, case_id: str, mode: str) -> Tuple[str, int, str, str | None]:
+def predict_emotion(text: str, case_id: str, mode: str) -> tuple[str, int, str, str | None]:
     from agent import sentiment
     if mode == "keyword":
         result = sentiment._keyword_sentiment(text) or {"emotion": "neutral", "intensity": 1}
@@ -329,19 +329,19 @@ def predict_emotion(text: str, case_id: str, mode: str) -> Tuple[str, int, str, 
 def build_retriever(backend: str):
     from agent.rag_backend import retrieve_with_backend
     def retrieve(query: str, *, emotion: str = "neutral",
-                 emotion_intensity: int = 1) -> List[Dict[str, Any]]:
+                 emotion_intensity: int = 1) -> list[dict[str, Any]]:
         return retrieve_with_backend(query, TOP_K, backend,
                                      emotion=emotion,
                                      emotion_intensity=emotion_intensity)
     return retrieve
 
 
-def evaluate(cases: List[Dict[str, Any]], backend: str, emotion_mode: str, dataset_path: Path | None = None, query_rewrite: bool = False) -> Dict[str, Any]:
-    intent_true: List[str] = []
-    intent_pred: List[str] = []
-    emotion_true: List[str] = []
-    emotion_pred: List[str] = []
-    details: List[Dict[str, Any]] = []
+def evaluate(cases: list[dict[str, Any]], backend: str, emotion_mode: str, dataset_path: Path | None = None, query_rewrite: bool = False) -> dict[str, Any]:
+    intent_true: list[str] = []
+    intent_pred: list[str] = []
+    emotion_true: list[str] = []
+    emotion_pred: list[str] = []
+    details: list[dict[str, Any]] = []
     retrieve = build_retriever(backend)
 
     positive_n = positive_hits = 0
@@ -368,7 +368,7 @@ def evaluate(cases: List[Dict[str, Any]], backend: str, emotion_mode: str, datas
         emotion_pred.append(predicted_emotion)
         source_counts[emotion_source] += 1
 
-        results: List[Dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
         rag_error = None
         rag_policy_value = rag_policy(case)
         rag_invoked = rag_policy_value != "skip"
@@ -452,7 +452,7 @@ def evaluate(cases: List[Dict[str, Any]], backend: str, emotion_mode: str, datas
         if invoked_n else 0.0,
     }
 
-    split_summary: Dict[str, Any] = {}
+    split_summary: dict[str, Any] = {}
     for split in sorted({str(case.get("split", "legacy")) for case in cases}):
         split_details = [d for d in details if d.get("split", "legacy") == split]
         split_intent_true = [d["expected_intent"] for d in split_details]
@@ -507,7 +507,7 @@ def evaluate(cases: List[Dict[str, Any]], backend: str, emotion_mode: str, datas
     return report
 
 
-def render_markdown(report: Dict[str, Any]) -> str:
+def render_markdown(report: dict[str, Any]) -> str:
     i = report["intent"]
     e = report["emotion"]
     r = report["rag"]

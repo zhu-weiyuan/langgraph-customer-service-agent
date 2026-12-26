@@ -1,5 +1,5 @@
 """Migrate sessions from u: prefix to bare user_id, then apply the app_fastapi fix."""
-import subprocess, sys
+import subprocess
 
 # Step 1: Check and migrate existing sessions inside container
 cmd1 = [
@@ -26,7 +26,7 @@ conn2.close()
 '''
 ]
 
-# Step 2: Update app_fastapi.py in container  
+# Step 2: Update app_fastapi.py in container
 # Need to apply the same fix inside the container
 cmd2 = [
     'docker', 'exec', 'langgraph-cs-agent', 'python3', '-c', '''

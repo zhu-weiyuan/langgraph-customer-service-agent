@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Unit tests for sentiment analysis module (no LLM required).
 
 Tests the tone adjustment logic and emotion classification rules.
@@ -6,6 +5,7 @@ The LLM-based detection is integration-tested separately.
 """
 
 import unittest
+
 from agent.sentiment import get_tone_adjustment
 
 
@@ -99,7 +99,7 @@ class TestSentimentCache(unittest.TestCase):
 
     def test_cache_clear(self):
         """clear_cache should empty the cache."""
-        from agent.sentiment import clear_cache, _sentiment_cache
+        from agent.sentiment import _sentiment_cache, clear_cache
         _sentiment_cache["test"] = {"emotion": "angry", "intensity": 3}
         self.assertEqual(len(_sentiment_cache), 1)
         clear_cache()

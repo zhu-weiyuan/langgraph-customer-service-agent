@@ -1,7 +1,7 @@
-# -*- coding: utf-8 -*-
-import json, sys
+import json
+import sys
+from collections import Counter
 from pathlib import Path
-from collections import Counter, defaultdict
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 

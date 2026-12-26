@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
-import json, sys
+import json
+import sys
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -31,7 +31,7 @@ for c in cases:
                 'emotion': c.get('emotion', 'neutral')
             })
 
-print(f"=== 最难样本（v4 和 v6 都未召回，rank=0）===")
+print("=== 最难样本（v4 和 v6 都未召回，rank=0）===")
 print(f"共 {len(hard_cases)} 条")
 for h in hard_cases:
     print(f"  [{h['id']}] {h['query']}")
@@ -53,7 +53,7 @@ for c in cases:
                 'v6_rank': v6_map[cid]['enhanced']['retrieval'].get('rank', 0) if cid in v6_map else 0
             })
 
-print(f"=== 低召回样本（v4 rank <= 2）===")
+print("=== 低召回样本（v4 rank <= 2）===")
 print(f"共 {len(low_rank)} 条")
 low_rank_sorted = sorted(low_rank, key=lambda x: x['v4_rank'])
 for lr in low_rank_sorted[:20]:

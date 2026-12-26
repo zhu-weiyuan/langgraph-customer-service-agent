@@ -1,13 +1,14 @@
-# -*- coding: utf-8 -*-
 """Check server process env vars"""
-import sys, os
+import os
+import sys
+
 sys.stdout.reconfigure(encoding='utf-8')
 
 # Read app_fastapi.py to find the _pg_store method usage pattern
 base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, base)
 
-src = open(os.path.join(base, 'agent', 'user_memory.py'), 'r', encoding='utf-8').read()
+src = open(os.path.join(base, 'agent', 'user_memory.py'), encoding='utf-8').read()
 
 # Check _pg_store and list_memories to see connection management
 in_method = False

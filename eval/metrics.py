@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 分层评测指标库 —— 纯函数实现（zero third-party import，stdlib only）。
 
@@ -28,7 +27,8 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from agent.tokenizer import tokenize_for_metrics
 
@@ -38,7 +38,7 @@ from agent.tokenizer import tokenize_for_metrics
 
 # 拒答标记（与 shadow_eval 对齐）
 
-def tokenize(text: str) -> List[str]:
+def tokenize(text: str) -> list[str]:
     """统一中文分词：优先 jieba，评测与生产检索使用同一 token 口径。
 
     例如 ``小米手机`` 保留为一个领域词，而不是拆成四个单字；
@@ -58,7 +58,7 @@ STOPWORDS = set(
 ) | {
     # jieba may keep common two-character function words as one token.
     # Keep the stopword contract independent of the active tokenizer version.
-    "怎么", "如何", "可以", "请问", "帮我", "有没有", "能否", "是否", 
+    "怎么", "如何", "可以", "请问", "帮我", "有没有", "能否", "是否",
     "the", "a", "an", "is", "are", "am", "do", "does", "i", "you", "he", "she",
     "it", "we", "they", "how", "what", "please", "me", "my", "to", "of", "and",
     "or", "for", "in", "on", "can", "could", "would", "should", "will",
@@ -97,7 +97,7 @@ def percentile(values: Sequence[float], p: float) -> float:
     return float(vals[lo] + (vals[hi] - vals[lo]) * frac)
 
 
-def split_sentences(text: str) -> List[str]:
+def split_sentences(text: str) -> list[str]:
     """按中英文句末标点 + 换行切句，用于句子级 / 断言级指标。"""
     if not text:
         return []
@@ -246,7 +246,7 @@ def context_precision(retrieved: Sequence[str], relevant: Sequence[str]) -> floa
 def context_recall(
     reference_points: Sequence[str],
     contexts: Sequence[str],
-    judge_fn: Optional[Callable[[str, str], bool]] = None,
+    judge_fn: Callable[[str, str], bool] | None = None,
 ) -> float:
     """Context Recall = 参考答案要点被检索上下文覆盖的比例。
 
@@ -282,7 +282,7 @@ def _claim_supported(claim: str, joined_context: str, threshold: float) -> bool:
 def faithfulness(
     answer: str,
     contexts: Sequence[str],
-    judge_fn: Optional[Callable[[str, str], bool]] = None,
+    judge_fn: Callable[[str, str], bool] | None = None,
     support_threshold: float = 0.6,
 ) -> float:
     """Faithfulness = 有 context 支撑的断言数 / 全部断言数（句子级）。
@@ -310,8 +310,8 @@ def faithfulness(
 def answer_relevance(
     query: str,
     answer: str,
-    judge_fn: Optional[Callable[[str, str], float]] = None,
-    embed_fn: Optional[Callable[[str], Sequence[float]]] = None,
+    judge_fn: Callable[[str, str], float] | None = None,
+    embed_fn: Callable[[str], Sequence[float]] | None = None,
 ) -> float:
     """Answer Relevance = 答案是否真的回答了问题，[0,1]。
 
@@ -338,7 +338,7 @@ def answer_relevance(
 
 
 def completeness(answer: str, key_points: Sequence[str],
-                 judge_fn: Optional[Callable[[str, str], bool]] = None) -> float:
+                 judge_fn: Callable[[str, str], bool] | None = None) -> float:
     """Completeness = 参考答案关键要点被答案覆盖的比例。
 
     规则降级：要点关键词子串出现在 answer 即覆盖。
@@ -376,7 +376,7 @@ def noise_sensitivity(
     clean_answer: str,
     noisy_answer: str,
     key_points: Sequence[str],
-    judge_fn: Optional[Callable[[str, str], bool]] = None,
+    judge_fn: Callable[[str, str], bool] | None = None,
 ) -> float:
     """Noise Sensitivity = 注入无关上下文后答案质量的下降量（对比实验）。
 
@@ -455,13 +455,13 @@ def pairwise_judge_debiased(
 #    expected 约定：   list[dict]，每步 {"tool": str, "args": dict}
 # ═════════════════════════════════════════════════════════════════════
 
-def _tool_names(traj: Sequence[Dict[str, Any]]) -> List[str]:
+def _tool_names(traj: Sequence[dict[str, Any]]) -> list[str]:
     return [str(step.get("tool")) for step in traj if step.get("tool")]
 
 
 def tool_selection_accuracy(
-    actual: Sequence[Dict[str, Any]],
-    expected: Sequence[Dict[str, Any]],
+    actual: Sequence[dict[str, Any]],
+    expected: Sequence[dict[str, Any]],
 ) -> float:
     """工具选择准确率 = 期望工具中被实际调用到的比例（按集合）。
 
@@ -476,8 +476,8 @@ def tool_selection_accuracy(
 
 
 def parameter_accuracy(
-    actual: Sequence[Dict[str, Any]],
-    expected: Sequence[Dict[str, Any]],
+    actual: Sequence[dict[str, Any]],
+    expected: Sequence[dict[str, Any]],
 ) -> float:
     """参数准确率 = 在成功匹配到工具的调用里，参数完全正确的比例。
 
@@ -503,8 +503,8 @@ def parameter_accuracy(
 
 
 def unnecessary_call_rate(
-    actual: Sequence[Dict[str, Any]],
-    expected: Sequence[Dict[str, Any]],
+    actual: Sequence[dict[str, Any]],
+    expected: Sequence[dict[str, Any]],
 ) -> float:
     """不必要调用率 = 多余工具调用数 / 实际调用总数。
 
@@ -534,7 +534,7 @@ def task_completion_rate(successes: Sequence[bool]) -> float:
     return (sum(1 for x in s if x) / len(s)) if s else 0.0
 
 
-def error_recovery_rate(records: Sequence[Dict[str, Any]]) -> float:
+def error_recovery_rate(records: Sequence[dict[str, Any]]) -> float:
     """错误恢复率 = 在“途中有工具失败”的 case 里，仍最终成功的比例。
 
     record：{"trajectory": [...含 ok=False 的步...], "success": bool}。
@@ -551,12 +551,12 @@ def error_recovery_rate(records: Sequence[Dict[str, Any]]) -> float:
     return recovered / len(failed_cases)
 
 
-def avg_turns(records: Sequence[Dict[str, Any]]) -> float:
+def avg_turns(records: Sequence[dict[str, Any]]) -> float:
     """平均轮次 = mean(每个 case 的对话轮次 turns)。"""
     return mean([float(r.get("turns", 0)) for r in records])
 
 
-def avg_tool_calls(records: Sequence[Dict[str, Any]]) -> float:
+def avg_tool_calls(records: Sequence[dict[str, Any]]) -> float:
     """平均工具调用次数 = mean(每个 case 的 trajectory 长度)。"""
     return mean([float(len(r.get("trajectory", []))) for r in records])
 
@@ -641,7 +641,7 @@ def enum_accuracy(values: Sequence[Any], valid_set: Sequence[Any]) -> float:
     return sum(1 for v in vals if v in valid) / len(vals)
 
 
-def latency_stats(latencies_ms: Sequence[float]) -> Dict[str, float]:
+def latency_stats(latencies_ms: Sequence[float]) -> dict[str, float]:
     """延迟统计：返回 mean / p50 / p90 / p95 / p99 / max（毫秒）。
 
     可用于 TTFT（首 token 时延）与 E2E Latency（端到端时延），传对应序列即可。
@@ -659,7 +659,7 @@ def latency_stats(latencies_ms: Sequence[float]) -> Dict[str, float]:
     }
 
 
-def token_stats(input_tokens: Sequence[int], output_tokens: Sequence[int]) -> Dict[str, float]:
+def token_stats(input_tokens: Sequence[int], output_tokens: Sequence[int]) -> dict[str, float]:
     """Token 统计：输入 / 输出 token 的总量与均值。
 
     适用：成本与上下文预算归因。
@@ -675,7 +675,7 @@ def token_stats(input_tokens: Sequence[int], output_tokens: Sequence[int]) -> Di
     }
 
 
-def retry_rate(records: Sequence[Dict[str, Any]]) -> float:
+def retry_rate(records: Sequence[dict[str, Any]]) -> float:
     """重试率 = 发生过重试的 case 数 / 总 case 数。
 
     record：{"retries": int}；retries>0 记为发生重试。空输入返回 0.0。
@@ -700,8 +700,8 @@ def refusal_rate(answers: Sequence[str]) -> float:
 
 
 def hallucination_rate(
-    records: Sequence[Dict[str, Any]],
-    judge_fn: Optional[Callable[[str, str], bool]] = None,
+    records: Sequence[dict[str, Any]],
+    judge_fn: Callable[[str, str], bool] | None = None,
     support_threshold: float = 0.6,
 ) -> float:
     """幻觉率 = 平均每条回答里“无 context 支撑的断言”比例 = mean(1 - faithfulness)。
@@ -734,7 +734,7 @@ def format_following_rate(outputs: Sequence[str], pattern: str) -> float:
 
 
 # 指标注册表（供 harness / 文档 / 自检使用）—— 分四组
-METRIC_GROUPS: Dict[str, List[str]] = {
+METRIC_GROUPS: dict[str, list[str]] = {
     "retrieval": [
         "recall_at_k", "hit_rate_at_k", "mrr", "precision_at_k",
         "context_precision", "context_recall",

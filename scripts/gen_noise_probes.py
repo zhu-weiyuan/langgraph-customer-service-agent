@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 基于真实 TF-IDF 检索结果，为 golden_set_v2 生成 noise_probe 样本
 
@@ -13,8 +12,8 @@
 import json
 import os
 import sys
-from pathlib import Path
 from copy import deepcopy
+from pathlib import Path
 
 # 修复导入路径
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -24,13 +23,14 @@ os.environ['RAG_BACKEND'] = 'tfidf'
 
 # Monkey patch rag.retrieve to disable vector
 import agent.rag as rag
+
 _orig_retrieve = rag.retrieve
 def _tfidf_only_retrieve(query, top_k=3, use_vector=False, **kwargs):
     return _orig_retrieve(query, top_k=top_k, use_vector=False, **kwargs)
 rag.retrieve = _tfidf_only_retrieve
 
-from agent.rag_backend import retrieve
 from agent.hybrid_rag import chunk_document
+from agent.rag_backend import retrieve
 
 BASE = Path(__file__).resolve().parent.parent
 V2_PATH = BASE / "eval" / "golden_set_v2.jsonl"
@@ -116,39 +116,39 @@ def main():
     print("=" * 60)
     print("🔍 基于真实 TF-IDF 检索生成 noise_probe 样本")
     print("=" * 60)
-    
+
     samples = load_jsonl(V2_PATH)
     print(f"加载 {len(samples)} 条样本")
-    
+
     # 统计每类已有多少 probe
     category_counts = {}
     probes = []
-    
+
     for idx, sample in enumerate(samples):
         if idx % 10 == 0:
             print(f"  进度: {idx}/{len(samples)}")
-        
+
         sid = sample["id"]
         category = sample.get("category", "unknown")
         query = sample.get("query") or sample.get("question")
         golden_context_ids = sample.get("golden_context_ids", [])
-        
+
         # 跳过已有 noise_probe 的、拒答题、无检索需求的
         if sample.get("noise_probe") or sample.get("should_refuse") or not golden_context_ids:
             continue
-        
+
         # 类别配额控制
         if category_counts.get(category, 0) >= MAX_PROBES_PER_CATEGORY:
             continue
-        
+
         noise_chunks = find_noise_chunks(query, golden_context_ids)
-        
+
         if not noise_chunks:
             continue
-        
+
         # 选 score 最高的噪声
         best_noise = noise_chunks[0]
-        
+
         # 生成 probe 样本
         probe = deepcopy(sample)
         probe["id"] = f"{sid}-noise-{category_counts.get(category, 0) + 1:02d}"
@@ -161,15 +161,15 @@ def main():
         probe["noise_position"] = 2  # 插在第 2 位最迷惑
         # 清理派生字段
         probe.pop("conversation", None)  # 保持简单
-        
+
         probes.append(probe)
         category_counts[category] = category_counts.get(category, 0) + 1
         print(f"  ✅ {probe['id']} <- 噪声: {best_noise['source']} ({best_noise['score']:.2f}) [{best_noise['title'][:40]}]")
-    
+
     print(f"\n📊 生成 {len(probes)} 条 noise_probe 样本")
     for cat, cnt in sorted(category_counts.items()):
         print(f"  {cat}: {cnt}")
-    
+
     # Probes are a separate experiment and must never change the core golden set.
     save_jsonl(OUTPUT_PATH, probes)
     print(f"\n💾 已保存独立 probes: {OUTPUT_PATH} ({len(probes)} 条)")

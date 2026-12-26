@@ -1,6 +1,8 @@
-# -*- coding: utf-8 -*-
 """Start the FastAPI server correctly with all env vars"""
-import subprocess, os, time, sys
+import os
+import subprocess
+import sys
+import time
 
 BASE = r'C:\Users\Administrator\.openclaw\workspace\langgraph-customer-service-agent'
 os.chdir(BASE)
@@ -26,13 +28,14 @@ print('Server PID:', proc.pid)
 time.sleep(8)
 
 import urllib.request
+
 try:
     r = urllib.request.urlopen('http://localhost:7860/healthz', timeout=5)
     print('Server OK:', r.status)
 except Exception as e:
     print('Server not ready:', str(e)[:80])
     # Check stderr
-    with open(os.path.join(BASE, 'server_stderr.log'), 'r', encoding='utf-8') as f:
+    with open(os.path.join(BASE, 'server_stderr.log'), encoding='utf-8') as f:
         err = f.read()
         if err:
             print('Stderr:', err[:500])

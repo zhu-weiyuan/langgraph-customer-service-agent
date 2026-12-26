@@ -1,6 +1,7 @@
 # Ruff configuration for langgraph-customer-service-agent
 
 target-version = "py311"
+extend-exclude = ["archive", "scripts/debug", ".venv", "node_modules"]
 
 [lint]
 select = [
@@ -15,10 +16,19 @@ select = [
 ignore = [
     "E501",   # line too long (handled by formatter)
     "B905",   # zip() without strict argument
+    "UP031",  # legacy %-formatting retained in log/prompt templates
+    "UP042",  # (str, Enum) kept for backward-compatible str() serialization
+    "E741",   # single-letter line variable names used in compact scripts
+    "W291",   # trailing spaces inside triple-quoted prompt blocks are content
+    "W293",   # blank-line whitespace inside docstrings/prompt blocks
 ]
 
 [lint.per-file-ignores]
 "__init__.py" = ["F401"]  # unused imports in __init__.py are acceptable
+"agent/**/*.py" = ["E402"]  # late imports after logger/helpers to avoid circular imports
+"scripts/**/*.py" = ["E402"]  # standalone CLI scripts insert sys.path before imports
+"eval/**/*.py" = ["E402"]
+"tests/**/*.py" = ["E402", "E712"]
 
 [format]
 quote-style = "double"

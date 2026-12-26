@@ -15,6 +15,7 @@ else:
 
 # Check if script/assets references are correct
 import re
+
 scripts = re.findall(r'src="([^"]+)"', body)
 for s in scripts:
     print(f'  Script reference: {s}')
@@ -33,6 +34,7 @@ req = urllib.request.Request('http://localhost:7860/api/sessions')
 req.add_header('X-User-Id', 'zwy')
 resp = urllib.request.urlopen(req, timeout=5)
 import json
+
 data = json.loads(resp.read())
 print(f'\nSessions for zwy: {len(data.get("sessions", []))} sessions')
 for s in data['sessions']:

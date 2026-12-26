@@ -7,15 +7,16 @@ pgvector 或线上模型的最终质量。传入 ``--with-llm`` 时才调用真�
 """
 from __future__ import annotations
 
-from collections import Counter
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping
 import hashlib
 import inspect
 import json
 import re
 import time
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 from agent.tokenizer import tokenize_for_retrieval
 
@@ -37,7 +38,7 @@ DATASET_PURPOSES: dict[str, str] = {
 _STOP_TOKENS = frozenset({
     "的", "了", "吗", "呢", "啊", "呀", "我", "你", "他", "她", "它", "们", "是", "在", "和",
     "与", "或", "也", "都", "有", "没", "不", "很", "太", "请", "问", "下", "一下", "这个", "那个",
-    "怎么", "怎样", "如何", "什么", "可以", "能", "吗", "吧", "想", "要", "给", "帮", "个", "一下",
+    "怎么", "怎样", "如何", "什么", "可以", "能", "吧", "想", "要", "给", "帮", "个",
 })
 
 
@@ -142,7 +143,7 @@ class OfflineKnowledgeRetriever:
         self._chunks = [dict(chunk) for chunk in chunks]
 
     @classmethod
-    def from_knowledge_dir(cls, knowledge_dir: Path) -> "OfflineKnowledgeRetriever":
+    def from_knowledge_dir(cls, knowledge_dir: Path) -> OfflineKnowledgeRetriever:
         chunks: list[dict[str, Any]] = []
         for path in sorted(knowledge_dir.glob("*.md")):
             source_id = path.stem

@@ -1,5 +1,5 @@
+
 import requests
-import json
 
 # Test direct API call
 url = "https://api.siliconflow.cn/v1/embeddings"

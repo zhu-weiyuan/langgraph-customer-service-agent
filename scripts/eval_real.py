@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 scripts/eval_real.py — 真实端到端评测系统（检索真实 embedding/hybrid + 生成真实 LLM + LLM-as-Judge）
 
@@ -45,9 +44,10 @@ import os
 import re
 import sys
 import time
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 _ROOT = Path(__file__).resolve().parent.parent
 os.chdir(_ROOT)
@@ -139,8 +139,8 @@ def _match(a: str, b: str) -> bool:
     return bool(a) and bool(b) and (a in b or b in a)
 
 
-def file_flags_and_recall(hits: List[Dict[str, Any]], golden: List[str],
-                          k: int) -> Tuple[List[bool], int, int]:
+def file_flags_and_recall(hits: list[dict[str, Any]], golden: list[str],
+                          k: int) -> tuple[list[bool], int, int]:
     """返回 (topk 每条是否命中相关文件, 命中的 golden 文件数, golden 文件总数)。"""
     gold = [_norm_file(g) for g in golden]
     topk = hits[:k]
@@ -150,8 +150,8 @@ def file_flags_and_recall(hits: List[Dict[str, Any]], golden: List[str],
     return flags, matched, len(gold)
 
 
-def section_flags_and_recall(hits: List[Dict[str, Any]], golden: List[str],
-                             k: int) -> Tuple[List[bool], int, int]:
+def section_flags_and_recall(hits: list[dict[str, Any]], golden: list[str],
+                             k: int) -> tuple[list[bool], int, int]:
     """小节级:命中 hit['title'] == golden_section(归一后子串匹配)。"""
     gold = [_norm_sec(g) for g in golden]
     topk = hits[:k]
@@ -189,7 +189,7 @@ class LLM:
 # content 为空。但"怎么关"没有统一标准,各家网关参数名不同,而且传错参数
 # 有的服务器直接 400。所以这里做一次**自动协商**:按顺序试,第一个既
 # 不报错、又真的让 reasoning_content 消失的方案就固定下来复用。
-NO_THINK_DIALECTS: List[Tuple[str, Dict[str, Any]]] = [
+NO_THINK_DIALECTS: list[tuple[str, dict[str, Any]]] = [
     ("chat_template_kwargs", {"chat_template_kwargs": {"enable_thinking": False}}),
     ("enable_thinking",      {"enable_thinking": False}),
     ("reasoning_effort",     {"reasoning_effort": "none"}),
@@ -198,14 +198,15 @@ NO_THINK_DIALECTS: List[Tuple[str, Dict[str, Any]]] = [
 ]
 
 
-def make_real_call(model: Optional[str], no_think: bool = True) -> Tuple[CallFn, str]:
+def make_real_call(model: str | None, no_think: bool = True) -> tuple[CallFn, str]:
     """真实 OpenAI 兼容 /chat/completions 调用,捕获 usage(真实 token)。
 
     复用 agent.llm_client.LLMClient 解析 base_url/api_key/model(含 .env 加载),
     但自行 POST 以读取 response.usage(LLMClient.chat 只回文本、拿不到 token 数)。
     """
-    from agent.llm_client import LLMClient
     import requests
+
+    from agent.llm_client import LLMClient
 
     base = LLMClient(model=model)          # 解析配置(会加载 .env)
     url = f"{base.base_url}/chat/completions"
@@ -216,19 +217,19 @@ def make_real_call(model: Optional[str], no_think: bool = True) -> Tuple[CallFn,
     # 允许用环境变量直接指定方言,跳过协商:NO_THINK_PARAMS='{"enable_thinking":false}'
     _override = os.environ.get("NO_THINK_PARAMS", "").strip()
     # nt["extra"] = None 表示还没协商;{} 表示协商失败/不需要,按原样发
-    nt: Dict[str, Any] = {"extra": None, "name": ""}
+    nt: dict[str, Any] = {"extra": None, "name": ""}
     if not no_think:
         nt["extra"], nt["name"] = {}, "off(未启用)"
     elif _override:
         try:
             nt["extra"], nt["name"] = json.loads(_override), "env:NO_THINK_PARAMS"
         except Exception:
-            print(f"    [warn] NO_THINK_PARAMS 不是合法 JSON,忽略", flush=True)
+            print("    [warn] NO_THINK_PARAMS 不是合法 JSON,忽略", flush=True)
 
-    def _post(payload: Dict[str, Any]):
+    def _post(payload: dict[str, Any]):
         return requests.post(url, headers=headers, json=payload, timeout=180)
 
-    def _negotiate(base_payload: Dict[str, Any]):
+    def _negotiate(base_payload: dict[str, Any]):
         """返回 (resp, elapsed_ms)。副作用:确定 nt['extra']。"""
         for name, extra in NO_THINK_DIALECTS:
             t = time.perf_counter()
@@ -313,7 +314,7 @@ CS_SYSTEM = """你是小米的专业智能客服助手。严格遵守:
 3. 回答简洁、专业、友好,涉及数字/条件时保持准确。"""
 
 
-def _build_context(hits: List[Dict[str, Any]], max_chars: int = 500) -> List[str]:
+def _build_context(hits: list[dict[str, Any]], max_chars: int = 500) -> list[str]:
     ctx = []
     for h in hits:
         title = str(h.get("title", ""))
@@ -325,13 +326,13 @@ def _build_context(hits: List[Dict[str, Any]], max_chars: int = 500) -> List[str
 
 
 def run_plain(query: str, retrieve_fn: Callable, gen_llm: LLM, k: int,
-              counters: Counters, cid: str, do_generate: bool) -> Dict[str, Any]:
+              counters: Counters, cid: str, do_generate: bool) -> dict[str, Any]:
     """普通 RAG:单次检索 → (可选)单次生成。"""
     t0 = time.perf_counter()
     hits = list(retrieve_fn(query, top_k=k) or [])[:k]
     counters.retrievals += 1
     counters.retr_latency_ms += (time.perf_counter() - t0) * 1000.0
-    out: Dict[str, Any] = {"hits": hits, "contexts": _build_context(hits)}
+    out: dict[str, Any] = {"hits": hits, "contexts": _build_context(hits)}
     if do_generate:
         out["answer"] = _generate(query, out["contexts"], gen_llm, counters,
                                   tag=f"gen/plain/{cid}")
@@ -341,15 +342,15 @@ def run_plain(query: str, retrieve_fn: Callable, gen_llm: LLM, k: int,
 def run_agentic(query: str, retrieve_fn: Callable, rewrite_fn: Callable,
                 eval_fn: Callable, gen_llm: LLM, k: int, rounds: int,
                 min_hits: int, counters: Counters, cid: str,
-                do_generate: bool) -> Dict[str, Any]:
+                do_generate: bool) -> dict[str, Any]:
     """Agentic RAG:先检索原问题，确认不足后才改写和扩展召回。
 
     ``rounds`` 的语义是“最多改写次数”，不包含初始 query：最佳情况是 0 次
     改写，最差情况是改写 ``rounds`` 次。每一轮只有在上一轮评估为不足时才会
     继续，因此不会无条件执行改写。
     """
-    def retrieve_many(queries: Sequence[str]) -> List[Dict[str, Any]]:
-        merged: List[Dict[str, Any]] = []
+    def retrieve_many(queries: Sequence[str]) -> list[dict[str, Any]]:
+        merged: list[dict[str, Any]] = []
         seen = set()
         for q in queries:
             t0 = time.perf_counter()
@@ -369,7 +370,7 @@ def run_agentic(query: str, retrieve_fn: Callable, rewrite_fn: Callable,
     if best:
         initial_eval = eval_fn(query, best, counters, cid, 0)
         if initial_eval.get("sufficient", False):
-            out: Dict[str, Any] = {"hits": best, "contexts": _build_context(best)}
+            out: dict[str, Any] = {"hits": best, "contexts": _build_context(best)}
             if do_generate:
                 out["answer"] = _generate(query, out["contexts"], gen_llm,
                                           counters, tag=f"gen/agentic/{cid}")
@@ -406,7 +407,7 @@ def run_agentic(query: str, retrieve_fn: Callable, rewrite_fn: Callable,
     return out
 
 
-def _generate(query: str, contexts: List[str], gen_llm: LLM,
+def _generate(query: str, contexts: list[str], gen_llm: LLM,
               counters: Counters, tag: str) -> str:
     ctx = "\n".join(contexts) if contexts else "(无检索结果)"
     user = f"问题:{query}\n\n参考资料:\n{ctx}"
@@ -445,7 +446,7 @@ POINTWISE_USER_TMPL = """用户问题:
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
-def _extract_json(text: str) -> Dict[str, Any]:
+def _extract_json(text: str) -> dict[str, Any]:
     if not text:
         return {}
     # 推理模型常把思维链包在 <think></think> 里,里面可能含花括号,先剥掉
@@ -476,9 +477,9 @@ class Judge:
         # 默认给足 1600,可用 --judge-max-tokens 调整。
         self.max_tokens = max(64, int(max_tokens))
 
-    def pointwise(self, query: str, contexts: List[str], reference: str,
+    def pointwise(self, query: str, contexts: list[str], reference: str,
                   answer: str, counters: Counters, cid: str,
-                  pipe: str) -> Dict[str, Any]:
+                  pipe: str) -> dict[str, Any]:
         ctx = "\n".join(contexts) if contexts else "(无)"
         user = POINTWISE_USER_TMPL.format(query=query, context=ctx,
                                          reference=reference, answer=answer)
@@ -506,12 +507,12 @@ class Judge:
         }
 
     def pairwise_debiased(self, query: str, ans_a: str, ans_b: str,
-                          counters: Counters, cid: str) -> Optional[str]:
+                          counters: Counters, cid: str) -> str | None:
         """交换顺序评两次,一致(非平局)才判胜负,否则 tie。返回 'a'|'b'|'tie'。"""
         sys = ("你是严格的答案对比评审员。给定问题与两个回答,只回答哪个更好。"
                "只输出单个字母:A / B / T(平局)。")
 
-        def _one(x: str, y: str, tag: str) -> Optional[str]:
+        def _one(x: str, y: str, tag: str) -> str | None:
             user = f"问题:{query}\n\n回答A:\n{x}\n\n回答B:\n{y}\n\n哪个更好? 只答 A/B/T。"
             # 原来是 max_tokens=8:对推理模型等于"只准思考 8 个 token",
             # 正文永远为空 → 全部退化成平局。这里同样给足预算。
@@ -580,7 +581,7 @@ def is_refusal(answer: str) -> bool:
 # ════════════════════════════════════════════════════════════════════
 # 真实后端接线
 # ════════════════════════════════════════════════════════════════════
-def build_real_backend(judge_model: Optional[str], verbose: bool,
+def build_real_backend(judge_model: str | None, verbose: bool,
                        judge_max_tokens: int = 1600,
                        no_think: bool = True,
                        backend_name: str = "pgvector"):
@@ -634,12 +635,12 @@ def build_real_backend(judge_model: Optional[str], verbose: bool,
 # ════════════════════════════════════════════════════════════════════
 # Mock 后端(容器可跑通,验证逻辑)——注入假 retriever/llm/judge
 # ════════════════════════════════════════════════════════════════════
-def build_mock_backend(cases: List[Dict[str, Any]], verbose: bool):
+def build_mock_backend(cases: list[dict[str, Any]], verbose: bool):
     """确定性 mock。构造伪知识库:每条 case 造一个“相关片段”(正确 source+section 标题,
     正文含关键词/参考答案)+ 若干干扰片段。plain 单次检索易被干扰顶上来;agentic 改写
     拆词走“广召回”把相关片段排前,体现 rerank/多路召回价值。假 LLM/Judge 确定性打分。
     """
-    corpus: List[Dict[str, Any]] = []
+    corpus: list[dict[str, Any]] = []
     for c in cases:
         gid = (c.get("golden_context_ids") or ["kb"])[0]
         sec = (c.get("golden_section") or [c["query"][:10]])[0]
@@ -716,7 +717,7 @@ def build_mock_backend(cases: List[Dict[str, Any]], verbose: bool):
         ans = re.search(r"待评回答:\n(.*)$", user, re.DOTALL)
         ref_t = ref.group(1) if ref else ""
         ans_t = ans.group(1) if ans else ""
-        toks = [w for w in re.findall(r"[\u4e00-\u9fff]{2,}|[a-zA-Z0-9]+", ref_t)][:8]
+        toks = list(re.findall(r"[\u4e00-\u9fff]{2,}|[a-zA-Z0-9]+", ref_t))[:8]
         cov = (sum(1 for t in toks if t in ans_t) / len(toks)) if toks else 1.0
         obj = {"faithfulness": round(0.6 + 0.4 * cov, 3),
                "unsupported_claims": [],
@@ -733,8 +734,8 @@ def build_mock_backend(cases: List[Dict[str, Any]], verbose: bool):
 # ════════════════════════════════════════════════════════════════════
 # 单条评测(检索 + 生成 + Judge)
 # ════════════════════════════════════════════════════════════════════
-def eval_one(case: Dict[str, Any], backend, k: int, rounds: int, min_hits: int,
-             mode: str, cost: Dict[str, Counters]) -> Dict[str, Any]:
+def eval_one(case: dict[str, Any], backend, k: int, rounds: int, min_hits: int,
+             mode: str, cost: dict[str, Counters]) -> dict[str, Any]:
     retrieve_fn, rewrite_fn, eval_fn, gen_llm, judge = backend
     cid = case["id"]
     q = case["query"]
@@ -744,7 +745,7 @@ def eval_one(case: Dict[str, Any], backend, k: int, rounds: int, min_hits: int,
     ag = run_agentic(q, retrieve_fn, rewrite_fn, eval_fn, gen_llm, k, rounds,
                      min_hits, cost["agentic"], cid, do_gen)
 
-    row: Dict[str, Any] = {"id": cid, "tier": case["tier"],
+    row: dict[str, Any] = {"id": cid, "tier": case["tier"],
                            "category": case.get("category", ""),
                            "sg": case.get("sg", False),
                            "multi_hop": case.get("multi_hop", False),
@@ -807,12 +808,12 @@ def _mean_key(rows, key):
     return round(mean(vals), 4) if vals else None
 
 
-def aggregate(rows: List[Dict[str, Any]], mode: str) -> Dict[str, Any]:
+def aggregate(rows: list[dict[str, Any]], mode: str) -> dict[str, Any]:
     tiers = ["normal", "edge", "adversarial", "high"]
-    out: Dict[str, Any] = {"overall": {}, "by_tier": {}}
+    out: dict[str, Any] = {"overall": {}, "by_tier": {}}
 
     def block(subset):
-        b: Dict[str, Any] = {"n": len(subset)}
+        b: dict[str, Any] = {"n": len(subset)}
         # 检索指标只在“有 golden 目标”的题上聚合(拒答题无 golden,不计检索)
         retr = [r for r in subset if not r.get("should_refuse")]
         b["n_retrieval"] = len(retr)
@@ -867,7 +868,7 @@ def _delta(p, a):
     return f"Δ{d:+.3f}{arrow}"
 
 
-def print_report(agg: Dict[str, Any], mode: str, k: int) -> None:
+def print_report(agg: dict[str, Any], mode: str, k: int) -> None:
     def retr_lines(b):
         L = []
         L.append("    检索·文件级(golden_context_ids):")
@@ -935,12 +936,12 @@ def _f(v):
     return f"{v:6.3f}" if isinstance(v, (int, float)) else "  n/a "
 
 
-def print_cost(cost: Dict[str, Counters], n: int, mode: str) -> None:
+def print_cost(cost: dict[str, Counters], n: int, mode: str) -> None:
     print("\n" + "═" * 68)
     print("成本(真实 token / LLM 调用数 / 延迟)")
     print("═" * 68)
 
-    def show(label, c: Counters, judge: Optional[Counters] = None):
+    def show(label, c: Counters, judge: Counters | None = None):
         print(f"  {label}:")
         print(f"    检索次数 {c.retrievals:>4}  检索延迟 {c.retr_latency_ms:8.0f}ms "
               f"(均 {c.retr_latency_ms/max(1,n):.0f}ms/条)")
@@ -957,8 +958,8 @@ def print_cost(cost: Dict[str, Counters], n: int, mode: str) -> None:
     show("agentic RAG", cost["agentic"], ja if mode != "retrieval" else None)
     if mode != "retrieval":
         pair = cost.get("judge_pair")
-        tot_judge = sum((cost[k].llm_calls for k in
-                        ("judge_plain", "judge_agentic", "judge_pair") if k in cost))
+        tot_judge = sum(cost[k].llm_calls for k in
+                        ("judge_plain", "judge_agentic", "judge_pair") if k in cost)
         tot_judge_tok = sum((cost[k].in_tok + cost[k].out_tok) for k in
                             ("judge_plain", "judge_agentic", "judge_pair") if k in cost)
         print(f"  成对比较 Judge 调用 {pair.llm_calls if pair else 0} "
@@ -972,7 +973,7 @@ def print_cost(cost: Dict[str, Counters], n: int, mode: str) -> None:
 # ════════════════════════════════════════════════════════════════════
 # main
 # ════════════════════════════════════════════════════════════════════
-def load_cases(path: str) -> List[Dict[str, Any]]:
+def load_cases(path: str) -> list[dict[str, Any]]:
     p = Path(path)
     rows = []
     for line in p.read_text(encoding="utf-8").splitlines():
@@ -1082,7 +1083,7 @@ def main() -> int:
             print("  确认要继续(结果将不可信)请加 --skip-judge-preflight。", file=sys.stderr)
             return 2
         print("  [preflight] Judge JSON parse OK / 裁判 JSON 解析正常", flush=True)
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     t0 = time.perf_counter()
     for i, case in enumerate(cases, 1):
         print(f"\n[{i}/{len(cases)}] {case['id']} ({TIER_LABEL.get(case['tier'])}"

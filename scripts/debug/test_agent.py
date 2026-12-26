@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Automation test script - LangGraph Customer Service Agent
 
@@ -13,9 +12,9 @@ Tests all core features:
 Run: python test_agent.py
 """
 
-import sys
-import os
 import io
+import os
+import sys
 from uuid import uuid4
 
 # Add project root to Python path
@@ -24,16 +23,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Windows UTF-8 compatibility — only when running directly (not under pytest)
 # pytest replaces sys.stdout with its own CaptureFixture; overwriting it here
 # causes "I/O operation on closed file" during pytest shutdown cleanup.
-if sys.platform == 'win32' and not sys.stdin.isatty() is False and '__pytest' not in sys.modules:
+if sys.platform == 'win32' and sys.stdin.isatty() is not False and '__pytest' not in sys.modules:
     try:
         sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
         sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
     except (AttributeError, ValueError):
         pass
 
-from langchain_core.messages import HumanMessage, AIMessage
-from agent.graph import _build_core_graph
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
+
+from agent.graph import _build_core_graph
 
 
 class _TestResult:

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Unit tests for admission control in the multi-level rate limiter."""
 
 import threading

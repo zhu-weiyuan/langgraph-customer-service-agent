@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Phase A: Request Governance & Structured Observability Tests for customer-service-agent.
 
@@ -12,10 +11,7 @@ Validates:
 
 Based on JavaGuide "AI 应用系统设计" Phase A: Request Governance + Structured Observability.
 """
-import os
 import sys
-import time
-import json
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,7 +23,7 @@ class TestGatewayTraceId:
     """A1: trace_id generation and propagation."""
 
     def test_chat_generates_trace_id_when_missing(self):
-        from agent.llm_gateway import LLMGateway, GatewayRequest
+        from agent.llm_gateway import GatewayRequest, LLMGateway
 
         gw = LLMGateway()
         req = GatewayRequest(
@@ -40,7 +36,7 @@ class TestGatewayTraceId:
 
     def test_chat_simple_passes_trace_id(self):
         """trace_id in chat_simple should be forwarded to GatewayRequest."""
-        from agent.llm_gateway import LLMGateway, GatewayRequest
+        from agent.llm_gateway import GatewayRequest, LLMGateway
 
         gw = LLMGateway()
         # Just check that trace_id/user_id are accepted as kwargs
@@ -59,7 +55,7 @@ class TestGatewayRateLimiting:
     """A2: Per-tenant/per-user rate limiting."""
 
     def test_rate_limit_allows_within_quota(self):
-        from agent.llm_gateway import LLMGateway, GatewayRequest
+        from agent.llm_gateway import GatewayRequest, LLMGateway
 
         gw = LLMGateway()
         req = GatewayRequest(
@@ -71,7 +67,7 @@ class TestGatewayRateLimiting:
         assert gw._check_rate_limit(req.tenant_id, req.user_id) is True
 
     def test_rate_limit_exhausted_blocks_requests(self):
-        from agent.llm_gateway import LLMGateway, GatewayRequest
+        from agent.llm_gateway import LLMGateway
 
         gw = LLMGateway()
         tenant_id = "free"  # 60/min limit
@@ -97,7 +93,7 @@ class TestConfigValidation:
     """A3: Startup config validation."""
 
     def test_invalid_model_profile_raises_warning(self):
-        from agent.llm_gateway import validate_model_profile, ModelProfile
+        from agent.llm_gateway import ModelProfile, validate_model_profile
 
         warnings = validate_model_profile(ModelProfile(
             name="", base_url="", context_window=-1, max_output=0,
@@ -108,7 +104,7 @@ class TestConfigValidation:
         assert any("name" in w for w in warnings)
 
     def test_valid_model_profile_passes(self):
-        from agent.llm_gateway import validate_model_profile, ModelProfile
+        from agent.llm_gateway import ModelProfile, validate_model_profile
 
         profile = ModelProfile(
             name="good-model", provider="test", base_url="http://localhost:8080/v1",
@@ -136,7 +132,7 @@ class TestMetricsEnhancements:
 
         m = MetricsCollector()
         m.record_request("/api/chat", 200, 150.0, user_key="user-1", tenant_id="premium")
-        
+
         stats = m.get_user_stats()
         assert "premium:user-1" in stats
         assert stats["premium:user-1"]["total_requests"] == 1
@@ -147,7 +143,7 @@ class TestMetricsEnhancements:
 
         m = MetricsCollector()
         m.record_request("/api/health", 200, 10.0)
-        
+
         counts = m.request_counts["/api/health"]
         assert counts == 1
 
@@ -168,7 +164,7 @@ class TestMetricsEnhancements:
         m = MetricsCollector()
         m.record_scene_request("customer_reply", 200, 500.0)
         m.record_scene_request("customer_reply", 500, 100.0)
-        
+
         scene_stats = m.get_scene_stats()
         assert scene_stats["customer_reply"] == 2
 
@@ -177,7 +173,7 @@ class TestMetricsEnhancements:
 
         m = MetricsCollector()
         m.record_request("/api/chat", 200, 100.0)
-        
+
         output = m.get_metrics()
         assert isinstance(output, str)
         assert "http_requests_total" in output

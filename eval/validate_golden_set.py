@@ -16,8 +16,10 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from agent.hybrid_rag import chunk_document  # noqa: E402
-from agent.knowledge_sections import derive_golden_sections, load_all_sections  # noqa: E402
-from agent.pgvector_hybrid import _section_for_chunk  # noqa: E402
+from agent.knowledge_sections import (  # noqa: E402
+    derive_golden_sections,
+    load_all_sections,
+)
 from scripts.ingest_knowledge import knowledge_files  # noqa: E402
 
 

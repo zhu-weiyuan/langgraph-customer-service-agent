@@ -1,7 +1,8 @@
 import sys
+
 sys.path.insert(0, '.')
 
-from agent.context_assembler import TokenBudgetAllocator, ContextPiece
+from agent.context_assembler import ContextPiece, TokenBudgetAllocator
 
 # Direct test: simulate exactly what assemble() does for test 2
 alloc = TokenBudgetAllocator(context_window=1000, reserved_output=256)
@@ -14,7 +15,7 @@ print(f"long_text: {len(long_text)} chars")
 sys_content = "You are a helpful customer service assistant."
 system_piece = ContextPiece("system", sys_content, 100)
 est_sys = alloc._estimate_item_tokens(sys_content)
-print(f"\n=== Phase 1: System ===")
+print("\n=== Phase 1: System ===")
 print(f"  content='{sys_content}' ({len(sys_content)} chars)")
 print(f"  tokens={est_sys}")
 
@@ -22,7 +23,7 @@ print(f"  tokens={est_sys}")
 task_content = "Goal: " + long_text
 task_piece = ContextPiece("task", task_content, 90)
 est_task_raw = alloc._estimate_item_tokens(task_content)
-print(f"\n=== Phase 2: Task ===")
+print("\n=== Phase 2: Task ===")
 print(f"  raw tokens={est_task_raw}")
 print(f"  char count={len(task_content)}")
 
@@ -52,7 +53,7 @@ print(f"  Available for RAG: {avail_after_phase2}")
 rag_content = "doc: " + long_text
 rag_piece = ContextPiece("rag", rag_content, 82, recency=3)
 est_rag_raw = alloc._estimate_item_tokens(rag_content)
-print(f"\n=== Phase 3: RAG ===")
+print("\n=== Phase 3: RAG ===")
 print(f"  raw tokens={est_rag_raw}")
 
 # _add_piece logic for RAG
@@ -135,7 +136,7 @@ state = {
 asem = ContextAssembler(allocator=alloc)
 bundle = asem.assemble(state, 'query', '')
 sys_content = bundle.messages[0]['content']
-print(f"\n=== ACTUAL assemble() output ===")
+print("\n=== ACTUAL assemble() output ===")
 print(f"Has task_goal: {'task_goal' in sys_content}")
 print(f"Has doc:: {'doc:' in sys_content}")
 # Find where 'doc' appears if anywhere
@@ -144,5 +145,5 @@ for i, char in enumerate(sys_content):
         print(f"  'doc:' found at position {i}")
         break
 # Also check what's after task_goal line
-print(f"\nFirst 200 chars of system content:")
+print("\nFirst 200 chars of system content:")
 print(repr(sys_content[:200]))

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 improvement_cycle.py — P4 半自动自我改进闭环，一键跑整环。
 
@@ -28,10 +27,10 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from agent.feedback_store import FeedbackStore                      # noqa: E402
+from agent.feedback_store import FeedbackStore  # noqa: E402
 from agent.prompt_registry import PromptRegistry, seed_default_prompts  # noqa: E402
-from agent.self_improve import run_improvement_cycle_programmatic   # noqa: E402
-from agent.shadow_eval import ShadowEvalRunner                      # noqa: E402
+from agent.self_improve import run_improvement_cycle_programmatic  # noqa: E402
+from agent.shadow_eval import ShadowEvalRunner  # noqa: E402
 
 
 def _echo_llm(system: str, user: str) -> str:
@@ -84,8 +83,8 @@ def main() -> int:
         print(f"候选 {args.prompt} v{v} 已过影子评测门槛 → 状态 pending_approval")
         print("下一步(人工):")
         print(f"  python scripts/approve_prompt.py approve {v} --percent 10   # 批准并 10% 灰度")
-        print(f"  python scripts/approve_prompt.py promote                    # 观察后全量")
-        print(f"  python scripts/approve_prompt.py rollback                   # 异常一键回滚")
+        print("  python scripts/approve_prompt.py promote                    # 观察后全量")
+        print("  python scripts/approve_prompt.py rollback                   # 异常一键回滚")
     else:
         print(f"候选 v{eval_report['candidate_version']} 未过门槛 → 已标记 rejected")
     return 0

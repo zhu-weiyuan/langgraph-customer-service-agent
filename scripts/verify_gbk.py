@@ -1,6 +1,7 @@
-# -*- coding: utf-8 -*-
 """Verify memory API - GBK-safe version"""
-import sys, json, urllib.request
+import json
+import urllib.request
+
 BASE = 'http://localhost:7860'
 
 def req(method, path, data=None, headers=None):

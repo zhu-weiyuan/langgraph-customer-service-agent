@@ -1,5 +1,6 @@
 """Check frontend serving."""
-import urllib.request, re
+import re
+import urllib.request
 
 # Check root page
 resp = urllib.request.urlopen('http://localhost:7860/', timeout=5)

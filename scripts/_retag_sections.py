@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """_retag_sections.py — 原地重标 rag_chunks.section（max-overlap，不重新嵌入）。
 
 ingest 时按 chunk.start 落在哪个小节标注，会导致跨小节 chunk 被标成开头那节。

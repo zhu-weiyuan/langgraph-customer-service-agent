@@ -1,8 +1,7 @@
-# -*- coding: utf-8 -*-
 """RAG evaluation module unit tests."""
 
+from agent.eval import GROUND_TRUTH, evaluate
 from agent.rag import _load_knowledge_base
-from agent.eval import evaluate, print_report, GROUND_TRUTH
 
 
 def test_evaluate_returns_metrics():

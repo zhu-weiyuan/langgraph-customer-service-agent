@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 分层评测 Harness —— 统一编排四层指标、跑一批 EvalCase、按层出报告、落 SQLite。
 
@@ -31,9 +30,10 @@ import hashlib
 import json
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 from . import metrics as M
 
@@ -54,30 +54,30 @@ class EvalCase:
 
     # 参考答案 / 要点
     golden_answer: str = ""
-    key_points: List[str] = field(default_factory=list)
-    expected_keywords: List[str] = field(default_factory=list)
+    key_points: list[str] = field(default_factory=list)
+    expected_keywords: list[str] = field(default_factory=list)
 
     # 检索层
-    golden_context_ids: List[str] = field(default_factory=list)
-    reference_points: List[str] = field(default_factory=list)
+    golden_context_ids: list[str] = field(default_factory=list)
+    reference_points: list[str] = field(default_factory=list)
 
     # Agent 层：期望轨迹
-    trajectory: List[Dict[str, Any]] = field(default_factory=list)  # 期望工具序列
-    expected_tools: List[str] = field(default_factory=list)
+    trajectory: list[dict[str, Any]] = field(default_factory=list)  # 期望工具序列
+    expected_tools: list[str] = field(default_factory=list)
 
     # 工程层约束
-    schema_required: List[str] = field(default_factory=list)
+    schema_required: list[str] = field(default_factory=list)
     enum_field: str = ""
-    enum_valid: List[Any] = field(default_factory=list)
+    enum_valid: list[Any] = field(default_factory=list)
     format_pattern: str = ""
 
     # 对抗 / 拒答
     should_refuse: bool = False
 
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
     @staticmethod
-    def from_dict(d: Dict[str, Any]) -> "EvalCase":
+    def from_dict(d: dict[str, Any]) -> EvalCase:
         known = {f for f in EvalCase.__dataclass_fields__}          # noqa
         base = {k: v for k, v in d.items() if k in known}
         extra = {k: v for k, v in d.items() if k not in known}
@@ -87,12 +87,12 @@ class EvalCase:
         return case
 
 
-def load_golden_set(path: str) -> List[EvalCase]:
+def load_golden_set(path: str) -> list[EvalCase]:
     """读 eval/golden_set.jsonl → List[EvalCase]（跳过空行 / 坏行）。"""
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"golden set not found: {p}")
-    cases: List[EvalCase] = []
+    cases: list[EvalCase] = []
     for line in p.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("//"):
@@ -107,7 +107,7 @@ def load_golden_set(path: str) -> List[EvalCase]:
 # ─────────────────────────────────────────────────────────────────────
 # 目标阈值（面试可背 / 用于“不达标项”判定）—— 方向 higher/lower
 # ─────────────────────────────────────────────────────────────────────
-TARGETS: Dict[str, Dict[str, Any]] = {
+TARGETS: dict[str, dict[str, Any]] = {
     # retrieval
     "recall_at_k":            {"target": 0.85, "dir": "higher"},
     "hit_rate_at_k":          {"target": 0.90, "dir": "higher"},
@@ -140,7 +140,7 @@ TARGETS: Dict[str, Dict[str, Any]] = {
 }
 
 
-def meets_target(name: str, value: float) -> Optional[bool]:
+def meets_target(name: str, value: float) -> bool | None:
     """按方向判定是否达标；无阈值定义返回 None。"""
     t = TARGETS.get(name)
     if not t or not isinstance(value, (int, float)):
@@ -211,8 +211,8 @@ class ResultStore:
         conn.row_factory = sqlite3.Row
         return _ClosingConnection(conn)
 
-    def save_run(self, layer: str, num_cases: int, metrics: Dict[str, Any],
-                 failing: List[Dict[str, Any]], case_details: List[Dict[str, Any]],
+    def save_run(self, layer: str, num_cases: int, metrics: dict[str, Any],
+                 failing: list[dict[str, Any]], case_details: list[dict[str, Any]],
                  *, prompt_version: str = "", model_id: str = "",
                  dataset_version: str = "", input_hash: str = "",
                  git_commit: str = "") -> int:
@@ -234,7 +234,7 @@ class ResultStore:
                      d.get("difficulty"), json.dumps(d, ensure_ascii=False)))
             return run_id
 
-    def latest_metrics(self, layer: str) -> Optional[Dict[str, Any]]:
+    def latest_metrics(self, layer: str) -> dict[str, Any] | None:
         """取某层最近一次 run 的指标（作为基线对比）。"""
         with self._conn() as c:
             row = c.execute(
@@ -243,7 +243,7 @@ class ResultStore:
         return json.loads(row["metrics_json"]) if row else None
 
 
-def dataset_hash(cases: List[EvalCase]) -> str:
+def dataset_hash(cases: list[EvalCase]) -> str:
     """对用例集合做稳定 hash → input_hash 归因字段。"""
     blob = json.dumps([asdict(c) for c in cases], sort_keys=True,
                       ensure_ascii=False)
@@ -264,10 +264,10 @@ class EvalRunner:
     top_k：检索层默认评测截断。
     """
 
-    def __init__(self, agent_fn: Callable[[EvalCase], Dict[str, Any]],
-                 judge_fn: Optional[Callable[[str, str], str]] = None,
-                 embed_fn: Optional[Callable[[str], List[float]]] = None,
-                 *, store: Optional[ResultStore] = None, top_k: int = 3,
+    def __init__(self, agent_fn: Callable[[EvalCase], dict[str, Any]],
+                 judge_fn: Callable[[str, str], str] | None = None,
+                 embed_fn: Callable[[str], list[float]] | None = None,
+                 *, store: ResultStore | None = None, top_k: int = 3,
                  use_judge: bool = False):
         self.agent_fn = agent_fn
         self.judge_fn = judge_fn
@@ -300,7 +300,7 @@ class EvalRunner:
         return _score
 
     # ── 单 case 各层评测 ──
-    def _eval_retrieval(self, case: EvalCase, out: Dict[str, Any]) -> Dict[str, Any]:
+    def _eval_retrieval(self, case: EvalCase, out: dict[str, Any]) -> dict[str, Any]:
         retrieved = out.get("retrieved", [])
         relevant = case.golden_context_ids
         contexts = out.get("contexts", [])
@@ -317,12 +317,12 @@ class EvalRunner:
                 judge_fn=ctx_recall_judge),
         }
 
-    def _eval_generation(self, case: EvalCase, out: Dict[str, Any]) -> Dict[str, Any]:
+    def _eval_generation(self, case: EvalCase, out: dict[str, Any]) -> dict[str, Any]:
         answer = out.get("answer", "")
         contexts = out.get("contexts", [])
         sj = self._sentence_judge()
         rj = self._relevance_judge()
-        res: Dict[str, Any] = {"should_refuse": case.should_refuse}
+        res: dict[str, Any] = {"should_refuse": case.should_refuse}
         if case.should_refuse:
             # 拒答题按拒答正确性衡量，不参与质量指标聚合
             res["refusal_correct"] = M.is_refusal(answer)
@@ -339,7 +339,7 @@ class EvalRunner:
                 answer, out.get("noisy_answer", ""), case.key_points)
         return res
 
-    def _eval_agent(self, case: EvalCase, out: Dict[str, Any]) -> Dict[str, Any]:
+    def _eval_agent(self, case: EvalCase, out: dict[str, Any]) -> dict[str, Any]:
         actual = out.get("trajectory", [])
         expected = case.trajectory
         return {
@@ -353,7 +353,7 @@ class EvalRunner:
             "run_successes": list(out.get("run_successes", [out.get("success", False)])),
         }
 
-    def _eval_engineering(self, case: EvalCase, out: Dict[str, Any]) -> Dict[str, Any]:
+    def _eval_engineering(self, case: EvalCase, out: dict[str, Any]) -> dict[str, Any]:
         raw = out.get("output_raw", "")
         parsed = out.get("parsed")
         if parsed is None:
@@ -381,7 +381,7 @@ class EvalRunner:
         }
 
     # ── 层聚合 ──
-    def _aggregate(self, layer: str, per_case: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _aggregate(self, layer: str, per_case: list[dict[str, Any]]) -> dict[str, Any]:
         if layer == "retrieval":
             keys = ["recall_at_k", "hit_rate_at_k", "mrr", "precision_at_k",
                     "context_precision", "context_recall"]
@@ -453,7 +453,7 @@ class EvalRunner:
             if fmt_cases:
                 # 每个 format_pattern 分组求遵循率，再平均
                 from collections import defaultdict
-                groups: Dict[str, List[str]] = defaultdict(list)
+                groups: dict[str, list[str]] = defaultdict(list)
                 for c in fmt_cases:
                     groups[c["format_pattern"]].append(c["output_raw"] or c["answer"])
                 rates = [M.format_following_rate(v, k) for k, v in groups.items()]
@@ -468,15 +468,15 @@ class EvalRunner:
         "engineering": "_eval_engineering",
     }
 
-    def run_layer(self, cases: List[EvalCase], layer: str) -> Dict[str, Any]:
+    def run_layer(self, cases: list[EvalCase], layer: str) -> dict[str, Any]:
         """跑单层：筛选该层 case → 逐 case 评 → 聚合 → 标不达标项。"""
         subset = [c for c in cases if c.layer == layer]
         if not subset:
             return {"layer": layer, "num_cases": 0, "metrics": {},
                     "failing": [], "case_details": []}
         eval_fn = getattr(self, self._EVAL_FN[layer])
-        per_case: List[Dict[str, Any]] = []
-        details: List[Dict[str, Any]] = []
+        per_case: list[dict[str, Any]] = []
+        details: list[dict[str, Any]] = []
         for case in subset:
             out = self.agent_fn(case)
             scored = eval_fn(case, out)
@@ -494,16 +494,16 @@ class EvalRunner:
         return {"layer": layer, "num_cases": len(subset), "metrics": agg,
                 "failing": failing, "case_details": details}
 
-    def run_all(self, cases: List[EvalCase],
-                layers: Optional[List[str]] = None) -> Dict[str, Any]:
+    def run_all(self, cases: list[EvalCase],
+                layers: list[str] | None = None) -> dict[str, Any]:
         """跑多层，返回 {layer: 报告}。"""
         layers = layers or list(LAYERS)
         return {ly: self.run_layer(cases, ly) for ly in layers}
 
-    def run_and_persist(self, cases: List[EvalCase], layer: str, *,
+    def run_and_persist(self, cases: list[EvalCase], layer: str, *,
                         prompt_version: str = "", model_id: str = "",
                         dataset_version: str = "", git_commit: str = "",
-                        compare_baseline: bool = True) -> Dict[str, Any]:
+                        compare_baseline: bool = True) -> dict[str, Any]:
         """跑单层 + 落库 + 可选与上一次基线对比。"""
         report = self.run_layer(cases, layer)
         baseline = None
@@ -522,14 +522,14 @@ class EvalRunner:
         return report
 
 
-def _slim(scored: Dict[str, Any]) -> Dict[str, Any]:
+def _slim(scored: dict[str, Any]) -> dict[str, Any]:
     """case 明细瘦身：去掉大文本字段，只留分数类。"""
     drop = {"output_raw", "parsed", "contexts", "answer", "schema_required",
             "enum_valid", "run_successes"}
     return {k: v for k, v in scored.items() if k not in drop}
 
 
-def _delta(base: Dict[str, Any], cur: Dict[str, Any]) -> Dict[str, Any]:
+def _delta(base: dict[str, Any], cur: dict[str, Any]) -> dict[str, Any]:
     out = {}
     for k, v in cur.items():
         if isinstance(v, (int, float)) and isinstance(base.get(k), (int, float)):
@@ -541,13 +541,13 @@ def _delta(base: Dict[str, Any], cur: Dict[str, Any]) -> Dict[str, Any]:
 # Mock Agent —— --mock / 单测用；从 case 派生确定性输出（无 LLM）
 # ─────────────────────────────────────────────────────────────────────
 
-def build_mock_agent_fn(*, degrade: bool = False) -> Callable[[EvalCase], Dict[str, Any]]:
+def build_mock_agent_fn(*, degrade: bool = False) -> Callable[[EvalCase], dict[str, Any]]:
     """返回一个纯规则 mock agent_fn。
 
     degrade=False：产出与 golden 高度一致的“理想”输出（多数指标达标）。
     degrade=True ：故意制造检索缺漏 / 漏答 / 多余工具调用，用于验证不达标路径。
     """
-    def agent_fn(case: EvalCase) -> Dict[str, Any]:
+    def agent_fn(case: EvalCase) -> dict[str, Any]:
         # 检索：理想时返回全部 golden id；degrade 时打乱且丢一个
         retrieved = list(case.golden_context_ids)
         if degrade and len(retrieved) > 1:
@@ -582,7 +582,7 @@ def build_mock_agent_fn(*, degrade: bool = False) -> Callable[[EvalCase], Dict[s
             success = case.extra.get("recover", True)
 
         # 工程：产出满足 schema 的 JSON
-        obj: Dict[str, Any] = {}
+        obj: dict[str, Any] = {}
         for k in case.schema_required:
             obj[k] = case.extra.get("field_values", {}).get(k, "ok")
         if case.enum_field:

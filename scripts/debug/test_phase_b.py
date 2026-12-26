@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-import time
 
 
 def test_circuit_opens_per_model_and_recovers():
@@ -27,7 +25,12 @@ async def _async_fail(*args, **kwargs):
 
 def test_gateway_returns_degraded_result_when_candidates_fail(monkeypatch):
     """When all models fail, gateway raises AllModelsFailedError (not a degraded response)."""
-    from agent.llm_gateway import LLMGateway, GatewayRequest, ModelProfile, AllModelsFailedError
+    from agent.llm_gateway import (
+        AllModelsFailedError,
+        GatewayRequest,
+        LLMGateway,
+        ModelProfile,
+    )
     model = ModelProfile("test", "test", "http://localhost", "test-key", "x", 4096, 100,
                          "balanced", 0, 0)
     gateway = LLMGateway([model])

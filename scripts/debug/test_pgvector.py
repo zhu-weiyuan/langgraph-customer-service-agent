@@ -1,12 +1,14 @@
 """End-to-end test: pgvector connection + upsert + search."""
-import os, sys, random
+import os
+import random
+import sys
 
 sys.path.insert(0, r"C:\Users\Administrator\.openclaw\workspace\langgraph-customer-service-agent")
 os.environ["PGVECTOR_ENABLED"] = "1"
 os.environ["DATABASE_URL"] = "postgresql://customer_service:8dxSAxSGA3hcl3-8-6HzVbXcqLrDd_l5DKaDaBoigj4@127.0.0.1:5432/customer_service"
 os.environ["PGVECTOR_DIM"] = "1024"
 
-from agent.pgvector_store import _connection, upsert_chunks, search
+from agent.pgvector_store import _connection, search, upsert_chunks
 
 print("=== Test 1: Connection ===")
 with _connection() as conn:
@@ -51,7 +53,9 @@ for r in results[:3]:
 print("\n=== Test 5: Disabled mode ===")
 os.environ["PGVECTOR_ENABLED"] = "0"
 import importlib
+
 import agent.pgvector_store as store
+
 store = importlib.reload(store)
 count = store.upsert_chunks(chunks)
 results = store.search(test_vec, top_k=3)

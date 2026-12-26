@@ -1,4 +1,5 @@
 import psycopg
+
 c = psycopg.connect('postgresql://langgraph:8dxSAxSGA3hcl3-8-6HzVbXcqLrDd_l5DKaDaBoigj4@127.0.0.1:5432/langgraph', autocommit=True)
 # PKs
 tabs = ['user_preferences', 'user_memories']

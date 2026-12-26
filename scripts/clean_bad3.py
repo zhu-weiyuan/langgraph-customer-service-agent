@@ -1,11 +1,13 @@
-# -*- coding: utf-8 -*-
-import sys, os
+import os
+import sys
+
 sys.stdout.reconfigure(encoding='utf-8')
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 os.environ['DATABASE_URL'] = "postgresql://langgraph:8dxSAxSGA3hcl3-8-6HzVbXcqLrDd_l5DKaDaBoigj4@127.0.0.1:5432/langgraph"
 
 import psycopg
+
 from agent.runtime_db import database_url
 
 conn = psycopg.connect(database_url(), autocommit=True)

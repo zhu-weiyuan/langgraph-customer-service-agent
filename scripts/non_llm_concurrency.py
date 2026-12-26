@@ -16,12 +16,11 @@ import math
 import statistics
 import time
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
-
 
 DEFAULT_BASE = "http://127.0.0.1:7860"
 DEFAULT_OUTPUT = "non_llm_concurrency_results_20260803.json"

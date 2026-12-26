@@ -1,13 +1,17 @@
-# -*- coding: utf-8 -*-
 """Test memory API with different auth methods"""
-import sys, os, json, urllib.request
+import json
+import os
+import sys
+import urllib.request
+
 sys.stdout.reconfigure(encoding='utf-8')
 base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, base)
 
 BASE = 'http://localhost:7860'
 
-def try_req(path, headers={}):
+def try_req(path, headers=None):
+    headers = dict(headers or {})
     req = urllib.request.Request(BASE + path, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
@@ -26,6 +30,7 @@ print(try_req('/api/auth/me'))
 # 2. Try login
 print("\n=== 2. Try /api/auth/login with zwy ===")
 import psycopg
+
 c = psycopg.connect(os.environ.get('DATABASE_URL','postgresql://langgraph:8dxSAxSGA3hcl3-8-6HzVbXcqLrDd_l5DKaDaBoigj4@127.0.0.1:5432/langgraph'), autocommit=True)
 user = c.execute("SELECT * FROM users WHERE username='zwy'").fetchone()
 if user:
@@ -49,7 +54,7 @@ else:
             print(f"Register: {json.dumps(d, ensure_ascii=False, indent=2)[:300]}")
             if d.get('access_token'):
                 tok = d['access_token']
-                print(f"\n=== 3. Try /api/memory with Bearer token ===")
+                print("\n=== 3. Try /api/memory with Bearer token ===")
                 print(try_req('/api/memory?user_id=zwy', {'Authorization': f'Bearer {tok}'}))
     except urllib.error.HTTPError as e:
         print(f"Register fail: {e.code} {e.read().decode()[:200]}")

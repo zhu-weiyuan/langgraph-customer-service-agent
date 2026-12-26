@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 approve_prompt.py — P4 候选 prompt 的人工审批 / 灰度 / 全量 / 回滚 CLI。
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Leakage-free intent-classification experiment on golden_set_generalization_v3.
 
 - Builds explicit train/val/test files (stratified by intent and covering
@@ -25,12 +24,21 @@ import torch
 import torch.nn as nn
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+)
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.utils import compute_class_weight
 from torch.utils.data import DataLoader, TensorDataset
-from transformers import AutoModelForSequenceClassification, AutoTokenizer, get_linear_schedule_with_warmup
+from transformers import (
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+    get_linear_schedule_with_warmup,
+)
 
 LABELS = ["consult", "chat", "complaint", "ending"]
 LABEL2ID = {label: i for i, label in enumerate(LABELS)}
@@ -465,7 +473,7 @@ def main():
     rows = load_rows(data_path)
     print(
         f"[data] {data_path.name}: {len(rows)} examples, "
-        f"labels={dict((l, Counter(r['_label'] for r in rows)[l]) for l in LABELS)}, "
+        f"labels={ {l: Counter(r['_label'] for r in rows)[l] for l in LABELS} }, "
         f"cases={dict(Counter(r['_case_type'] for r in rows))}",
         flush=True,
     )

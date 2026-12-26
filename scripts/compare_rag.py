@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 scripts/compare_rag.py — 普通 RAG vs Agentic RAG 一键对比评测
 
@@ -42,8 +41,9 @@ import json
 import os
 import sys
 import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 # 让 `python scripts\compare_rag.py` 从任意目录运行都能找到 agent 包
 _ROOT = Path(__file__).resolve().parent.parent
@@ -88,7 +88,7 @@ def mrr(rel_flags: Sequence[bool]) -> float:
 # ════════════════════════════════════════════════════════════════════
 # 相关性判定
 # ════════════════════════════════════════════════════════════════════
-def _rel_by_source(hit: Dict[str, Any], golden_ids: Sequence[str]) -> bool:
+def _rel_by_source(hit: dict[str, Any], golden_ids: Sequence[str]) -> bool:
     src = str(hit.get("source", "")).lower()
     # source 可能是 "product-manual.md" / "product-manual";做前缀/包含匹配
     for gid in golden_ids:
@@ -98,14 +98,14 @@ def _rel_by_source(hit: Dict[str, Any], golden_ids: Sequence[str]) -> bool:
     return False
 
 
-def _rel_by_keyword(hit: Dict[str, Any], keywords: Sequence[str]) -> bool:
+def _rel_by_keyword(hit: dict[str, Any], keywords: Sequence[str]) -> bool:
     blob = (str(hit.get("title", "")) + " " +
             str(hit.get("text", "") or hit.get("content", ""))).lower()
     # 全部关键词命中才算相关(严格);可按需改 any
     return all(str(kw).lower() in blob for kw in keywords) if keywords else False
 
 
-def make_relevance(case: Dict[str, Any]) -> Tuple[Callable[[Dict[str, Any]], bool], int, str]:
+def make_relevance(case: dict[str, Any]) -> tuple[Callable[[dict[str, Any]], bool], int, str]:
     """按 case 字段选相关性判定函数,并给出该 query 的相关文档总数估计。"""
     golden = case.get("golden_context_ids")
     if golden:
@@ -128,7 +128,7 @@ class Counters:
 
 
 def run_plain(query: str, retrieve_fn: Callable, k: int,
-              counters: Counters) -> List[Dict[str, Any]]:
+              counters: Counters) -> list[dict[str, Any]]:
     """普通 RAG:单次检索,无改写、无多轮、无 LLM。"""
     counters.retrievals += 1
     hits = retrieve_fn(query, top_k=k) or []
@@ -137,18 +137,18 @@ def run_plain(query: str, retrieve_fn: Callable, k: int,
 
 def run_agentic(query: str, retrieve_fn: Callable, rewrite_fn: Callable,
                 eval_fn: Callable, k: int, max_rounds: int,
-                min_hits: int, counters: Counters) -> List[Dict[str, Any]]:
+                min_hits: int, counters: Counters) -> list[dict[str, Any]]:
     """Agentic RAG:改写 → 多路召回合并去重 → 启发式门控 → 不足则再改写重检。
 
     与 agent/agentic_rag.py 一致:命中数达 min_hits 直接采用(省 LLM 评估);
     偏弱且有下一轮预算才用 eval_fn(LLM)决定是否再改写。
     """
     current = query
-    best: List[Dict[str, Any]] = []
+    best: list[dict[str, Any]] = []
     for rnd in range(1, max_rounds + 1):
         counters.llm_calls += 1                      # 一次 Query Rewrite
         queries = rewrite_fn(current) or [current]
-        merged: List[Dict[str, Any]] = []
+        merged: list[dict[str, Any]] = []
         seen = set()
         for q in queries:
             counters.retrievals += 1
@@ -181,9 +181,9 @@ def run_agentic(query: str, retrieve_fn: Callable, rewrite_fn: Callable,
 # ════════════════════════════════════════════════════════════════════
 def build_real_backend():
     """真实检索 + 真实 LLM 改写/评估(需依赖与 .env)。"""
-    from agent.rag_backend import retrieve as backend_retrieve
-    from agent.agentic_rag import _rewrite_query, _evaluate, _format_results
+    from agent.agentic_rag import _evaluate, _format_results, _rewrite_query
     from agent.llm_client import get_llm_client
+    from agent.rag_backend import retrieve as backend_retrieve
     llm = get_llm_client()
 
     def retrieve_fn(q, top_k=5):
@@ -198,13 +198,13 @@ def build_real_backend():
     return retrieve_fn, rewrite_fn, eval_fn
 
 
-def build_mock_backend(dataset: List[Dict[str, Any]]):
+def build_mock_backend(dataset: list[dict[str, Any]]):
     """确定性 mock:无 LLM/embedding 也能跑通,用于验证脚本与 CI 冒烟。
 
     构造一个"伪知识库":每条 case 造若干候选片段,相关片段含其关键词/来源,
     再掺入噪声片段。plain 直接返回;agentic 的 rewrite 拆词以提升召回。
     """
-    corpus: List[Dict[str, Any]] = []
+    corpus: list[dict[str, Any]] = []
     for c in dataset:
         src = (c.get("golden_context_ids") or ["kb"])[0]
         kws = c.get("expected_doc_keywords") or c.get("expected_keywords") or []
@@ -262,8 +262,8 @@ def build_mock_backend(dataset: List[Dict[str, Any]]):
 # ════════════════════════════════════════════════════════════════════
 # 主流程
 # ════════════════════════════════════════════════════════════════════
-def evaluate(dataset: List[Dict[str, Any]], retrieve_fn, rewrite_fn, eval_fn,
-             k: int, rounds: int, min_hits: int) -> Dict[str, Any]:
+def evaluate(dataset: list[dict[str, Any]], retrieve_fn, rewrite_fn, eval_fn,
+             k: int, rounds: int, min_hits: int) -> dict[str, Any]:
     agg = {m: {"plain": 0.0, "agentic": 0.0}
            for m in ("HitRate", "Recall", "MRR", "Precision")}
     cost = {"plain": Counters(), "agentic": Counters()}

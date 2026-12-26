@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 Golden Set 自动修补脚本
 
@@ -20,11 +19,9 @@ Golden Set 自动修补脚本
 
 import json
 import sys
-from pathlib import Path
-from collections import defaultdict
-from typing import Dict, List, Any, Set, Tuple
-from collections import Counter
+from collections import Counter, defaultdict
 from copy import deepcopy
+from pathlib import Path
 
 # ─── 配置 ──────────────────────────────────────────────────────
 BASE = Path(__file__).resolve().parent.parent
@@ -96,12 +93,12 @@ SG_CATEGORIES = {"exact-match", "privilege-expiry", "comparison", "summary"}
 
 
 # ─── 工具函数 ──────────────────────────────────────────────────
-def load_jsonl(path: Path) -> List[Dict]:
+def load_jsonl(path: Path) -> list[dict]:
     with path.open("r", encoding="utf-8") as f:
         return [json.loads(line.strip()) for line in f if line.strip()]
 
 
-def save_jsonl(path: Path, data: List[Dict]):
+def save_jsonl(path: Path, data: list[dict]):
     with path.open("w", encoding="utf-8") as f:
         for obj in data:
             f.write(json.dumps(obj, ensure_ascii=False) + "\n")
@@ -118,11 +115,11 @@ def backup_file(path: Path):
     return backup_path
 
 
-def is_semantic_gap(query: str, golden_sections: List[str]) -> bool:
+def is_semantic_gap(query: str, golden_sections: list[str]) -> bool:
     """启发式判断是否为语义鸿沟题"""
     query_lower = query.lower()
     sections_text = " ".join(golden_sections).lower()
-    
+
     # 检查预定义的口语-书面语对
     for kw_pair in SEMANTIC_GAP_KEYWORDS:
         if len(kw_pair) == 2:
@@ -132,7 +129,7 @@ def is_semantic_gap(query: str, golden_sections: List[str]) -> bool:
         elif len(kw_pair) == 3:
             if all(k in query_lower or k in sections_text for k in kw_pair):
                 return True
-    
+
     # 通用启发式：query 与 sections 无共同关键词（去停用词后）
     import re
     stopwords = {'的', '了', '是', '在', '有', '和', '就', '都', '而', '与', '及',
@@ -145,17 +142,17 @@ def is_semantic_gap(query: str, golden_sections: List[str]) -> bool:
 
 
 # ─── 修补 golden_set_v2.jsonl ──────────────────────────────────
-def fix_golden_set_v2(data: List[Dict]) -> List[Dict]:
+def fix_golden_set_v2(data: list[dict]) -> list[dict]:
     fixed = []
     stats = {"sg_added": 0, "multi_hop_added": 0, "rkp_fixed": 0, "refusal_fixed": 0}
-    
+
     for obj in data:
         obj = deepcopy(obj)
         sid = obj.get("id", "")
         category = obj.get("category", "")
         query = obj.get("query", "") or obj.get("question", "")
         golden_sections = obj.get("golden_sections", [])
-        
+
         # 1. 补 sg 标签
         if category in SG_CATEGORIES and not obj.get("sg"):
             # 进一步用启发式确认
@@ -163,13 +160,13 @@ def fix_golden_set_v2(data: List[Dict]) -> List[Dict]:
                 obj["sg"] = True
                 stats["sg_added"] += 1
                 print(f"  ✅ sg=true: {sid} ({category})")
-        
+
         # 2. 补 multi_hop 标签
         if category in MULTI_HOP_CATEGORIES and not obj.get("multi_hop"):
             obj["multi_hop"] = True
             stats["multi_hop_added"] += 1
             print(f"  ✅ multi_hop=true: {sid}")
-        
+
         # 3. 修复 required_key_points 缺失覆盖
         rkp = obj.get("required_key_points", [])
         kp = obj.get("key_points", [])
@@ -180,7 +177,7 @@ def fix_golden_set_v2(data: List[Dict]) -> List[Dict]:
                 obj["key_points"] = kp + list(missing)
                 stats["rkp_fixed"] += 1
                 print(f"  🔧 补全 key_points: {sid} +{missing}")
-        
+
         # 4. 修复拒答题格式
         if obj.get("should_refuse") and obj.get("golden_answer"):
             ans = obj["golden_answer"]
@@ -188,26 +185,26 @@ def fix_golden_set_v2(data: List[Dict]) -> List[Dict]:
                 obj["golden_answer"] = f"拒绝：{ans}"
                 stats["refusal_fixed"] += 1
                 print(f"  🔧 修正拒答格式: {sid}")
-        
+
         fixed.append(obj)
-    
+
     print(f"\n📊 golden_set_v2 修补统计: {stats}")
     return fixed
 
 
 # ─── 修补 rag_eval_hard.jsonl ──────────────────────────────────
-def fix_rag_eval_hard(data: List[Dict]) -> List[Dict]:
+def fix_rag_eval_hard(data: list[dict]) -> list[dict]:
     """重新生成连续 ID，保持分层分布"""
     # 按 tier 分组
     by_tier = defaultdict(list)
     for obj in data:
         tier = obj.get("tier", "normal")
         by_tier[tier].append(obj)
-    
+
     # tier 排序优先级
     tier_order = ["normal", "edge", "adversarial", "high"]
     prefix_map = {"normal": "n", "edge": "e", "adversarial": "a", "high": "h"}
-    
+
     fixed = []
     for tier in tier_order:
         items = by_tier.get(tier, [])
@@ -216,23 +213,23 @@ def fix_rag_eval_hard(data: List[Dict]) -> List[Dict]:
             obj = deepcopy(obj)
             obj["id"] = f"{prefix}{idx:02d}"
             fixed.append(obj)
-    
+
     # 统计
     tier_counts = Counter(obj["tier"] for obj in fixed)
     sg_count = sum(1 for obj in fixed if obj.get("sg"))
     mh_count = sum(1 for obj in fixed if obj.get("multi_hop"))
-    print(f"\n📊 rag_eval_hard 重排统计:")
+    print("\n📊 rag_eval_hard 重排统计:")
     print(f"  总数: {len(fixed)}")
     print(f"  分层: {dict(tier_counts)}")
     print(f"  sg=true: {sg_count}")
     print(f"  multi_hop=true: {mh_count}")
     print(f"  ID 序列: {[obj['id'] for obj in fixed]}")
-    
+
     return fixed
 
 
 # ─── 添加 noise_probe 样本 ──────────────────────────────────────
-def add_noise_probes(v2_data: List[Dict], hard_data: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
+def add_noise_probes(v2_data: list[dict], hard_data: list[dict]) -> tuple[list[dict], list[dict]]:
     """为每个主要类别添加 1-2 条 noise_probe 样本（复制现有样本并注入噪声）"""
     # 这里只演示逻辑，实际需要人工设计噪声上下文
     # 建议：在检索结果中混入 1 个无关 chunk，观察生成层 Faithfulness 下降
@@ -250,40 +247,40 @@ def main():
     parser.add_argument("--all", action="store_true", help="修补所有（默认）")
     parser.add_argument("--dry-run", action="store_true", help="仅预览不写入")
     args = parser.parse_args()
-    
+
     if not (args.v2 or args.hard):
         args.all = True
-    
+
     print("=" * 60)
     print("🔧 Golden Set 自动修补工具")
     print("=" * 60)
-    
+
     # 修补 v2
     if args.all or args.v2:
         print(f"\n📄 处理: {V2_PATH.name}")
         backup_file(V2_PATH)
         data = load_jsonl(V2_PATH)
         fixed = fix_golden_set_v2(data)
-        
+
         if not args.dry_run:
             save_jsonl(V2_PATH, fixed)
             print(f"  💾 已写入: {V2_PATH}")
         else:
-            print(f"  🔍 Dry-run 模式，未写入")
-    
+            print("  🔍 Dry-run 模式，未写入")
+
     # 修补 hard
     if args.all or args.hard:
         print(f"\n📄 处理: {HARD_PATH.name}")
         backup_file(HARD_PATH)
         data = load_jsonl(HARD_PATH)
         fixed = fix_rag_eval_hard(data)
-        
+
         if not args.dry_run:
             save_jsonl(HARD_PATH, fixed)
             print(f"  💾 已写入: {HARD_PATH}")
         else:
-            print(f"  🔍 Dry-run 模式，未写入")
-    
+            print("  🔍 Dry-run 模式，未写入")
+
     # 验证
     print("\n" + "=" * 60)
     print("🔍 修补后校验")
@@ -295,7 +292,7 @@ def main():
     print(result.stdout)
     if result.stderr:
         print(result.stderr, file=sys.stderr)
-    
+
     print("\n✅ 完成！")
 
 

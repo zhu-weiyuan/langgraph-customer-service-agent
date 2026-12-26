@@ -1,11 +1,14 @@
-# -*- coding: utf-8 -*-
 """Check server after restart"""
-import sys, json, urllib.request
+import json
+import urllib.request
+
 BASE = 'http://localhost:7860'
 
-def req(method, path, data=None, headers={}):
+def req(method, path, data=None, headers=None):
+    headers = dict(headers or {})
     body = json.dumps(data).encode() if data else None
-    if data: headers['Content-Type'] = 'application/json'
+    if data:
+        headers['Content-Type'] = 'application/json'
     r = urllib.request.Request(BASE + path, data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(r, timeout=5) as resp:

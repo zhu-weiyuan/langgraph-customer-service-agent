@@ -50,7 +50,7 @@ def generic_import(pg, path: Path, table: str, *, json_cols=(), bool_cols=(), co
     cols = list(source[0])
     quoted_cols = ", ".join('"' + c + '"' for c in cols)
     placeholders = ", ".join(["%s"] * len(cols))
-    sql = f'INSERT INTO "{table}" ({quoted_cols}) VALUES ({placeholders}) ON CONFLICT {conflict}' 
+    sql = f'INSERT INTO "{table}" ({quoted_cols}) VALUES ({placeholders}) ON CONFLICT {conflict}'
     for row in source:
         values = []
         for col in cols:
@@ -131,7 +131,8 @@ def import_p4(pg, path: Path, counts: dict[str, int]):
                       WHERE NOT EXISTS (SELECT 1 FROM prompt_release WHERE template_id=%s AND version_id=%s AND env=%s AND tenant IS NOT DISTINCT FROM %s AND percent=%s AND created_at=%s)""",
                    (template_map[row["template_id"]], version_map[row["version_id"]], row["env"], row["tenant"], row["percent"], row["active"], row["created_at"],
                     template_map[row["template_id"]], version_map[row["version_id"]], row["env"], row["tenant"], row["percent"], row["created_at"]))
-    counts["prompt_template"] = len(template_map); counts["prompt_version"] = len(version_map)
+    counts["prompt_template"] = len(template_map)
+    counts["prompt_version"] = len(version_map)
 
 
 def import_traces(pg, path: Path, counts: dict[str, int]):

@@ -1,6 +1,7 @@
-# -*- coding: utf-8 -*-
 """查前端记忆 API 和数据"""
-import sys, os
+import os
+import sys
+
 sys.stdout.reconfigure(encoding='utf-8')
 base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, base)
@@ -8,13 +9,14 @@ os.environ['DATABASE_URL'] = 'postgresql://langgraph:8dxSAxSGA3hcl3-8-6HzVbXcqLr
 
 # 1. 查 main.py 记忆相关 API
 print("=== main.py memory-related routes ===")
-src = open(os.path.join(base, 'main.py'), 'r', encoding='utf-8').read()
+src = open(os.path.join(base, 'main.py'), encoding='utf-8').read()
 for line in src.split('\n'):
     if 'memory' in line.lower():
         print('  ' + line.strip())
 
 print("\n=== memory.py memory-related functions ===")
 from agent import memory
+
 for name in dir(memory):
     if 'memory' in name.lower() or 'get_user' in name.lower() or 'list_mem' in name.lower():
         obj = getattr(memory, name, None)
@@ -25,6 +27,7 @@ for name in dir(memory):
 
 # 2. 查 user_memories 表
 import psycopg
+
 c = psycopg.connect(os.environ['DATABASE_URL'], autocommit=True)
 
 cols = c.execute("""
@@ -52,11 +55,11 @@ c.close()
 print("\n=== Frontend memory-related code ===")
 frontend_dir = os.path.join(base, 'frontend', 'src')
 if os.path.exists(frontend_dir):
-    for root, dirs, files in os.walk(frontend_dir):
+    for root, _dirs, files in os.walk(frontend_dir):
         for f in files:
             if f.endswith(('.vue', '.ts', '.js')):
                 fp = os.path.join(root, f)
-                src = open(fp, 'r', encoding='utf-8', errors='replace').read()
+                src = open(fp, encoding='utf-8', errors='replace').read()
                 if 'memory' in src.lower() or '记忆' in src:
                     print('  ' + fp)
                     for line in src.split('\n'):

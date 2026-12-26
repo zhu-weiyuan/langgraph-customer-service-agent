@@ -1,4 +1,5 @@
-import urllib.request, json
+import json
+import urllib.request
 
 # 1) Check sessions with ZYW identity
 req = urllib.request.Request('http://localhost:7860/api/sessions')
@@ -19,7 +20,7 @@ req2 = urllib.request.Request(
 )
 resp2 = urllib.request.urlopen(req2)
 data2 = json.loads(resp2.read())
-print(f'\n=== ZYW Login ===')
+print('\n=== ZYW Login ===')
 print(f'  user_id={data2.get("user_id")}')
 print(f'  access_token={data2.get("access_token","")[:20]}...')
 print(f'  ok={data2.get("ok")}')
@@ -29,6 +30,6 @@ req3 = urllib.request.Request('http://localhost:7860/api/sessions')
 req3.add_header('Authorization', f'Bearer {data2.get("access_token")}')
 resp3 = urllib.request.urlopen(req3)
 data3 = json.loads(resp3.read())
-print(f'\n=== Sessions via auth token ===')
+print('\n=== Sessions via auth token ===')
 for s in data3.get('sessions', []):
     print(f'  session_id={s["session_id"][:30]}... title={s.get("title","?")}')

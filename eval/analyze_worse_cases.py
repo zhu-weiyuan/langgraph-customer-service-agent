@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
-import json, sys
+import json
+import sys
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -39,7 +39,7 @@ for i, w in enumerate(worse_sorted, 1):
     print(f"案例 {i}: [{w['id']}] {w['query']}")
     print(f"v4_rank={w['v4_rank']} → v6_rank={w['v6_rank']} (Δ={w['delta']})")
     print()
-    
+
     print("【v4 检索结果 Top 5】")
     v4_rag = w['v4_data'].get('rag_results', [])
     if isinstance(v4_rag, list):
@@ -54,7 +54,7 @@ for i, w in enumerate(worse_sorted, 1):
     else:
         print(f"  (empty or invalid: {type(v4_rag)})")
     print()
-    
+
     print("【v6 检索结果 Top 5】")
     v6_rag = w['v6_data'].get('rag_results', [])
     if isinstance(v6_rag, list):
@@ -69,7 +69,7 @@ for i, w in enumerate(worse_sorted, 1):
     else:
         print(f"  (empty or invalid: {type(v6_rag)})")
     print()
-    
+
     print("【Golden 答案期望来源】")
     golden = case_map[w['id']]
     expected = golden.get('expected_sources', [])

@@ -22,11 +22,12 @@ import os
 import re
 import time
 from collections import Counter
-
-from agent.tokenizer import contains_tokens, tokenize_for_metrics
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
+
+from agent.tokenizer import contains_tokens, tokenize_for_metrics
 
 try:
     from dotenv import load_dotenv
@@ -63,7 +64,7 @@ JUDGE_SYSTEM_PROMPT = """你是严格的 RAG 答案质量评估专家。请对�
 _STOP_TOKENS = frozenset({
     "的", "了", "吗", "呢", "啊", "呀", "我", "你", "他", "她", "它", "们", "是", "在", "和",
     "与", "或", "也", "都", "有", "没", "不", "很", "太", "请", "问", "下", "一下", "这个", "那个",
-    "怎么", "怎样", "如何", "什么", "可以", "能", "吗", "吧", "想", "要", "给", "帮", "个", "一下",
+    "怎么", "怎样", "如何", "什么", "可以", "能", "吧", "想", "要", "给", "帮", "个",
 })
 
 def _normalize_label(value: Any) -> str:
@@ -240,10 +241,10 @@ def run_online_ab(
     llm_client = _get_llm_client()
     judge_client = _get_judge_client(judge_model)
 
+    from agent.domain.intent_parser import parse_intent
     from agent.query_rewrite import rewrite_query_with_history
     from agent.rag_backend import is_out_of_domain_query, should_skip_retrieval
     from agent.sentiment import _keyword_sentiment
-    from agent.domain.intent_parser import parse_intent
 
     def baseline_route(query: str) -> dict:
         return {"retrieval_query": query, "route": "retrieve",

@@ -1,12 +1,14 @@
-# -*- coding: utf-8 -*-
 """分析长期记忆写入/读取机制"""
-import sys, os
+import os
+import sys
+
 sys.stdout.reconfigure(encoding='utf-8')
 base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, base)
 os.environ['DATABASE_URL'] = 'postgresql://langgraph:8dxSAxSGA3hcl3-8-6HzVbXcqLrDd_l5DKaDaBoigj4@127.0.0.1:5432/langgraph'
 
 import inspect
+
 from agent import memory as mem_module
 
 # Find all functions that mention user_memories or memory context
@@ -20,5 +22,5 @@ for name in dir(mem_module):
                 print("=== %s ===" % name)
                 print(src[:1500])
                 print()
-        except Exception as e:
+        except Exception:
             pass

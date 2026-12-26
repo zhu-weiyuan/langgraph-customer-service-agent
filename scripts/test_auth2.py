@@ -1,10 +1,13 @@
-# -*- coding: utf-8 -*-
 """Login and test memory API"""
-import sys, os, json, urllib.request
+import json
+import sys
+import urllib.request
+
 sys.stdout.reconfigure(encoding='utf-8')
 BASE = 'http://localhost:7860'
 
-def try_req(path, data=None, headers={}, method=None):
+def try_req(path, data=None, headers=None, method=None):
+    headers = dict(headers or {})
     if data and isinstance(data, dict):
         data = json.dumps(data).encode()
         headers['Content-Type'] = 'application/json'
@@ -32,12 +35,12 @@ if not token:
 
 if token:
     print(f"\n=== 3. Token: {token[:40]}... ===")
-    
+
     # Now try /api/memory
     print("\n=== 4. GET /api/memory with Bearer token ===")
     mem = try_req('/api/memory?user_id=zwy', headers={'Authorization': f'Bearer {token}'})
     print(json.dumps(mem, ensure_ascii=False, indent=2)[:2000])
-    
+
     # Also try without query param
     print("\n=== 5. GET /api/memory (no user_id param) ===")
     mem2 = try_req('/api/memory', headers={'Authorization': f'Bearer {token}'})

@@ -1,6 +1,8 @@
-# -*- coding: utf-8 -*-
 """清理数据库中残留的乱码 product_interests"""
-import psycopg, os
+import os
+
+import psycopg
+
 os.environ['DATABASE_URL'] = 'postgresql://langgraph:8dxSAxSGA3hcl3-8-6HzVbXcqLrDd_l5DKaDaBoigj4@127.0.0.1:5432/langgraph'
 c = psycopg.connect(os.environ['DATABASE_URL'], autocommit=True)
 

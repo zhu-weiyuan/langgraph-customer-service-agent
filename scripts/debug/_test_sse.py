@@ -1,5 +1,6 @@
 """Test SSE streaming end-to-end."""
-import urllib.request, json, sys
+import json
+import urllib.request
 
 # Test with zwy's identity
 url = 'http://localhost:7860/api/chat'

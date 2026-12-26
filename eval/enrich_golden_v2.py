@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """enrich_golden_v2.py — 步骤 3：golden_set_v2.jsonl 数据集增强。
 
 为每条题补充（幂等，可重复跑）：
@@ -125,7 +124,7 @@ def main(argv=None) -> int:
         print("[dry-run] 未写回")
         return 0
 
-    with open(DATETIME_PATH := DATASET, "w", encoding="utf-8") as f:
+    with open(DATASET, "w", encoding="utf-8") as f:
         for it in items:
             f.write(json.dumps(it, ensure_ascii=False) + "\n")
     print(f"written: {DATASET}")
