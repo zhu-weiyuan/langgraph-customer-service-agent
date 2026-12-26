@@ -684,6 +684,24 @@ function compressRagResults(
     }))
 }
 
+export interface RecommendationItem {
+  id: string
+  icon?: string
+  title: string
+  text: string
+  category?: string
+}
+
+export interface RecommendationRequest {
+  intent?: string
+  intent_detail?: string
+  emotion?: string
+  emotion_intensity?: number
+  rag_results?: Array<{ source?: string; snippet?: string; score?: number }>
+  user_message?: string
+  assistant_reply?: string
+}
+
 export async function fetchRecommendations(
   req: RecommendationRequest | string = '',
   limit = 4,
@@ -889,5 +907,123 @@ export function deleteMemory(memoryId: string): Promise<DeleteMemoryResult> {
   return requestJson<DeleteMemoryResult>(`/api/memory/${encodeURIComponent(memoryId)}`, {
     method: 'DELETE',
   })
+}
+
+// ---------------------------------------------------------------------------
+// Structured Xiaomi / REDMI phone catalog (read-only, public)
+// ---------------------------------------------------------------------------
+
+export interface PhoneVariant {
+  variant_id: string
+  model_id: string
+  edition_name: string
+  ram_gb: number | null
+  storage_gb: number | null
+  storage_label: string
+  msrp_price_cny: number | null
+  launch_deal_price_cny: number | null
+  latest_verified_price_cny: number | null
+  price_observed_at: string | null
+  is_special_edition: boolean
+  price_note: string
+  source_url: string
+}
+
+export interface PhoneModel {
+  model_id: string
+  parent_model_id: string | null
+  catalog_kind: 'base' | 'special_edition'
+  brand: string
+  model_name: string
+  series: string
+  series_position: string
+  aliases: string[]
+  network: string
+  channel_type: string
+  listing_type: string
+  release_date: string | null
+  release_date_text: string
+  date_precision: string
+  release_sort_date: string
+  in_window: boolean
+  form_factor: string
+  soc: string
+  ram_storage_summary: string
+  display_summary: string
+  refresh_rate_hz: number | null
+  battery_mah: number | null
+  wired_charge_w: number | null
+  wireless_charge_w: number | null
+  camera_summary: string
+  protection_rating: string
+  weight_g: number | null
+  thickness_mm: number | null
+  os_version: string
+  highlights: string[]
+  target_scenarios: string[]
+  official_snapshot_price_cny: number | null
+  reference_price_cny?: number | null
+  price_snapshot_note: string
+  price_source_url: string
+  official_spec_url: string | null
+  source_status: string
+  source_urls: string[]
+  notes: string
+  variants: PhoneVariant[]
+}
+
+export interface PhoneCatalogQuery {
+  q?: string
+  brand?: string
+  catalog_kind?: string
+  series?: string
+  network?: string
+  channel_type?: string
+  min_price?: number
+  max_price?: number
+  min_battery?: number
+  wireless_only?: boolean
+  sort?: string
+  limit?: number
+}
+
+export interface PhoneCatalogResponse {
+  items: PhoneModel[]
+  total: number
+  summary: Record<string, number>
+  source: 'postgres' | 'snapshot' | string
+  window: { start: string; end: string }
+  market_scope: string
+  price_notice: string
+  captured_at: string
+}
+
+export interface CatalogMeta {
+  window: { start: string; end: string }
+  captured_at: string
+  market_scope: string
+  coverage_notes: string[]
+  price_notice: string
+  series: Array<[string, number]>
+  brands: string[]
+  networks: string[]
+  channel_types: string[]
+  sort_options: Array<{ value: string; label: string }>
+  source: string
+}
+
+export function fetchPhoneCatalog(query: PhoneCatalogQuery = {}): Promise<PhoneCatalogResponse> {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== '' && value !== false) {
+      params.set(key, String(value))
+    }
+  }
+  const qs = params.toString()
+  return requestJson<PhoneCatalogResponse>(`/api/catalog/models${qs ? `?${qs}` : ''}`)
+}
+
+export function fetchPhoneCatalogMeta(): Promise<CatalogMeta> {
+  return requestJson<CatalogMeta>('/api/catalog/meta')
 }
 

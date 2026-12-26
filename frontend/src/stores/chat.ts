@@ -211,7 +211,7 @@ export const useChatStore = defineStore('chat', {
     },
 
     // 本地兜底推荐（当 API 失败时使用）
-    getFallbackRecommendations(req: RecommendationRequest | string = ''): RecommendationItem[] {
+    getFallbackRecommendations(_req: RecommendationRequest | string = ''): RecommendationItem[] {
       return [
         { id: 'order-progress', icon: '↗', title: '订单进度', text: '我的订单什么时候能到？', category: 'support' },
         { id: 'after-sales', icon: '◇', title: '售后保障', text: '保修期是多久？可以退换吗？', category: 'support' },
@@ -287,7 +287,7 @@ export const useChatStore = defineStore('chat', {
         this.messages = (detail.messages ?? []).map((item) => makeMessage(item.role, item.content))
       } catch (err) {
         this.messages = []
-        useUiStore().toast(`加载会话失败：${err instanceof Error ? err.message : '未知错误'}`)
+        useUiStore().toast('error', `加载会话失败：${err instanceof Error ? err.message : '未知错误'}`)
       }
     },
 

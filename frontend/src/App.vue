@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SessionSidebar from './components/SessionSidebar.vue'
 import MessageList from './components/MessageList.vue'
 import ChatInput from './components/ChatInput.vue'
@@ -9,43 +9,63 @@ import ToastStack from './components/ToastStack.vue'
 import LoginModal from './components/LoginModal.vue'
 import MemoryPanel from './components/MemoryPanel.vue'
 import VoiceInput from './components/VoiceInput.vue'
+import DeviceCatalogView from './components/DeviceCatalogView.vue'
+import AppIcon from './components/AppIcon.vue'
 import { useChatStore } from './stores/chat'
 import { useUiStore } from './stores/ui'
+
+type ViewKey = 'chat' | 'catalog' | 'insights'
 
 const store = useChatStore()
 const ui = useUiStore()
 
+const activeView = ref<ViewKey>('chat')
+const sessionRailOpen = ref(true)
 const chatInput = ref<InstanceType<typeof ChatInput> | null>(null)
-const messageCount = computed(() => store.messages.length)
 const memoryCount = computed(() => store.memories.length)
+
+const NAV_ITEMS: Array<{ key: ViewKey; label: string; icon: string; title: string; subtitle: string }> = [
+  { key: 'chat', label: '对话', icon: 'chat', title: '售后对话工作台', subtitle: '流式回复 · 参数检索 · 人机协同' },
+  { key: 'catalog', label: '机型库', icon: 'phone', title: '近一年机型资料库', subtitle: '小米 / REDMI · 结构化参数与 SKU 价格' },
+  { key: 'insights', label: '洞察', icon: 'chart', title: '服务运营洞察', subtitle: '依赖健康度 · 接口延迟 · 意图与满意度' },
+]
+
+const currentNav = computed(() => NAV_ITEMS.find((n) => n.key === activeView.value) || NAV_ITEMS[0])
 
 function onSuggest(text: string) {
   chatInput.value?.setText(text)
 }
 
-/** The voice backend persists the turn; keep the on-screen list in sync immediately. */
 function onVoiceExchange(transcript: string, reply: string) {
   store.applyVoiceExchange(transcript, reply)
 }
 
 function onSelectSession(sessionId: string) {
   ui.sidebarOpen = false
+  activeView.value = 'chat'
   void store.selectSession(sessionId)
 }
 
 function onNewSession() {
   ui.sidebarOpen = false
+  activeView.value = 'chat'
   store.newSession()
 }
 
-/** Called after a successful login (from LoginModal) or a restored session. */
+async function askInChat(text: string) {
+  activeView.value = 'chat'
+  // Start a clean conversation so phone consultations do not inherit an unrelated ticket context.
+  store.newSession()
+  await nextTick()
+  chatInput.value?.setText('')
+  void store.send(text)
+}
+
 async function afterAuth() {
   if (await ui.verifyMe()) {
     await store.bootstrap()
     return
   }
-  // Never bootstrap as an anonymous user after authentication failed; that
-  // would make PostgreSQL-backed history appear to have disappeared.
   ui.clearAuth()
   ui.toast('error', '登录状态验证失败，请重新登录')
 }
@@ -61,19 +81,22 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault()
     onNewSession()
   }
+  if (event.key === 'Escape') {
+    ui.sidebarOpen = false
+  }
 }
 
-/** Refresh both independent data sources behind the Insights panel. */
 async function refreshInsights() {
   await Promise.all([store.reloadAnalytics(), store.reloadObservability()])
 }
 
+watch(() => ui.memoryOpen, (open) => {
+  if (open) void store.reloadMemories()
+})
+
 onMounted(() => {
   ui.startHealthPolling()
   window.addEventListener('keydown', onKeydown)
-  // The HttpOnly refresh cookie is the source of truth. Do this even if the
-  // browser has no localStorage/cookie display hints, otherwise a valid server
-  // session cannot restore PostgreSQL conversation history after a hard reload.
   ui.restoreAuth()
   void afterAuth()
 })
@@ -85,110 +108,142 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
-    <div class="ambient ambient-one"></div>
-    <div class="ambient ambient-two"></div>
-
-    <!-- Not logged in: the login gate is the whole screen. -->
+  <div class="app-root">
     <LoginModal v-if="!ui.auth.isLoggedIn" @authenticated="() => void afterAuth()" />
 
-    <template v-else>
-      <header class="topbar">
-        <div class="product-mark">
-          <button class="icon-button sidebar-toggle" title="会话列表" @click="ui.toggleSidebar()">☰</button>
-          <div class="logo-orb"><span>✦</span></div>
-          <div>
-            <div class="product-name">Aster <span>Support</span></div>
-            <div class="product-subtitle">AI CUSTOMER OPERATIONS</div>
-          </div>
-        </div>
-
-        <div class="topbar-actions">
-          <StatusBar />
+    <div v-else class="app-shell">
+      <nav class="app-rail" aria-label="主导航">
+        <div class="rail-brand" title="Aster 智能服务">A</div>
+        <div class="rail-nav">
           <button
-            class="icon-button"
-            :class="{ active: ui.memoryOpen }"
-            title="查看我的长期记忆"
-            @click="ui.toggleMemory()"
-          >🧠 记忆<span v-if="memoryCount" class="count-badge">{{ memoryCount }}</span></button>
-          <button
-            class="icon-button"
-            :class="{ active: ui.analyticsOpen }"
-            title="切换洞察面板"
-            @click="ui.toggleAnalytics()"
-          >📊 洞察</button>
-          <div class="user-chip" :title="`已登录：${ui.auth.username}`">
-            <span class="user-avatar-mini">{{ ui.auth.username.slice(0, 1).toUpperCase() }}</span>
-            <span class="user-name">{{ ui.auth.username }}</span>
-            <button class="user-logout" title="登出" @click="onLogout">登出</button>
-          </div>
+            v-for="item in NAV_ITEMS"
+            :key="item.key"
+            type="button"
+            class="rail-btn"
+            :class="{ active: activeView === item.key }"
+            :title="item.title"
+            @click="activeView = item.key"
+          >
+            <AppIcon :name="item.icon" :size="20" />
+            <span>{{ item.label }}</span>
+          </button>
         </div>
-      </header>
+        <div class="rail-bottom">
+          <button type="button" class="rail-btn" title="我的长期记忆" @click="ui.toggleMemory()">
+            <AppIcon name="brain" :size="20" />
+            <span>记忆</span>
+          </button>
+          <button
+            type="button"
+            class="rail-avatar"
+            :title="`退出登录：${ui.auth.username}`"
+            @click="onLogout"
+          >
+            {{ ui.auth.username.slice(0, 1).toUpperCase() }}
+          </button>
+        </div>
+      </nav>
 
-      <div class="workspace" :class="{ 'no-analytics': !ui.analyticsOpen, 'analytics-open': ui.analyticsOpen }">
-        <section class="left-rail glass-panel" :class="{ open: ui.sidebarOpen }">
-          <SessionSidebar
-            :sessions="store.filteredSessions"
-            :active-session-id="store.sessionId"
-            :search="store.sessionSearch"
-            :available="store.sessionsAvailable"
-            @select="onSelectSession"
-            @new-session="onNewSession"
-            @update-search="store.sessionSearch = $event"
-          />
-        </section>
+      <div class="shell-main">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button type="button" class="icon-btn mobile-only-btn" title="打开会话列表" @click="ui.sidebarOpen = true">
+              <AppIcon name="menu" :size="19" />
+            </button>
+            <button
+              v-if="activeView === 'chat'"
+              type="button"
+              class="icon-btn desktop-only-btn"
+              :title="sessionRailOpen ? '收起会话栏' : '展开会话栏'"
+              @click="sessionRailOpen = !sessionRailOpen"
+            >
+              <AppIcon name="panel" :size="18" />
+            </button>
+            <div class="topbar-titles">
+              <h1>{{ currentNav.title }}</h1>
+              <p>{{ currentNav.subtitle }}</p>
+            </div>
+          </div>
 
-        <main class="conversation glass-panel">
-          <div class="conversation-header">
-            <div class="conversation-title">
-              <div class="title-icon">◌</div>
-              <div>
-                <div class="eyebrow">当前会话</div>
-                <h1>售后支持对话</h1>
+          <div class="topbar-right">
+            <StatusBar />
+            <button type="button" class="btn-ghost sm memory-top-btn" @click="ui.toggleMemory()">
+              <AppIcon name="brain" :size="15" />
+              记忆
+              <span v-if="memoryCount" class="count-badge">{{ memoryCount }}</span>
+            </button>
+            <div class="user-chip" :title="`当前用户：${ui.auth.username}`">
+              <span class="user-avatar">{{ ui.auth.username.slice(0, 1).toUpperCase() }}</span>
+              <span class="user-name">{{ ui.auth.username }}</span>
+              <button type="button" class="logout-btn" title="退出登录" @click="onLogout">
+                <AppIcon name="logout" :size="15" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main class="view-host">
+          <section v-show="activeView === 'chat'" class="chat-workspace">
+            <div v-if="ui.sidebarOpen" class="mobile-sidebar-backdrop" @click="ui.sidebarOpen = false"></div>
+            <div class="session-pane" :class="{ 'desktop-collapsed': !sessionRailOpen, 'mobile-open': ui.sidebarOpen }">
+              <SessionSidebar
+                :sessions="store.filteredSessions"
+                :active-session-id="store.sessionId"
+                :search="store.sessionSearch"
+                :available="store.sessionsAvailable"
+                @select="onSelectSession"
+                @new-session="onNewSession"
+                @update-search="store.sessionSearch = $event"
+              />
+            </div>
+
+            <div class="chat-main-col">
+              <MessageList
+                :messages="store.messages"
+                :recommendations="store.recommendations"
+                @suggest="onSuggest"
+              />
+              <div class="composer-dock">
+                <div class="composer-inner">
+                  <div class="voice-strip">
+                    <VoiceInput
+                      :session-id="store.sessionId"
+                      :access-token="ui.auth.token"
+                      :disabled="store.loading"
+                      :session-ready="store.sessions.some((item) => item.session_id === store.sessionId)"
+                      @exchange="onVoiceExchange"
+                    />
+                  </div>
+                  <ChatInput
+                    ref="chatInput"
+                    :loading="store.loading"
+                    :can-cancel="store.canCancel"
+                    @send="store.send"
+                    @cancel="store.cancelStreaming()"
+                  />
+                </div>
               </div>
             </div>
-            <div class="conversation-actions">
-              <span class="message-count">{{ messageCount }} 条消息</span>
-            </div>
-          </div>
+          </section>
 
-          <MessageList
-            :messages="store.messages"
-            :recommendations="store.recommendations"
-            @suggest="onSuggest"
-            @operation-completed="() => void store.reloadObservability()"
-          />
+          <section v-show="activeView === 'catalog'" class="scroll-page">
+            <DeviceCatalogView @ask="(text: string) => void askInChat(text)" />
+          </section>
 
-          <VoiceInput
-            :session-id="store.sessionId"
-            :access-token="ui.auth.token"
-            :disabled="store.loading"
-            :session-ready="store.sessions.some((item) => item.session_id === store.sessionId)"
-            @exchange="onVoiceExchange"
-          />
-
-          <ChatInput
-            ref="chatInput"
-            :loading="store.loading"
-            :can-cancel="store.canCancel"
-            @send="store.send"
-            @cancel="store.cancelStreaming()"
-          />
+          <section v-show="activeView === 'insights'" class="scroll-page">
+            <AnalyticsPanel
+              :analytics="store.analytics"
+              :available="store.analyticsAvailable"
+              :observability="store.observability"
+              :observability-loading="store.observabilityLoading"
+              @refresh="refreshInsights"
+            />
+          </section>
         </main>
-
-        <section v-if="ui.analyticsOpen" class="right-rail glass-panel">
-          <AnalyticsPanel
-            :analytics="store.analytics"
-            :available="store.analyticsAvailable"
-            :observability="store.observability"
-            :observability-loading="store.observabilityLoading"
-            @refresh="refreshInsights"
-          />
-        </section>
       </div>
 
       <MemoryPanel v-if="ui.memoryOpen" />
-    </template>
+    </div>
 
     <ToastStack />
   </div>

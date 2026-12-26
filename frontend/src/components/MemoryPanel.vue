@@ -3,22 +3,17 @@ import { computed } from 'vue'
 import type { MemoryItem } from '../api/client'
 import { useChatStore } from '../stores/chat'
 import { useUiStore } from '../stores/ui'
+import AppIcon from './AppIcon.vue'
 
 const chat = useChatStore()
 const ui = useUiStore()
 
-interface MemoryGroup {
-  kind: string
-  label: string
-  icon: string
-  items: MemoryItem[]
-}
+interface MemoryGroup { kind: string; label: string; icon: string; items: MemoryItem[] }
 
-// Backend VALID_KINDS = fact | preference | issue.
 const KIND_META: Record<string, { label: string; icon: string; order: number }> = {
-  preference: { label: '偏好', icon: '⭐', order: 0 },
-  issue: { label: '历史问题', icon: '🛠', order: 1 },
-  fact: { label: '身份', icon: '🪪', order: 2 },
+  preference: { label: '个人偏好', icon: 'spark', order: 0 },
+  issue: { label: '历史问题', icon: 'chat', order: 1 },
+  fact: { label: '身份与事实', icon: 'shield', order: 2 },
 }
 
 const groups = computed<MemoryGroup[]>(() => {
@@ -33,7 +28,7 @@ const groups = computed<MemoryGroup[]>(() => {
     .map(([kind, items]) => ({
       kind,
       label: KIND_META[kind]?.label ?? kind,
-      icon: KIND_META[kind]?.icon ?? '•',
+      icon: KIND_META[kind]?.icon ?? 'info',
       items: items.slice().sort((a, b) => b.importance - a.importance),
     }))
     .sort((a, b) => (KIND_META[a.kind]?.order ?? 9) - (KIND_META[b.kind]?.order ?? 9))
@@ -42,70 +37,58 @@ const groups = computed<MemoryGroup[]>(() => {
 function importancePct(item: MemoryItem): number {
   return Math.round(Math.max(0, Math.min(1, item.importance)) * 100)
 }
-
-function close() {
-  ui.memoryOpen = false
-}
 </script>
 
 <template>
-  <div class="memory-overlay" @click.self="close">
-    <aside class="memory-drawer glass-panel">
-      <header class="memory-header">
+  <div class="drawer-backdrop" @click.self="ui.memoryOpen = false">
+    <aside class="side-drawer" role="dialog" aria-label="我的长期记忆">
+      <header class="drawer-head">
         <div>
-          <div class="eyebrow">LONG-TERM MEMORY</div>
+          <div class="page-eyebrow">LONG-TERM MEMORY</div>
           <h2>我的长期记忆</h2>
         </div>
-        <div class="memory-header-actions">
-          <button class="icon-button" title="刷新" @click="chat.reloadMemories()">↻</button>
-          <button class="icon-button" title="关闭" @click="close">✕</button>
+        <div class="row-actions">
+          <button type="button" class="icon-btn" title="刷新记忆" @click="chat.reloadMemories()">
+            <AppIcon name="refresh" :size="16" :class="{ spinning: chat.memoriesLoading }" />
+          </button>
+          <button type="button" class="icon-btn" title="关闭" @click="ui.memoryOpen = false">
+            <AppIcon name="close" :size="18" />
+          </button>
         </div>
       </header>
 
-      <p class="memory-intro">
-        这些是客服助手记住的关于你的信息，登录后会跨会话保留。你可以删除任意一条，
-        助手将不再据此为你服务。
-      </p>
+      <p class="drawer-intro">助手记住的偏好、身份与历史问题会跨会话保留。你可以随时删除任意一条，删除后立即失效。</p>
 
-      <div v-if="chat.memoriesError" class="memory-load-error" role="alert">
-        <strong>长期记忆刷新失败</strong>
+      <div v-if="chat.memoriesError" class="error-banner" role="alert">
+        <strong>刷新失败</strong>
         <p>{{ chat.memoriesError }}</p>
-        <small v-if="chat.memories.length">已保留上次成功加载的 {{ chat.memories.length }} 条记忆。</small>
+        <small v-if="chat.memories.length">已保留上次加载的 {{ chat.memories.length }} 条记忆，不会因网络抖动误显示为空。</small>
       </div>
 
-      <div v-if="chat.memoriesLoading && !chat.memories.length" class="memory-empty">
-        <div class="orb">◌</div>
+      <div v-if="chat.memoriesLoading && !chat.memories.length" class="state-panel">
+        <div class="spinner-ring"></div>
         <p>正在加载记忆…</p>
       </div>
 
-      <div v-else-if="!chat.memories.length && !chat.memoriesError" class="memory-empty">
-        <div class="orb">◌</div>
-        <p>还没有任何长期记忆</p>
-        <small>多和助手聊聊，它会记住你的偏好、身份与历史问题。</small>
+      <div v-else-if="!chat.memories.length && !chat.memoriesError" class="state-panel">
+        <strong>还没有长期记忆</strong>
+        <p>多聊几轮后，助手会把重要的偏好与历史问题整理到这里。</p>
       </div>
 
-      <div v-else-if="chat.memories.length" class="memory-groups">
-        <p v-if="chat.memoriesLoading" class="memory-refreshing" aria-live="polite">正在刷新记忆…</p>
+      <div v-else class="memory-groups">
         <section v-for="group in groups" :key="group.kind" class="memory-group">
-          <div class="memory-group-heading">
-            <span class="memory-group-icon">{{ group.icon }}</span>
+          <div class="memory-group-head">
+            <AppIcon :name="group.icon" :size="16" />
             <h3>{{ group.label }}</h3>
-            <span class="memory-group-count">{{ group.items.length }}</span>
+            <span class="count-badge">{{ group.items.length }}</span>
           </div>
-
-          <div class="memory-item" v-for="item in group.items" :key="item.id">
-            <div class="memory-item-body">
-              <p>{{ item.content }}</p>
-              <div class="memory-item-meta">
-                <span class="memory-importance" :title="`重要度 ${importancePct(item)}%`">
-                  <i :style="{ width: importancePct(item) + '%' }"></i>
-                </span>
-                <span class="memory-importance-label">重要度 {{ importancePct(item) }}%</span>
-              </div>
+          <div v-for="item in group.items" :key="item.id" class="memory-card">
+            <p>{{ item.content }}</p>
+            <div class="memory-meta-row">
+              <div class="importance-bar"><i :style="{ width: `${importancePct(item)}%` }"></i></div>
+              <span>重要度 {{ importancePct(item) }}%</span>
+              <button type="button" class="text-danger-btn" title="删除这条记忆" @click="chat.removeMemory(item.id)">删除</button>
             </div>
-            <button class="memory-delete" title="删除这条记忆" @click="chat.removeMemory(item.id)">
-              🗑
-            </button>
           </div>
         </section>
       </div>

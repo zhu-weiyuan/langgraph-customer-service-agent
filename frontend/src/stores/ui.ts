@@ -95,8 +95,8 @@ function lsRemove(key: string): void {
 
 export const useUiStore = defineStore('ui', {
   state: () => ({
-    theme: 'dark' as Theme,
-    analyticsOpen: true,
+    theme: 'light' as Theme,
+    analyticsOpen: false,
     sidebarOpen: false,
     memoryOpen: false,
     toasts: [] as Toast[],
